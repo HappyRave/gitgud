@@ -58,7 +58,7 @@ jobs:
           cache: pnpm
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
+        run: rustup toolchain install --no-self-update
 
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2

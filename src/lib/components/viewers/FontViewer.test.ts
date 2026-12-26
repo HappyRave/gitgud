@@ -1,14 +1,11 @@
 import { fireEvent, render, screen } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Failure } from "$lib/failure";
-import type { ModelSide } from "$lib/model/open";
 import { prefs, viewerChoice } from "$lib/prefs.svelte";
+import { DISK, HEAD } from "$lib/test/fixtures";
 import { mockCommands } from "$lib/test/ipc";
 import { font } from "$lib/test/font";
 import FontViewer from "./FontViewer.svelte";
-
-const HEAD: ModelSide = { label: "HEAD", at: { at: "head" } };
-const DISK: ModelSide = { label: "On disk", at: { at: "worktree" } };
 
 const loaded: string[] = [];
 

@@ -1,11 +1,7 @@
 use gitgud_core::repo::Error;
 use gitgud_core::session::Session;
-use gitgud_core::testing::{TestRepo, head};
+use gitgud_core::testing::{TestRepo, head, paths};
 use gitgud_core::worktree::{HunkHeader, Side};
-
-fn paths(ps: &[&str]) -> Vec<String> {
-    ps.iter().map(|p| (*p).to_owned()).collect()
-}
 
 fn cached(repo: &TestRepo) -> String {
     repo.git(&["diff", "--cached", "--name-only"])

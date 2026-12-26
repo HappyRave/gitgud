@@ -39,9 +39,27 @@ export default defineConfig({
   },
   test: {
     environment: "jsdom",
+    pool: "threads",
     include: ["src/**/*.test.ts", "scripts/**/*.test.ts"],
     setupFiles: ["src/lib/test/setup.ts"],
     // Above `asyncUtilTimeout` (setup.ts), so a missing element is named rather than timed out.
     testTimeout: 15_000,
+    // A test that only passes after another one fails sooner or later; the run prints its seed.
+    sequence: { shuffle: true },
+    restoreMocks: true,
+    unstubGlobals: true,
+    // `pnpm coverage`, which CI runs. What only draws in WebGL or a worker counts as uncovered: E2E tests it.
+    coverage: {
+      include: ["src/**/*.{ts,svelte}", "scripts/release/*.ts"],
+      exclude: ["src/**/*.test.ts", "src/lib/dev/**", "src/lib/test/**", "src/lib/api/bindings.ts"],
+      reporter: ["text-summary", "html"],
+      reportsDirectory: "coverage",
+      // The floor: a run that does better raises it here, to commit with the tests that did.
+      thresholds: {
+        autoUpdate: (now, floor) => Math.max(floor ?? 0, Math.floor(now - 0.5)),
+        lines: 85,
+        branches: 76,
+      },
+    },
   },
 });

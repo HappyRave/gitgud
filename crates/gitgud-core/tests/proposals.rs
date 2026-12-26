@@ -10,10 +10,10 @@ use gitgud_core::proposals::{
 };
 use gitgud_core::repo;
 use gitgud_core::session::Session;
-use gitgud_core::testing::TestRepo;
+use gitgud_core::testing::{TestRepo, cli};
 
 #[test]
-fn proposals_lifecycle_untracked_hunks_replay_and_undo() {
+fn a_proposed_hunk_is_replayed_on_a_moved_head_and_undone() {
     let repo = TestRepo::init();
     repo.write(
         "ProjectSettings/ProjectVersion.txt",
@@ -110,36 +110,22 @@ fn proposals_lifecycle_untracked_hunks_replay_and_undo() {
         repo.git(&["log", "-1", "--format=%s"]).trim(),
         "parallel head commit"
     );
+}
 
-    // Test withdraw & reject delete hidden refs cleanly.
-    let p2 = create_proposal(
-        &opened,
-        &git,
-        &CreateProposalInput {
-            message: "feat: withdraw test".into(),
-            why: None,
-            agent: None,
-            paths: vec!["Assets/NewScript.cs".into()],
-            hunk_ids: vec![],
-        },
-    )
-    .unwrap();
-    let withdrawn = withdraw_proposal(&opened, &git, &p2.id).unwrap();
+#[test]
+fn withdrawing_and_rejecting_end_a_proposal() {
+    let repo = TestRepo::init();
+    repo.write("a.txt", "a\n").commit_all("initial");
+    repo.write("a.txt", "b\n");
+    let git = cli();
+    let opened = repo::open(repo.path()).unwrap();
+
+    let id = propose(&opened, &git, "a.txt");
+    let withdrawn = withdraw_proposal(&opened, &git, &id).unwrap();
     assert_eq!(withdrawn.status, ProposalStatus::Withdrawn);
 
-    let p3 = create_proposal(
-        &opened,
-        &git,
-        &CreateProposalInput {
-            message: "feat: reject test".into(),
-            why: None,
-            agent: None,
-            paths: vec!["Assets/NewScript.cs".into()],
-            hunk_ids: vec![],
-        },
-    )
-    .unwrap();
-    let rejected = reject_proposal(&opened, &git, &p3.id, Some("duplicate")).unwrap();
+    let id = propose(&opened, &git, "a.txt");
+    let rejected = reject_proposal(&opened, &git, &id, Some("duplicate")).unwrap();
     assert_eq!(rejected.status, ProposalStatus::Rejected);
     assert_eq!(rejected.comments[0].text, "duplicate");
 }

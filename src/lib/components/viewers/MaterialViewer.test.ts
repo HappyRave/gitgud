@@ -1,16 +1,13 @@
 import { fireEvent, render, screen } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { ModelSide } from "$lib/model/open";
 import { prefs, shaderBase, viewerChoice } from "$lib/prefs.svelte";
+import { DISK, HEAD } from "$lib/test/fixtures";
 import { mockCommands } from "$lib/test/ipc";
 import { material } from "$lib/test/material";
 import { SHAPES } from "$lib/viewers/material";
 import MaterialViewer from "./MaterialViewer.svelte";
 
 vi.mock("./ModelViewer.svelte", async () => ({ default: (await import("$lib/test/Stub.svelte")).default }));
-
-const HEAD: ModelSide = { label: "HEAD", at: { at: "head" } };
-const DISK: ModelSide = { label: "On disk", at: { at: "worktree" } };
 
 beforeEach(() => {
   prefs.viewer = {};

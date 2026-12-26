@@ -1,16 +1,14 @@
 import { fireEvent, render, screen } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ClipCurves, CurveKey } from "$lib/api";
-import type { ModelSide } from "$lib/model/open";
 import { prefs, setViewerChoice, viewerChoice } from "$lib/prefs.svelte";
+import { DISK, HEAD } from "$lib/test/fixtures";
 import { mockCommands } from "$lib/test/ipc";
 import { CURVE_MODES } from "$lib/viewers/curves";
 import CurveViewer from "./CurveViewer.svelte";
 
 vi.mock("./ModelViewer.svelte", async () => ({ default: (await import("$lib/test/Stub.svelte")).default }));
 
-const HEAD: ModelSide = { label: "HEAD", at: { at: "head" } };
-const DISK: ModelSide = { label: "On disk", at: { at: "worktree" } };
 const k = (time: number, value: number): CurveKey => ({ time, value, inSlope: 0, outSlope: 0 });
 
 const clip: ClipCurves = {

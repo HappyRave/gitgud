@@ -399,6 +399,11 @@ impl Ssh {
                 String::from_utf8_lossy(&out.stderr).trim()
             )));
         }
+        self.host_keys(lines)
+    }
+
+    /// `known_hosts` lines with the fingerprint of each.
+    fn host_keys(&self, lines: Vec<String>) -> Result<Vec<HostKey>, Error> {
         let mut keygen = self.tool("ssh-keygen");
         keygen.args(["-l", "-f", "-"]).stdin(Stdio::piped());
         let mut child = keygen
@@ -940,6 +945,34 @@ mod tests {
         ssh.trust(&work, &[format!("[git.example.invalid]:2222 {ed}")])
             .unwrap();
         assert!(ssh.host(work, Vec::new(), true, &[]).unwrap().known);
+    }
+
+    #[test]
+    fn scanned_keys_carry_their_fingerprints_and_a_silent_server_is_an_error() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ssh = Ssh::in_dir(tmp.path());
+        // GitHub's published ED25519 key and fingerprint.
+        let github = "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl";
+        let keys = ssh.host_keys(vec![github.into()]).unwrap();
+        assert_eq!(keys.len(), 1);
+        assert_eq!(keys[0].line, github);
+        assert_eq!(keys[0].kind, "ED25519");
+        assert_eq!(
+            keys[0].fingerprint,
+            "SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU"
+        );
+        assert!(ssh.host_keys(vec!["github.com nonsense".into()]).is_err());
+
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .and_then(|l| l.local_addr())
+            .unwrap()
+            .port();
+        let nobody = SshTarget {
+            port: Some(port),
+            ..target("127.0.0.1")
+        };
+        let err = ssh.scan(&nobody).unwrap_err().to_string();
+        assert!(err.contains("127.0.0.1 showed no host key"), "{err}");
     }
 
     /// Prints this machine's SSH setup; reads only.

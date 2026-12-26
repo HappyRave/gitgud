@@ -1,4 +1,5 @@
 use std::io::Write;
+use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -90,11 +91,22 @@ pub struct HostRepos {
 /// [`Error::Command`] when an asked-for sign-in fails or is cancelled;
 /// [`Error::Read`] when the host can't be reached or answers oddly.
 pub fn list_repos(git: &GitCli, host: Host, login: Login) -> Result<HostRepos, Error> {
+    list_from(git, &std::env::temp_dir(), host.api(), host, login)
+}
+
+/// [`list_repos`] at `api`, with the credential helper git has in `cwd`.
+fn list_from(
+    git: &GitCli,
+    cwd: &Path,
+    api: &str,
+    host: Host,
+    login: Login,
+) -> Result<HostRepos, Error> {
     let ask = format!("protocol=https\nhost={}\n\n", host.domain());
     if login == Login::Replace {
-        credential(git, "reject", &ask, false)?;
+        credential(git, cwd, "reject", &ask, false)?;
     }
-    let out = match credential(git, "fill", &ask, login != Login::Saved) {
+    let out = match credential(git, cwd, "fill", &ask, login != Login::Saved) {
         Ok(out) => out,
         Err(_) if login == Login::Saved => return Ok(HostRepos::empty(host, Access::SignedOut)),
         Err(e) => return Err(e),
@@ -104,8 +116,8 @@ pub fn list_repos(git: &GitCli, host: Host, login: Login) -> Result<HostRepos, E
         return Ok(HostRepos::empty(host, Access::SignedOut));
     };
     let repos = match host {
-        Host::Github => github(host.api(), token)?,
-        Host::Bitbucket => bitbucket(host.api(), user, token)?,
+        Host::Github => github(api, token)?,
+        Host::Bitbucket => bitbucket(api, user, token)?,
     };
     let Some(mut repos) = repos else {
         return Ok(HostRepos {
@@ -114,7 +126,7 @@ pub fn list_repos(git: &GitCli, host: Host, login: Login) -> Result<HostRepos, E
         });
     };
     // As git does after a login worked: a new sign-in gets stored.
-    credential(git, "approve", &out, false)?;
+    credential(git, cwd, "approve", &out, false)?;
     repos.sort_by(|a, b| b.updated.cmp(&a.updated));
     Ok(HostRepos {
         host,
@@ -137,14 +149,19 @@ impl HostRepos {
 
 /// `git credential <op>` fed `input`; the helper may show its sign-in window
 /// only when `interactive`.
-fn credential(git: &GitCli, op: &str, input: &str, interactive: bool) -> Result<String, Error> {
+fn credential(
+    git: &GitCli,
+    cwd: &Path,
+    op: &str,
+    input: &str,
+    interactive: bool,
+) -> Result<String, Error> {
     let args = ["credential", op];
     let fail = |message: String| command_error(&args, message);
-    let temp = std::env::temp_dir();
-    let mut cmd = git.command(&temp, &args);
+    let mut cmd = git.command(cwd, &args);
     cmd.stdin(Stdio::piped());
     if !interactive {
-        non_interactive(&mut cmd, &temp);
+        non_interactive(&mut cmd, cwd);
     }
     let mut child = cmd.spawn().map_err(|e| fail(e.to_string()))?;
     if let Some(mut pipe) = child.stdin.take() {
@@ -574,6 +591,47 @@ mod tests {
         );
 
         assert_eq!(bitbucket(&url, "me", "wrong").unwrap(), None);
+    }
+
+    #[test]
+    fn lists_with_the_saved_login_and_forgets_one_only_to_replace_it() {
+        let (api, _) = serve(Box::new(|_, auth| {
+            if auth != "Bearer good" {
+                return (401, "{}".into(), None);
+            }
+            let body = r#"[{"full_name":"me/old","pushed_at":"2026-01-01T00:00:00Z"},{"full_name":"me/new","pushed_at":"2026-02-01T00:00:00Z"}]"#;
+            (200, body.into(), None)
+        }));
+        let repo = crate::testing::TestRepo::init();
+        let store = repo.path().join("logins");
+        let helper = format!("store --file='{}'", store.display()).replace('\\', "/");
+        repo.git(&["config", "credential.helper", &helper]);
+        let git = GitCli::new(&crate::git::locate().unwrap());
+        let list = |login| list_from(&git, repo.path(), &api, Host::Github, login);
+        let save = |token: &str| {
+            std::fs::write(&store, format!("https://me:{token}@github.com\n")).unwrap();
+        };
+
+        let listed = list(Login::Saved).unwrap();
+        assert_eq!((listed.access, listed.account), (Access::SignedOut, None));
+
+        save("good");
+        let listed = list(Login::Saved).unwrap();
+        assert_eq!(listed.access, Access::Listed);
+        assert_eq!(listed.account.as_deref(), Some("me"));
+        let names: Vec<_> = listed.repos.iter().map(|r| r.full_name.as_str()).collect();
+        assert_eq!(names, ["me/new", "me/old"], "newest first");
+
+        save("expired");
+        let listed = list(Login::Saved).unwrap();
+        assert_eq!(listed.access, Access::Refused);
+        assert_eq!(listed.account.as_deref(), Some("me"));
+        assert!(listed.repos.is_empty());
+        let kept = std::fs::read_to_string(&store).unwrap();
+        assert!(kept.contains("expired"), "a refusal alone forgets nothing");
+
+        list(Login::Replace).unwrap_err();
+        assert_eq!(std::fs::read_to_string(&store).unwrap().trim(), "");
     }
 
     /// Lists this machine's own GitHub / Bitbucket repos with its saved logins.

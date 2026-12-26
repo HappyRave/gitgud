@@ -66,7 +66,8 @@ describe("warmScene", () => {
   it("leaves native-size textures alone: those aren't prepared", async () => {
     setTextureMax(0);
     const calls = mockCommands({ model_info: () => scene([mat("Art/wall.png", null)]) });
-    await warmScene(4, "Scenes/Room.unity", [{ label: "HEAD", at: { at: "head" } }], 0);
+    await warmScene(6, "Scenes/Room.unity", [{ label: "HEAD", at: { at: "head" } }], 0);
+    expect(calls.map((c) => c.cmd)).toEqual(["model_info"]);
     expect(calls.some((c) => c.cmd === "warm_textures")).toBe(false);
   });
 });

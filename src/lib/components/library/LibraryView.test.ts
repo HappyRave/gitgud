@@ -148,6 +148,50 @@ describe("LibraryView", () => {
     expect(onrescan).toHaveBeenCalledWith("f-vr");
   });
 
+  it("moves a dragged repo or folder where it's dropped, but never a folder into itself", async () => {
+    const { calls } = setup();
+    const sidebar = (name: string) => screen.getAllByRole("button").find((b) => b.classList.contains("it") && b.textContent?.includes(name))!;
+    const moves = () => calls.filter((c) => c.cmd === "library_mutate").map((c) => (c.args as { op: unknown }).op);
+    const drag = async (from: Element, to: Element) => {
+      await fireEvent.dragStart(from);
+      await fireEvent.dragOver(to);
+      await fireEvent.drop(to);
+      await fireEvent.dragEnd(from);
+    };
+
+    const repoRow = screen.getByText("old-jam").closest("[draggable]")!;
+    await drag(repoRow, sidebar("Studio"));
+    await vi.waitFor(() => expect(moves()).toEqual([{ kind: "moveRepo", id: "r-miss", folderId: "f-studio", order: 0 }]));
+
+    await drag(sidebar("VR"), sidebar("VR"));
+    await drag(sidebar("VR"), sidebar("Studio"));
+    await vi.waitFor(() => expect(moves().slice(1)).toEqual([{ kind: "moveFolder", id: "f-vr", parentId: "f-studio", order: 0 }]));
+  });
+
+  it("renames and deletes a folder, and removes a repo, from their menus", async () => {
+    const { calls } = setup();
+    const ops = () => calls.filter((c) => c.cmd === "library_mutate").map((c) => (c.args as { op: unknown }).op);
+    const choose = async (on: Element, item: string | RegExp) => {
+      await fireEvent.contextMenu(on);
+      await fireEvent.click(screen.getByRole("menuitem", { name: item }));
+    };
+    const vr = () => screen.getByText("Studio / VR", { selector: ".gh b" });
+
+    await choose(vr(), /^Rename/);
+    const box = screen.getByRole("textbox", { name: "Rename folder" });
+    expect(box).toHaveValue("VR");
+    await fireEvent.input(box, { target: { value: "Quest" } });
+    await fireEvent.keyDown(box, { key: "Enter" });
+    await vi.waitFor(() => expect(ops().at(-1)).toEqual({ kind: "renameFolder", id: "f-vr", name: "Quest" }));
+
+    await choose(vr(), /^Delete/);
+    await vi.waitFor(() => expect(ops().at(-1)).toEqual({ kind: "deleteFolder", id: "f-vr" }));
+
+    await choose(screen.getByText("old-jam"), /^Remove from gitgud/);
+    await vi.waitFor(() => expect(ops().at(-1)).toEqual({ kind: "removeRepo", id: "r-miss" }));
+    expect(ops()).toHaveLength(3);
+  });
+
   it("forgets a cancelled drag, so a later drop moves nothing", async () => {
     const { calls } = setup();
     const repoRow = screen.getByText("old-jam").closest("[draggable]")!;

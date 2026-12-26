@@ -1,14 +1,8 @@
-use gitgud_core::cli::GitCli;
 use gitgud_core::diff::{FileDiff, LineKind};
-use gitgud_core::git;
 use gitgud_core::repo::{self, Error, Repo};
-use gitgud_core::testing::TestRepo;
+use gitgud_core::testing::{TestRepo, cli};
 use gitgud_core::worktree::{HunkHeader, LineSelect, Side};
 use proptest::prelude::*;
-
-fn cli() -> GitCli {
-    GitCli::new(&git::locate().unwrap())
-}
 
 fn open(repo: &TestRepo) -> Repo {
     repo::open(repo.path()).unwrap()

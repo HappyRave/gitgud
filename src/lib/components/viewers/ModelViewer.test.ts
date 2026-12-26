@@ -7,6 +7,7 @@ import { compare } from "$lib/model/compare";
 import type { LoadedModel } from "$lib/model/load";
 import type { ModelSide, Opened } from "$lib/model/open";
 import { prefs, shaderBase } from "$lib/prefs.svelte";
+import { DISK, HEAD } from "$lib/test/fixtures";
 import ModelViewer from "./ModelViewer.svelte";
 
 const stages: FakeStage[] = [];
@@ -82,9 +83,6 @@ function boat(cabinX: number, withMast: boolean): LoadedModel {
   }
   return { root, clips: [{ name: "Idle_Bob", duration: 2 } as never], approximated: ["BoatAttack/Hull"], missing: [] };
 }
-
-const HEAD: ModelSide = { label: "HEAD", at: { at: "head" } };
-const DISK: ModelSide = { label: "On disk", at: { at: "worktree" } };
 
 beforeEach(() => {
   stages.length = 0;

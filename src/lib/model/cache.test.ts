@@ -1,5 +1,5 @@
 import { BufferAttribute, BufferGeometry, Group, Line, LineBasicMaterial, Mesh, MeshStandardMaterial, Points, PointsMaterial, Texture } from "three";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ModelInfo } from "$lib/api";
 import { modelMaterial } from "$lib/test/fixtures";
 import { IDLE_CLEAR_DELAY, MODEL_CACHE_BUDGET, ModelCache, TRIM_DELAY } from "./cache";
@@ -29,6 +29,10 @@ function model(vertices: number): LoadedModel {
 const meshOf = (m: LoadedModel) => m.root.children[0] as Mesh<BufferGeometry, MeshStandardMaterial>;
 
 describe("ModelCache", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  });
+
   it("loads a key once, marks what it holds shared and counts its memory", async () => {
     const cache = new ModelCache();
     const load = vi.fn(async () => model(10));
@@ -78,7 +82,7 @@ describe("ModelCache", () => {
     await cache.model("kept", async () => model(100));
     const dispose = vi.spyOn(meshOf(old).geometry, "dispose");
     await cache.model("new", async () => model(100));
-    await new Promise((r) => setTimeout(r, TRIM_DELAY + 20));
+    await vi.advanceTimersByTimeAsync(TRIM_DELAY);
     expect(dispose).toHaveBeenCalled();
     expect(cache.stats().models).toBe(2);
     expect(await cache.model("kept", async () => model(1))).toBe(kept);
@@ -92,7 +96,7 @@ describe("ModelCache", () => {
       cache.material(`m${i}`, () => new MeshStandardMaterial());
     }
     expect(stats).not.toHaveBeenCalled();
-    await new Promise((r) => setTimeout(r, TRIM_DELAY + 20));
+    await vi.advanceTimersByTimeAsync(TRIM_DELAY);
     expect(stats).toHaveBeenCalledTimes(1);
   });
 
@@ -141,7 +145,7 @@ describe("ModelCache", () => {
     expect(cache.stats().models).toBe(2);
     tex.image = { width: 16, height: 16 };
     textureEvents.dispatchEvent(new Event("load"));
-    await new Promise((r) => setTimeout(r, TRIM_DELAY + 20));
+    await vi.advanceTimersByTimeAsync(TRIM_DELAY);
     expect(cache.stats().models).toBe(1);
 
     let resolveInFlight!: (m: LoadedModel) => void;
@@ -154,7 +158,7 @@ describe("ModelCache", () => {
     cache.clear();
     resolveInFlight(delayedModel);
     await p;
-    await new Promise((r) => setTimeout(r, 0));
+    await vi.advanceTimersByTimeAsync(0);
     expect(disposeDelayedGeo).toHaveBeenCalled();
   });
 
@@ -182,14 +186,14 @@ describe("ModelCache", () => {
     await cache.model("a", async () => mk(10));
     await cache.model("b", async () => mk(10));
     await cache.model("c", async () => mk(10));
-    await new Promise((r) => setTimeout(r, TRIM_DELAY + 20));
+    await vi.advanceTimersByTimeAsync(TRIM_DELAY);
     expect(cache.stats().models).toBe(1);
     expect(cache.stats().bytes).toBe(184);
     expect(disposeTex).not.toHaveBeenCalled();
 
     // Evicting the remaining holder by adding a larger unshared model disposes sharedTex.
     await cache.model("d", async () => model(20)); // 240 + 32 = 272 B > 200 B
-    await new Promise((r) => setTimeout(r, TRIM_DELAY + 20));
+    await vi.advanceTimersByTimeAsync(TRIM_DELAY);
     expect(cache.stats().models).toBe(1);
     expect(disposeTex).toHaveBeenCalledTimes(1);
   });

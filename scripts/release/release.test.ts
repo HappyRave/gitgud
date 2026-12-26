@@ -7,7 +7,22 @@ import { popupNotes, releaseBody } from "./notes.ts";
 import { devChannelTakes, manifest, prunable } from "./publish.ts";
 import { bumpVersion, notesProblems, VERSION_FILES } from "./release.ts";
 import { compare, devVersion, isDev, newest, parse } from "./semver.ts";
-import { ROOT } from "./sh.ts";
+import { args, ROOT } from "./sh.ts";
+
+describe("arguments", () => {
+  it("tells values, flags and the rest apart", () => {
+    const { flags, values, rest } = args(["0.10.0", "--dry-run", "--channel", "dev", "--sha=abc", "--local", "extra"]);
+    expect([...flags]).toEqual(["dry-run", "local"]);
+    expect(Object.fromEntries(values)).toEqual({ channel: "dev", sha: "abc" });
+    expect(rest).toEqual(["0.10.0", "extra"]);
+  });
+
+  it("doesn't take the next option for a value", () => {
+    const { flags, values } = args(["--version", "--dry-run"]);
+    expect([...flags]).toEqual(["version", "dry-run"]);
+    expect(values.size).toBe(0);
+  });
+});
 
 describe("versions", () => {
   it("parses releases and dev builds, and refuses anything else", () => {

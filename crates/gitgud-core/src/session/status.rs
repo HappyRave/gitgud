@@ -559,13 +559,13 @@ mod tests {
         let id = session.open_watched(repo.path(), |_| {}).unwrap().id;
         let index = repo.path().join(".git/index");
         let stamp = || std::fs::metadata(&index).unwrap().modified().unwrap();
+        // Past the opening's own stat refresh, and past the index's racy second.
         std::thread::sleep(std::time::Duration::from_millis(1100));
         let before = stamp();
         repo.write("a.txt", "1\n");
-        std::thread::sleep(std::time::Duration::from_millis(500));
 
         assert_eq!(session.change_count(id).unwrap(), 0);
-        std::thread::sleep(std::time::Duration::from_millis(1000));
+        std::thread::sleep(std::time::Duration::from_millis(500));
         assert_eq!(stamp(), before, "a count runs no update-index");
 
         session.repo_status(id).unwrap();

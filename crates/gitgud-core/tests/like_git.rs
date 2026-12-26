@@ -13,6 +13,7 @@ use gitgud_core::repo::Error;
 use gitgud_core::sequencer::SequencerStep;
 use gitgud_core::session::{Opened, Session};
 use gitgud_core::testing::{TestRepo, rev};
+use gitgud_core::worktree::HunkHeader;
 
 const FILES: [&str; 5] = ["a.txt", "b.txt", "c.txt", "d.txt", "e.txt"];
 
@@ -260,6 +261,23 @@ fn cases() -> Vec<Case> {
             writes: "old",
         },
         Case {
+            name: "discard a hunk",
+            setup: |r| {
+                r.write("c.txt", "mine\n").write("d.txt", "mine\n");
+            },
+            gitgud: |s, id, _| {
+                let hunk = HunkHeader {
+                    old_start: 1,
+                    old_lines: 1,
+                    new_start: 1,
+                    new_lines: 1,
+                };
+                s.discard_hunk(id, "c.txt", hunk)
+            },
+            git: |r| drop(r.git(&["checkout", "-q", "--", "c.txt"])),
+            writes: "old",
+        },
+        Case {
             name: "stash",
             setup: dirty,
             gitgud: |s, id, _| s.stash_save(id, None, false),
@@ -331,6 +349,18 @@ fn cases() -> Vec<Case> {
             gitgud: |s, id, _| s.sequencer_step(id, SequencerStep::Abort),
             git: |r| drop(r.git(&["cherry-pick", "--abort"])),
             writes: "old",
+        },
+        Case {
+            name: "abort a revert",
+            setup: |r| {
+                dirty(r);
+                r.commit_all("all mine");
+                r.write("c.txt", "newer\n").commit_all("newer c");
+                assert!(!r.git_ok(&["revert", "--no-edit", "HEAD~1"]));
+            },
+            gitgud: |s, id, _| s.sequencer_step(id, SequencerStep::Abort),
+            git: |r| drop(r.git(&["revert", "--abort"])),
+            writes: "newer",
         },
         Case {
             name: "keep theirs",
@@ -417,8 +447,8 @@ fn collect(root: &Path, dir: &Path, files: &mut BTreeMap<String, String>) {
     }
 }
 
-fn start(case: &Case) -> (TestRepo, Session, u32) {
-    let repo = base();
+fn start(case: &Case, base: &Path) -> (TestRepo, Session, u32) {
+    let repo = TestRepo::copy_of(base);
     (case.setup)(&repo);
     let session = Session::default();
     let id = session.open(repo.path()).unwrap().id;
@@ -426,15 +456,17 @@ fn start(case: &Case) -> (TestRepo, Session, u32) {
 }
 
 /// What plain git leaves.
-fn by_git(case: &Case) -> Look {
-    let repo = base();
+fn by_git(case: &Case, base: &Path) -> Look {
+    let repo = TestRepo::copy_of(base);
     (case.setup)(&repo);
     (case.git)(&repo);
     look(&repo, false)
 }
 
-/// Runs `check` on every case at once and reports all that fail.
-fn each_case(check: impl Fn(&Case) -> Result<(), String> + Sync) {
+/// Runs `check` on every case at once, given a [`base`] to copy, and reports all that fail.
+fn each_case(check: impl Fn(&Case, &Path) -> Result<(), String> + Sync) {
+    let base = base();
+    let base = base.path();
     let failures: Vec<String> = std::thread::scope(|scope| {
         let cases = cases();
         let check = &check;
@@ -442,7 +474,7 @@ fn each_case(check: impl Fn(&Case) -> Result<(), String> + Sync) {
             .into_iter()
             .map(|case| {
                 let name = case.name;
-                (name, scope.spawn(move || check(&case)))
+                (name, scope.spawn(move || check(&case, base)))
             })
             .collect();
         running
@@ -467,47 +499,128 @@ fn same(now: &Look, wanted: &Look, when: &str) -> Result<(), String> {
 
 #[test]
 fn each_action_leaves_what_git_leaves_and_undoes() {
-    each_case(|case| {
-        let (repo, session, id) = start(case);
+    each_case(|case, base| {
+        let (repo, session, id) = start(case, base);
         let before = look(&repo, true);
         (case.gitgud)(&session, id, &repo).map_err(|e| e.to_string())?;
-        same(&look(&repo, false), &by_git(case), "not what git does")?;
+        same(
+            &look(&repo, false),
+            &by_git(case, base),
+            "not what git does",
+        )?;
         session.undo(id).map_err(|e| e.to_string())?;
         same(&look(&repo, true), &before, "not undone")
     });
 }
 
-/// Unity, an editor or a virus scanner has a file open.
+/// Others may still read the file.
+#[cfg(windows)]
+const FILE_SHARE_READ: u32 = 1;
+
+/// Has `path` open, as Unity, an editor or a virus scanner would, until dropped.
+#[cfg(windows)]
+fn hold(repo: &TestRepo, path: &str, share: u32) -> std::fs::File {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(share)
+        .open(repo.path().join(path))
+        .unwrap()
+}
+
 #[cfg(windows)]
 #[test]
 fn a_file_held_open_leaves_everything_as_it_was() {
-    use std::os::windows::fs::OpenOptionsExt;
+    // One file the action rewrites, then the one the teammate deleted where it's there to delete.
+    each_case(|case, base| {
+        let done = by_git(case, base);
+        holding(case, base, &done, "c.txt")?;
+        holding(case, base, &done, "gone.txt")
+    });
 
-    const FILE_SHARE_READ: u32 = 1;
-
-    each_case(|case| {
-        let (repo, session, id) = start(case);
+    fn holding(case: &Case, base: &Path, done: &Look, path: &str) -> Result<(), String> {
+        let (repo, session, id) = start(case, base);
         let before = look(&repo, true);
-        // The one the teammate deleted when it's there to delete, on every second case.
-        let deletes = !by_git(case).files.contains_key("gone.txt");
-        let path = if deletes && before.files.contains_key("gone.txt") && case.name.len() % 2 == 0 {
-            "gone.txt"
-        } else {
-            "c.txt"
-        };
-        let held = std::fs::OpenOptions::new()
-            .read(true)
-            .share_mode(FILE_SHARE_READ)
-            .open(repo.path().join(path))
-            .unwrap();
+        let deletes = before.files.contains_key(path) && !done.files.contains_key(path);
+        if path == "gone.txt" && !deletes {
+            return Ok(());
+        }
+        let held = hold(&repo, path, FILE_SHARE_READ);
         let Err(error) = (case.gitgud)(&session, id, &repo) else {
-            return Err("went through a file it couldn't write".into());
+            return Err(format!("went through {path}, which it couldn't write"));
         };
-        same(&look(&repo, true), &before, &format!("half done ({error})"))?;
+        same(
+            &look(&repo, true),
+            &before,
+            &format!("{path} held, half done ({error})"),
+        )?;
         drop(held);
         (case.gitgud)(&session, id, &repo).map_err(|e| format!("the retry failed: {e}"))?;
-        same(&look(&repo, false), &by_git(case), "the retry isn't git's")
-    });
+        same(&look(&repo, false), done, "the retry isn't git's")
+    }
+}
+
+/// The skip itself worked: the rebase waits at the next commit, which another skip must not drop.
+#[cfg(windows)]
+#[test]
+fn skipping_again_after_a_held_file_loses_no_commit() {
+    let repo = base();
+    repo.git(&["checkout", "-q", "-b", "side"]);
+    repo.write("notes.txt", "theirs\n").commit_all("their note");
+    on(&repo, "main");
+    repo.write("notes.txt", "mine\n").commit_all("my note");
+    repo.write("c.txt", "mine\n").commit_all("my c");
+    repo.write("d.txt", "mine\n").commit_all("my d");
+    assert!(!repo.git_ok(&["rebase", "-q", "side"]));
+    let session = Session::default();
+    let id = session.open(repo.path()).unwrap().id;
+
+    let held = hold(&repo, "c.txt", FILE_SHARE_READ);
+    session.rebase_step(id, RebaseStep::Skip).unwrap_err();
+    drop(held);
+    session.rebase_step(id, RebaseStep::Skip).unwrap();
+
+    let log = repo.git(&["log", "--format=%s", "-3"]);
+    assert_eq!(log, "my d\nmy c\ntheir note\n");
+    assert_eq!(repo.git(&["branch", "--show-current"]), "main\n");
+    assert_eq!(repo.git(&["status", "--porcelain"]), "");
+}
+
+#[cfg(windows)]
+#[test]
+#[ignore = "known bug: the conflict still there is taken for the next one, and nothing is said"]
+fn a_skip_git_refuses_says_so() {
+    let repo = base();
+    repo.write("c.txt", "mine\n").commit_all("my c");
+    assert!(!repo.git_ok(&["rebase", "-q", "other"]));
+    let session = Session::default();
+    let id = session.open(repo.path()).unwrap().id;
+    let before = look(&repo, true);
+    let _held = hold(&repo, "c.txt", FILE_SHARE_READ);
+    let skipped = session.rebase_step(id, RebaseStep::Skip);
+    assert_eq!(look(&repo, true), before);
+    let error = skipped.map(drop).unwrap_err().to_string();
+    assert!(error.contains("c.txt"), "{error}");
+}
+
+/// git exits 0 with only a warning when an abort can't delete a file the other side added.
+#[cfg(windows)]
+#[test]
+#[ignore = "known bug: the abort says it worked and leaves the file behind"]
+fn an_abort_that_cannot_delete_a_file_says_so() {
+    let repo = base();
+    clash(&repo);
+    assert!(!repo.git_ok(&["merge", "-q", "other"]));
+    let session = Session::default();
+    let id = session.open(repo.path()).unwrap().id;
+    let before = look(&repo, true);
+    let _held = hold(&repo, "dir/added.txt", FILE_SHARE_READ);
+    let Err(error) = session.merge_abort(id) else {
+        panic!("left behind:\n{}", repo.git(&["status", "--short"]));
+    };
+    assert!(error.to_string().contains("dir/added.txt"), "{error}");
+    assert_eq!(look(&repo, true), before);
 }
 
 /// `git switch` answers "Switched" with a file it couldn't replace left behind: committing
@@ -515,10 +628,6 @@ fn a_file_held_open_leaves_everything_as_it_was() {
 #[cfg(windows)]
 #[test]
 fn a_switch_git_calls_done_with_a_stale_file_is_taken_back() {
-    use std::os::windows::fs::OpenOptionsExt;
-
-    const FILE_SHARE_READ: u32 = 1;
-
     for (path, merged) in [("c.txt", false), ("gone.txt", false), ("c.txt", true)] {
         let repo = base();
         let session = Session::default();
@@ -537,11 +646,7 @@ fn a_switch_git_calls_done_with_a_stale_file_is_taken_back() {
         // Taken once the check for files in use is over.
         let error = session
             .write_destructive(id, "Check out other", &paths, |r, g| {
-                let file = std::fs::OpenOptions::new()
-                    .read(true)
-                    .share_mode(FILE_SHARE_READ)
-                    .open(repo.path().join(path));
-                held = Some(file.unwrap());
+                held = Some(hold(&repo, path, FILE_SHARE_READ));
                 r.checkout(g, "other")
             })
             .unwrap_err()
@@ -560,10 +665,7 @@ fn a_switch_git_calls_done_with_a_stale_file_is_taken_back() {
 #[cfg(windows)]
 #[test]
 fn an_action_stopped_halfway_is_taken_back_once_its_files_are_free() {
-    use std::os::windows::fs::OpenOptionsExt;
     use std::time::Duration;
-
-    const FILE_SHARE_READ: u32 = 1;
 
     type Run = fn(&gitgud_core::repo::Repo, &gitgud_core::cli::GitCli) -> Result<(), Error>;
     let switch: Run = |r, g| r.checkout(g, "other");
@@ -571,23 +673,8 @@ fn an_action_stopped_halfway_is_taken_back_once_its_files_are_free() {
         g.run(r.root(), &["merge", "-q", "--ff-only", "other"], None)
             .map(drop)
     };
-    let hold = |repo: &TestRepo, path: &str, share: u32| {
-        std::fs::OpenOptions::new()
-            .read(true)
-            .share_mode(share)
-            .open(repo.path().join(path))
-            .unwrap()
-    };
 
-    for (run, then, share, millis) in [
-        (switch, "a.txt", 0, 700),
-        (switch, "c.txt", 0, 700),
-        (switch, "a.txt", FILE_SHARE_READ, 700),
-        (forward, "a.txt", 0, 700),
-        (forward, "a.txt", FILE_SHARE_READ, 700),
-        (switch, "a.txt", 0, 60_000),
-        (forward, "a.txt", 0, 60_000),
-    ] {
+    let stopped = |run: Run, then: &str, share: u32, millis: u64| {
         let repo = base();
         repo.git(&["checkout", "-q", "behind"]);
         let session = Session::default();
@@ -622,17 +709,29 @@ fn an_action_stopped_halfway_is_taken_back_once_its_files_are_free() {
                 "{error}"
             );
         }
-    }
+    };
+
+    // Each waits for its file, so all at once.
+    std::thread::scope(|scope| {
+        for (run, then, share, millis) in [
+            (switch, "a.txt", 0, 700),
+            (switch, "c.txt", 0, 700),
+            (switch, "a.txt", FILE_SHARE_READ, 700),
+            (forward, "a.txt", 0, 700),
+            (forward, "a.txt", FILE_SHARE_READ, 700),
+            (switch, "a.txt", 0, 60_000),
+            (forward, "a.txt", 0, 60_000),
+        ] {
+            let stopped = &stopped;
+            scope.spawn(move || stopped(run, then, share, millis));
+        }
+    });
 }
 
 /// The op log's own ways back, which git has no word for.
 #[cfg(windows)]
 #[test]
 fn a_file_held_open_stops_undo_redo_and_restores_before_they_start() {
-    use std::os::windows::fs::OpenOptionsExt;
-
-    const FILE_SHARE_READ: u32 = 1;
-
     type Back = fn(&Session, u32, u64) -> Result<(), Error>;
     let undo: Back = |s, id, _| s.undo(id).map(drop);
     let redo: Back = |s, id, _| s.redo(id).map(drop);
@@ -654,11 +753,7 @@ fn a_file_held_open_stops_undo_redo_and_restores_before_they_start() {
             session.undo(id).unwrap();
         }
         let before = look(&repo, true);
-        let held = std::fs::OpenOptions::new()
-            .read(true)
-            .share_mode(FILE_SHARE_READ)
-            .open(repo.path().join("c.txt"))
-            .unwrap();
+        let held = hold(&repo, "c.txt", FILE_SHARE_READ);
         let error = back(&session, id, entry).unwrap_err().to_string();
         assert!(error.contains("c.txt"), "{name}: {error}");
         assert_eq!(look(&repo, true), before, "{name}");
@@ -755,21 +850,13 @@ fn a_file_saved_during_a_failing_action_is_never_put_back() {
 #[cfg(windows)]
 #[test]
 fn a_file_saved_during_a_switch_that_left_one_behind_is_never_put_back() {
-    use std::os::windows::fs::OpenOptionsExt;
-
-    const FILE_SHARE_READ: u32 = 1;
-
     let repo = base();
     let session = Session::default();
     let id = session.open(repo.path()).unwrap().id;
     let mut held = None;
     let error = session
         .write_destructive(id, "Check out other", &all(), |r, g| {
-            let file = std::fs::OpenOptions::new()
-                .read(true)
-                .share_mode(FILE_SHARE_READ)
-                .open(repo.path().join("c.txt"));
-            held = Some(file.unwrap());
+            held = Some(hold(&repo, "c.txt", FILE_SHARE_READ));
             r.checkout(g, "other")?;
             repo.write("d.txt", "my save\n");
             Ok(())
@@ -867,8 +954,8 @@ fn hook(repo: &TestRepo, name: &str, script: &str) {
 /// git fails halfway for a reason nobody can see coming, like an LFS file it can't download.
 #[test]
 fn a_filter_failing_halfway_leaves_everything_as_it_was() {
-    each_case(|case| {
-        let (repo, session, id) = start(case);
+    each_case(|case, base| {
+        let (repo, session, id) = start(case, base);
         std::fs::write(
             repo.path().join(".git/info/attributes"),
             "c.txt filter=broken\n",

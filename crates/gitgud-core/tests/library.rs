@@ -5,7 +5,7 @@ use gitgud_core::library::{
     AddRepoEntry, DEFAULT_SCAN_DEPTH, LibraryStore, OpenTabState, display_path, scan_folder,
 };
 use gitgud_core::remote_url::HostKind;
-use gitgud_core::testing::TestRepo;
+use gitgud_core::testing::{TestRepo, copy_dir};
 
 fn add(store: &LibraryStore, path: &Path, folder: &str) {
     store
@@ -314,9 +314,8 @@ fn rescan_refuses_folders_it_cannot_place_on_disk() {
 }
 
 #[test]
-fn library_crud_persistence_and_undo_redo() {
+fn each_repo_is_added_once_and_summed_up() {
     let dir = tempfile::tempdir().unwrap();
-    let lib_file = dir.path().join("library.json");
 
     let repo_a = TestRepo::init();
     repo_a.write("a.txt", "hello").commit_all("initial");
@@ -340,7 +339,7 @@ fn library_crud_persistence_and_undo_redo() {
     repo_b.write("dirty.txt", "wip");
     repo_b.write("b.txt", "edited");
 
-    let store = LibraryStore::load(lib_file.clone()).unwrap();
+    let store = LibraryStore::load(dir.path().join("library.json")).unwrap();
     let snap = store
         .add_repos(&[
             AddRepoEntry {
@@ -381,25 +380,18 @@ fn library_crud_persistence_and_undo_redo() {
     assert!(!sum_b.missing);
     assert_eq!(sum_b.dirty_count, 2);
     assert_eq!(sum_b.untracked_count, 1);
+}
 
-    // Pin, move, rename folder, delete folder re-parents repos, undo/redo restores.
-    let id_a = snap.state.repos[0].id.clone();
-    let vr_id = snap
-        .state
-        .folders
-        .iter()
-        .find(|f| f.name == "VR")
-        .unwrap()
-        .id
-        .clone();
-    let studio_id = snap
-        .state
-        .folders
-        .iter()
-        .find(|f| f.name == "Studio")
-        .unwrap()
-        .id
-        .clone();
+#[test]
+fn folders_and_pins_change_undo_and_outlive_a_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib_file = dir.path().join("library.json");
+    let repo = TestRepo::init();
+    let store = LibraryStore::load(lib_file.clone()).unwrap();
+    add(&store, repo.path(), "Studio / VR");
+    let id_a = store.snapshot().unwrap().state.repos[0].id.clone();
+    let vr_id = folder_id(&store, "VR");
+    let studio_id = folder_id(&store, "Studio");
 
     assert!(
         store
@@ -428,36 +420,25 @@ fn library_crud_persistence_and_undo_redo() {
     );
 
     let snap = store.delete_folder(&studio_id).unwrap();
-    // Direct child Arcade & VR become top-level (`parent_id == None`).
-    assert!(
-        snap.state
-            .folders
-            .iter()
-            .filter(|f| f.id == vr_id)
-            .all(|f| f.parent_id.is_none())
-    );
+    let vr = snap.state.folders.iter().find(|f| f.id == vr_id).unwrap();
+    assert_eq!(vr.parent_id, None, "moved up to the top level");
 
-    // Save open tabs and reopen LibraryStore from disk to confirm persistence.
-    store
-        .save_tabs(OpenTabState {
-            open_paths: vec![sum_a.path.clone()],
-            active_path: Some(sum_a.path.clone()),
-        })
-        .unwrap();
+    let tabs = OpenTabState {
+        open_paths: vec!["C:/work/alpha".into()],
+        active_path: Some("C:/work/alpha".into()),
+    };
+    store.save_tabs(tabs.clone()).unwrap();
 
     let undone = store.undo().unwrap();
     assert!(undone.state.folders.iter().any(|f| f.id == studio_id));
-    assert_eq!(
-        undone.state.tabs.active_path.as_deref(),
-        Some(sum_a.path.as_str())
-    );
+    assert_eq!(undone.state.tabs, tabs, "an undo leaves the tabs alone");
 
     let redone = store.redo().unwrap();
     assert!(!redone.state.folders.iter().any(|f| f.id == studio_id));
 
     let reloaded = LibraryStore::load(lib_file).unwrap().snapshot().unwrap();
-    assert_eq!(reloaded.state.repos.len(), 2);
-    assert_eq!(reloaded.state.tabs.open_paths, vec![sum_a.path.clone()]);
+    assert!(reloaded.state.repos[0].pinned);
+    assert_eq!(reloaded.state.tabs, tabs);
 }
 
 #[test]
@@ -546,21 +527,33 @@ fn library_locate_missing_repo_and_scan_folder() {
     assert!(scan2.groups[0].repos.iter().all(|r| r.already_in_library));
 }
 
-fn copy_dir_all(src: &Path, dst: &Path) {
-    std::fs::create_dir_all(dst).unwrap();
-    for entry in std::fs::read_dir(src).unwrap() {
-        let entry = entry.unwrap();
-        let target = dst.join(entry.file_name());
-        if entry.file_type().unwrap().is_dir() {
-            copy_dir_all(&entry.path(), &target);
-        } else {
-            std::fs::copy(entry.path(), target).unwrap();
-        }
+#[test]
+fn lock_counts_are_kept_for_the_librarys_repos_across_restarts() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = TestRepo::init();
+    repo.write("a.txt", "a\n").commit_all("first");
+    let file = dir.path().join("library.json");
+    let store = LibraryStore::load(file.clone()).unwrap();
+    add(&store, repo.path(), "Work");
+
+    let path = repo.path().to_str().unwrap();
+    store.update_cached_locks(path, 3, Some(1000)).unwrap();
+    store.update_cached_locks("C:/elsewhere", 9, None).unwrap();
+
+    for store in [store, LibraryStore::load(file).unwrap()] {
+        let repos = store.snapshot().unwrap().state.repos;
+        assert_eq!(repos.len(), 1);
+        let cached = repos[0].cached.as_ref().unwrap();
+        assert_eq!(
+            (cached.locks_held, cached.locks_checked_at),
+            (3, Some(1000))
+        );
+        assert_eq!(cached.branch.as_deref(), Some("main"));
     }
 }
 
 #[test]
-fn library_refreshes_150_repos_cleanly_and_fast() {
+fn library_refreshes_150_repos() {
     let dir = tempfile::tempdir().unwrap();
     let template = TestRepo::init();
     template.write("README.md", "template\n").commit_all("init");
@@ -582,7 +575,7 @@ fn library_refreshes_150_repos_cleanly_and_fast() {
         } else {
             template.path()
         };
-        copy_dir_all(src, &repo_dir);
+        copy_dir(src, &repo_dir);
         if i % 10 == 0 {
             std::fs::write(repo_dir.join("dirty.txt"), "wip\n").unwrap();
         }

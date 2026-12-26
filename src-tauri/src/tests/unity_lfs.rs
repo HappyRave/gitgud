@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn unity_lfs_and_tga_through_ipc() {
+fn a_tga_is_served_as_a_png() {
     let ipc = Ipc::new();
     let repo = TestRepo::init();
     // Minimal valid 1x1 32bpp uncompressed TGA
@@ -13,14 +13,49 @@ fn unity_lfs_and_tga_through_ipc() {
     tga[17] = 0x20;
     tga[18..22].copy_from_slice(&[0, 255, 0, 255]);
     std::fs::write(repo.path().join("tex.tga"), &tga).unwrap();
+    let id = open(&ipc, &repo)["id"].clone();
 
+    let r = protocol::respond(
+        &ipc.app.state::<Session>(),
+        &format!("http://gitgud.localhost/image?repo={id}&path=tex.tga&at=worktree"),
+    );
+    assert_eq!(r.status(), tauri::http::StatusCode::OK);
+    assert_eq!(r.headers()[tauri::http::header::CONTENT_TYPE], "image/png");
+    assert!(r.body().starts_with(b"\x89PNG\r\n\x1a\n"));
+}
+
+#[test]
+fn bitbucket_has_no_locks_and_says_so_through_ipc() {
+    let ipc = Ipc::new();
+    let repo = TestRepo::init();
+    let attributes = "*.tga filter=lfs diff=lfs merge=lfs -text\n";
+    repo.write(".gitattributes", attributes).commit_all("lfs");
+    let url = "https://bitbucket.org/team/game.git";
+    repo.git(&["remote", "add", "origin", url]);
+    let id = open(&ipc, &repo)["id"].clone();
+
+    let lfs = ipc.call("repo_refs_extras", json!({ "id": id })).unwrap()["lfs"].take();
+    assert_eq!(lfs["supportsLocks"], false);
+    assert!(
+        lfs["locksUnsupportedReason"]
+            .as_str()
+            .unwrap()
+            .contains("Bitbucket Cloud")
+    );
+    for locked in [true, false] {
+        let args = json!({ "id": id, "path": "tex.tga", "locked": locked });
+        let refused = ipc.call("lfs_set_lock", args).unwrap_err();
+        assert!(refused.to_string().contains("Bitbucket Cloud"), "{refused}");
+    }
+}
+
+#[test]
+fn a_unity_project_is_recognised_and_its_metas_paired_through_ipc() {
+    let ipc = Ipc::new();
+    let repo = TestRepo::init();
     repo.write(
         "ProjectSettings/ProjectVersion.txt",
         "m_EditorVersion: 6000.0.12f1\n",
-    )
-    .write(
-        ".gitattributes",
-        "*.tga filter=lfs diff=lfs merge=lfs -text\n",
     )
     .write("Assets/Foo.cs", "class Foo {}")
     .write(
@@ -28,12 +63,6 @@ fn unity_lfs_and_tga_through_ipc() {
         "fileFormatVersion: 2\nguid: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n",
     )
     .commit_all("unity init");
-    repo.git(&[
-        "remote",
-        "add",
-        "origin",
-        "https://bitbucket.org/team/game.git",
-    ]);
 
     repo.write("Temp/UnityLockfile", "")
         .write("Assets/Foo.cs", "class Foo { int x; }")
@@ -79,26 +108,20 @@ fn unity_lfs_and_tga_through_ipc() {
             .any(|e| e["path"] == "Assets/Foo.cs.meta" && !e["index"].is_null())
     );
 
-    let lfs = ipc.call("repo_refs_extras", json!({ "id": id })).unwrap()["lfs"].take();
-    assert_eq!(lfs["supportsLocks"], false);
-    assert!(
-        lfs["locksUnsupportedReason"]
-            .as_str()
-            .unwrap()
-            .contains("Bitbucket Cloud")
-    );
-
-    // TGA image protocol decodes and serves as image/png.
-    let r = protocol::respond(
-        &ipc.app.state::<Session>(),
-        &format!(
-            "http://gitgud.localhost/image?repo={}&path=tex.tga&at=worktree",
-            id.as_u64().unwrap()
-        ),
-    );
-    assert_eq!(r.status(), tauri::http::StatusCode::OK);
-    assert_eq!(r.headers()[tauri::http::header::CONTENT_TYPE], "image/png");
-    assert!(r.body().starts_with(b"\x89PNG\r\n\x1a\n"));
+    // Unity has the project open, and only the last commit touches its assets.
+    repo.git(&["commit", "-q", "-m", "x"]);
+    let touches = |range: &str| {
+        let _lock = std::fs::File::open(repo.path().join("Temp/UnityLockfile")).unwrap();
+        #[cfg(not(windows))]
+        let _ = _lock.try_lock();
+        ipc.call(
+            "unity_check_open_assets",
+            json!({ "id": id, "range": range }),
+        )
+        .unwrap()
+    };
+    assert_eq!(touches("HEAD~1..HEAD"), true);
+    assert_eq!(touches("HEAD..HEAD"), false);
 }
 
 #[test]

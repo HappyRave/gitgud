@@ -265,8 +265,12 @@ test("R7 viewers on real files", async (t) => {
     await vid.getByRole("button", { name: "Find where frames differ" }).click();
     await vid.getByText(/frames differ in|every sampled frame matches/).waitFor({ timeout: 90_000 });
     await shot(page, "video");
+  } else {
+    t.diagnostic("NOT CHECKED: comparing two videos (this Windows lacks the .webm files it uses)");
   }
-  if (existsSync(MP4)) {
+  if (!existsSync(MP4)) {
+    t.diagnostic("NOT CHECKED: .mp4 streaming (this Windows lacks the file it uses)");
+  } else {
     await page.getByRole("list", { name: "Untracked" }).getByRole("button", { name: "Assets/Video/Intro.mp4", exact: true }).click();
     const mp4 = page.getByRole("application", { name: "Video preview of Assets/Video/Intro.mp4" });
     // Read from the file; a pane this short leaves the details out.

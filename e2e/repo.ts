@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import "./isolate.ts";
 
 /** A throwaway repository for e2e tests; mirrors gitgud-core's `TestRepo`. */
 export class TestRepo {

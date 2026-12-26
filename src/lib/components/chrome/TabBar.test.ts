@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/svelte";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Failure } from "$lib/failure";
 import { mockCommands } from "$lib/test/ipc";
 import TabBar from "./TabBar.svelte";
@@ -9,6 +9,10 @@ const mkTab = (i: number) => ({
   name: `repo-${i}`,
   dirtyCount: i === 0 ? 3 : 0,
   locksHeld: i === 1 ? 2 : 0,
+});
+
+beforeEach(() => {
+  mockCommands({ "plugin:window|is_maximized": () => false });
 });
 
 describe("TabBar", () => {

@@ -7,20 +7,11 @@ import { launchApp } from "./app.ts";
 import { TestRepo } from "./repo.ts";
 
 const WAIT = { timeout: 10_000 };
-const ROOT = join(import.meta.dirname, "..");
-const CLI_BIN = join(ROOT, "target", "debug", process.platform === "win32" ? "gitgud-cli.exe" : "gitgud-cli");
+const CLI_BIN = join(import.meta.dirname, "..", "target", "debug", process.platform === "win32" ? "gitgud-cli.exe" : "gitgud-cli");
 
 function runCli(repoPath: string, args: string[]): string {
-  if (existsSync(CLI_BIN)) {
-    return execFileSync(CLI_BIN, ["--repo", repoPath, "--json", ...args], {
-      cwd: repoPath,
-      encoding: "utf8",
-    });
-  }
-  return execFileSync("cargo", ["run", "--quiet", "-p", "gitgud-cli", "--", "--repo", repoPath, "--json", ...args], {
-    cwd: ROOT,
-    encoding: "utf8",
-  });
+  assert.ok(existsSync(CLI_BIN), "no debug gitgud-cli: `pnpm e2e` builds it");
+  return execFileSync(CLI_BIN, ["--repo", repoPath, "--json", ...args], { cwd: repoPath, encoding: "utf8" });
 }
 
 test("agent proposal inbox review, feedback, approval, and stacked branches", async (t) => {

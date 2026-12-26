@@ -5,11 +5,7 @@ use gitgud_core::ops::{CommitOptions, ResetMode};
 use gitgud_core::repo::Error;
 use gitgud_core::reversions::Reversion;
 use gitgud_core::session::Session;
-use gitgud_core::testing::{TestRepo, head, read, rev};
-
-fn paths(ps: &[&str]) -> Vec<String> {
-    ps.iter().map(|p| (*p).to_owned()).collect()
-}
+use gitgud_core::testing::{TestRepo, head, paths, read, rev};
 
 fn open(repo: &TestRepo) -> (Session, u32) {
     let session = Session::default();

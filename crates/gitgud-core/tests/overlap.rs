@@ -22,13 +22,10 @@ fn bare() -> (tempfile::TempDir, String) {
     (dir, path.to_str().unwrap().replace('\\', "/"))
 }
 
-fn clone_of(url: &str, name: &str) -> TestRepo {
-    let repo = TestRepo::init();
+/// `seed` as `name` would have cloned it.
+fn clone_of(seed: &TestRepo, name: &str) -> TestRepo {
+    let repo = TestRepo::copy_of(seed.path());
     repo.git(&["config", "user.name", name]);
-    repo.git(&["lfs", "install", "--local"]);
-    repo.git(&["remote", "add", "origin", url]);
-    repo.git(&["fetch", "-q", "origin"]);
-    repo.git(&["checkout", "-q", "-B", "main", "--track", "origin/main"]);
     repo
 }
 
@@ -60,9 +57,9 @@ fn team() -> (tempfile::TempDir, TestRepo, TestRepo) {
         .write("Assets/Mine.cs", "mine\n")
         .commit_all("seed");
     seed.git(&["remote", "add", "origin", &url]);
-    seed.git(&["push", "-q", "origin", "main"]);
-    let jg = clone_of(&url, "JG");
-    let max = clone_of(&url, "Max");
+    seed.git(&["push", "-q", "-u", "origin", "main"]);
+    let jg = clone_of(&seed, "JG");
+    let max = clone_of(&seed, "Max");
     (dir, jg, max)
 }
 

@@ -1,218 +1,263 @@
 use std::io::{BufRead, BufReader, Write};
-use std::process::{Command, Stdio};
+use std::process::{Child, ChildStdin, ChildStdout, Command, ExitStatus, Output, Stdio};
+use std::time::{Duration, Instant};
 
 use gitgud_git::testing::TestRepo;
 use serde_json::{Value, json};
 
-fn bin() -> &'static str {
-    env!("CARGO_BIN_EXE_gitgud-cli")
+fn bin() -> Command {
+    Command::new(env!("CARGO_BIN_EXE_gitgud-cli"))
+}
+
+/// Runs `gitgud-cli --repo <repo> <args>`.
+fn cli(repo: &TestRepo, args: &[&str]) -> Output {
+    bin()
+        .arg("--repo")
+        .arg(repo.path())
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+fn succeeded(out: &Output) {
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{stderr}");
+}
+
+/// What `gitgud-cli --json <args>` prints.
+fn answer(repo: &TestRepo, args: &[&str]) -> Value {
+    let out = cli(repo, &[&["--json"], args].concat());
+    succeeded(&out);
+    serde_json::from_slice(&out.stdout).unwrap()
+}
+
+/// A repo with an uncommitted edit of `a.txt`.
+fn edited() -> TestRepo {
+    let repo = TestRepo::init();
+    repo.write("a.txt", "before\n").commit_all("initial");
+    repo.write("a.txt", "after\n");
+    repo
+}
+
+/// A running `gitgud-cli mcp`.
+struct Mcp {
+    child: Child,
+    stdin: ChildStdin,
+    stdout: BufReader<ChildStdout>,
+}
+
+impl Mcp {
+    fn start(repo: &TestRepo) -> Self {
+        let mut child = bin()
+            .arg("--repo")
+            .arg(repo.path())
+            .arg("mcp")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let stdin = child.stdin.take().unwrap();
+        let stdout = BufReader::new(child.stdout.take().unwrap());
+        Self {
+            child,
+            stdin,
+            stdout,
+        }
+    }
+
+    fn send(&mut self, line: &[u8]) {
+        self.stdin.write_all(line).unwrap();
+        self.stdin.write_all(b"\n").unwrap();
+        self.stdin.flush().unwrap();
+    }
+
+    fn read(&mut self) -> Value {
+        let mut line = String::new();
+        self.stdout.read_line(&mut line).unwrap();
+        serde_json::from_str(&line).unwrap()
+    }
+
+    fn request(&mut self, id: i64, method: &str, params: &Value) {
+        let request = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
+        self.send(request.to_string().as_bytes());
+    }
+
+    fn start_tool(&mut self, id: i64, name: &str, arguments: &Value) {
+        let params = json!({ "name": name, "arguments": arguments });
+        self.request(id, "tools/call", &params);
+    }
+
+    /// The `result` of calling a tool.
+    fn tool(&mut self, name: &str, arguments: &Value) -> Value {
+        self.start_tool(1, name, arguments);
+        self.read()["result"].take()
+    }
+
+    /// Closes its input, as an agent that goes away does.
+    fn close(mut self) -> ExitStatus {
+        drop(self.stdin);
+        self.child.wait().unwrap()
+    }
 }
 
 #[test]
-fn cli_status_propose_list_withdraw_and_agent_setup() {
-    let repo = TestRepo::init();
-    repo.write("a.txt", "v1\n").commit_all("initial");
-    repo.write("a.txt", "v2\n");
+fn cli_status_propose_withdraw_and_agent_setup() {
+    let repo = edited();
 
-    let out = Command::new(bin())
-        .args(["--repo", repo.path().to_str().unwrap(), "--json", "status"])
-        .output()
-        .unwrap();
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    let st: Value = serde_json::from_slice(&out.stdout).unwrap();
-    assert_eq!(st["files"][0]["path"], "a.txt");
-    let hunk_id = st["files"][0]["hunks"][0]["id"].as_str().unwrap();
+    let status = answer(&repo, &["status"]);
+    assert_eq!(status["files"][0]["path"], "a.txt");
+    let hunk = status["files"][0]["hunks"][0]["id"].as_str().unwrap();
 
-    let prop_out = Command::new(bin())
-        .args([
-            "--repo",
-            repo.path().to_str().unwrap(),
-            "--json",
-            "propose",
-            "-m",
-            "feat: cli proposal",
-            "--why",
-            "from cli test",
-            "--agent",
-            "cli",
-            "--hunk",
-            hunk_id,
-        ])
-        .output()
-        .unwrap();
-    assert!(
-        prop_out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&prop_out.stderr)
-    );
-    let prop: Value = serde_json::from_slice(&prop_out.stdout).unwrap();
-    assert_eq!(prop["status"], "pending");
-    let pid = prop["id"].as_str().unwrap();
+    let what = ["propose", "-m", "feat: cli proposal", "--why", "a test"];
+    let which = ["--agent", "cli", "--hunk", hunk];
+    let proposal = answer(&repo, &[&what[..], &which].concat());
+    assert_eq!(proposal["status"], "pending");
 
-    let wd_out = Command::new(bin())
-        .args([
-            "--repo",
-            repo.path().to_str().unwrap(),
-            "--json",
-            "withdraw",
-            pid,
-        ])
-        .output()
-        .unwrap();
-    assert!(wd_out.status.success());
-    let wd: Value = serde_json::from_slice(&wd_out.stdout).unwrap();
-    assert_eq!(wd["status"], "withdrawn");
+    let withdrawn = answer(&repo, &["withdraw", proposal["id"].as_str().unwrap()]);
+    assert_eq!(withdrawn["status"], "withdrawn");
 
-    let setup_out = Command::new(bin())
-        .args([
-            "--repo",
-            repo.path().to_str().unwrap(),
-            "--json",
-            "agent",
-            "setup",
-            "--target",
-            "generic",
-            "--write",
-        ])
-        .output()
-        .unwrap();
-    assert!(setup_out.status.success());
+    answer(&repo, &["agent", "setup", "--target", "generic", "--write"]);
     assert!(repo.path().join("GITGUD_AGENT.md").is_file());
 }
 
 #[test]
-fn mcp_stdio_exposes_safe_tools_and_creates_proposals() {
+fn claude_setup_keeps_the_settings_there_and_adds_its_hook_once() {
     let repo = TestRepo::init();
-    repo.write("f.txt", "before\n").commit_all("initial");
-    repo.write("f.txt", "after\n");
+    let settings = ".claude/settings.local.json";
+    let mine = json!({ "permissions": { "allow": ["Bash(ls:*)"] } });
+    repo.write(settings, &mine.to_string());
 
-    let mut child = Command::new(bin())
-        .args(["--repo", repo.path().to_str().unwrap(), "mcp"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
+    for _ in 0..2 {
+        let setup = ["agent", "setup", "--target", "claude"];
+        answer(&repo, &[&setup[..], &["--write", "--with-hooks"]].concat());
+    }
+
+    let written = std::fs::read(repo.path().join(settings)).unwrap();
+    let written: Value = serde_json::from_slice(&written).unwrap();
+    assert_eq!(written["permissions"]["allow"][0], "Bash(ls:*)");
+    assert_eq!(written["hooks"]["Stop"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn the_stop_hook_proposes_the_same_changes_once() {
+    let repo = TestRepo::init();
+    repo.write("a.txt", "v1\n").commit_all("initial");
+    let stop = || answer(&repo, &["agent", "hook", "--event", "stop"]);
+    assert_eq!(stop()["created"], false, "nothing changed");
+
+    repo.write("a.txt", "v2\n");
+    let first = stop();
+    assert_eq!(first["created"], true);
+    assert_eq!(stop()["created"], false, "the same changes again");
+
+    // A wait on a proposal already decided on returns at once.
+    let id = first["proposal"]["id"].as_str().unwrap();
+    answer(&repo, &["withdraw", id]);
+    let waited = answer(&repo, &["proposal", id, "--wait", "--timeout", "2"]);
+    assert_eq!(waited["timedOut"], false);
+    assert_eq!(waited["proposal"]["status"], "withdrawn");
+}
+
+#[test]
+fn global_flags_dont_steal_the_values_of_others() {
+    let repo = edited();
+    let propose = ["propose", "-m", "--json", "--why", "--repo"];
+    let out = cli(&repo, &[&propose[..], &["--path", "a.txt"]].concat());
+    succeeded(&out);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        stdout.starts_with("Created proposal "),
+        "expected plain text output: {stdout}"
+    );
+
+    let unknown = cli(&repo, &["log", "--bogus"]);
+    assert!(!unknown.status.success());
+}
+
+#[test]
+fn agent_setup_in_a_subfolder_writes_at_the_root() {
+    let repo = edited();
+    let sub = repo.path().join("sub");
+    std::fs::create_dir_all(&sub).unwrap();
+    let out = bin()
+        .args(["agent", "setup", "--target", "generic", "--write"])
+        .current_dir(&sub)
+        .output()
         .unwrap();
+    succeeded(&out);
+    assert!(repo.path().join("GITGUD_AGENT.md").is_file());
+    assert!(!sub.join("GITGUD_AGENT.md").exists());
+}
 
-    let mut stdin = child.stdin.take().unwrap();
-    let mut reader = BufReader::new(child.stdout.take().unwrap());
+#[test]
+fn mcp_exposes_reading_proposing_and_locking_only() {
+    let repo = edited();
+    let mut mcp = Mcp::start(&repo);
+    mcp.request(1, "initialize", &json!({}));
+    assert_eq!(mcp.read()["result"]["serverInfo"]["name"], "gitgud-mcp");
 
-    let mut rpc = |req: Value| -> Value {
-        writeln!(stdin, "{req}").unwrap();
-        stdin.flush().unwrap();
-        let mut line = String::new();
-        reader.read_line(&mut line).unwrap();
-        serde_json::from_str(&line).unwrap()
-    };
-
-    let init = rpc(json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize" }));
-    assert_eq!(init["result"]["serverInfo"]["name"], "gitgud-mcp");
-
-    let list = rpc(json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" }));
+    mcp.request(2, "tools/list", &json!({}));
+    let list = mcp.read();
     let names: Vec<&str> = list["result"]["tools"]
         .as_array()
         .unwrap()
         .iter()
         .map(|t| t["name"].as_str().unwrap())
         .collect();
-    assert!(names.contains(&"status"));
-    assert!(names.contains(&"propose"));
-    assert!(names.contains(&"proposal_wait"));
-    assert!(!names.contains(&"commit"));
-    assert!(!names.contains(&"push"));
-
-    let prop_call = rpc(json!({
-        "jsonrpc": "2.0",
-        "id": 3,
-        "method": "tools/call",
-        "params": {
-            "name": "propose",
-            "arguments": { "message": "feat: mcp proposal", "paths": ["f.txt"] }
-        }
-    }));
+    // Nothing here may move a branch or reach a remote's refs.
     assert_eq!(
-        prop_call["result"]["structuredContent"]["status"],
-        "pending"
+        names,
+        [
+            "status",
+            "diff",
+            "log",
+            "show",
+            "propose",
+            "proposal",
+            "proposal_wait",
+            "withdraw",
+            "locks_list",
+            "locks_lock",
+            "locks_unlock",
+        ]
     );
-    let mcp_pid = prop_call["result"]["structuredContent"]["id"]
-        .as_str()
-        .unwrap()
-        .to_owned();
+    mcp.close();
+}
 
-    let wd_call = rpc(json!({
-        "jsonrpc": "2.0",
-        "id": 4,
-        "method": "tools/call",
-        "params": {
-            "name": "withdraw",
-            "arguments": { "id": mcp_pid }
-        }
-    }));
-    assert_eq!(
-        wd_call["result"]["structuredContent"]["status"],
-        "withdrawn"
-    );
+#[test]
+fn mcp_proposes_withdraws_and_waits() {
+    let repo = edited();
+    let mut mcp = Mcp::start(&repo);
+    let what = json!({ "message": "feat: mcp proposal", "paths": ["a.txt"] });
+    let proposed = mcp.tool("propose", &what)["structuredContent"].take();
+    assert_eq!(proposed["status"], "pending");
 
-    let wait_call = rpc(json!({
-        "jsonrpc": "2.0",
-        "id": 5,
-        "method": "tools/call",
-        "params": {
-            "name": "proposal_wait",
-            "arguments": { "id": mcp_pid, "timeoutSecs": 1 }
-        }
-    }));
-    assert_eq!(wait_call["result"]["structuredContent"]["timedOut"], false);
-    assert_eq!(
-        wait_call["result"]["structuredContent"]["proposal"]["status"],
-        "withdrawn"
-    );
+    let id = &proposed["id"];
+    let withdrawn = mcp.tool("withdraw", &json!({ "id": id }));
+    assert_eq!(withdrawn["structuredContent"]["status"], "withdrawn");
 
-    drop(stdin);
-    let _ = child.wait();
+    let wait = json!({ "id": id, "timeoutSecs": 1 });
+    let waited = mcp.tool("proposal_wait", &wait)["structuredContent"].take();
+    assert_eq!(waited["timedOut"], false);
+    assert_eq!(waited["proposal"]["status"], "withdrawn");
+    mcp.close();
 }
 
 #[test]
 fn mcp_answers_ping_while_a_proposal_wait_blocks() {
-    let repo = TestRepo::init();
-    repo.write("f.txt", "before\n").commit_all("initial");
-    repo.write("f.txt", "after\n");
-    let mut child = Command::new(bin())
-        .args(["--repo", repo.path().to_str().unwrap(), "mcp"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut stdin = child.stdin.take().unwrap();
-    let mut reader = BufReader::new(child.stdout.take().unwrap());
-    let mut send = |req: Value| {
-        writeln!(stdin, "{req}").unwrap();
-        stdin.flush().unwrap();
-    };
-    let mut read = || {
-        let mut line = String::new();
-        reader.read_line(&mut line).unwrap();
-        serde_json::from_str::<Value>(&line).unwrap()
-    };
+    let repo = edited();
+    let mut mcp = Mcp::start(&repo);
+    let what = json!({ "message": "m", "paths": ["a.txt"] });
+    let id = mcp.tool("propose", &what)["structuredContent"]["id"].take();
 
-    send(json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call",
-        "params": { "name": "propose", "arguments": { "message": "m", "paths": ["f.txt"] } } }));
-    let id = read()["result"]["structuredContent"]["id"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    send(json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call",
-        "params": { "name": "proposal_wait", "arguments": { "id": id, "timeoutSecs": 3 } } }));
-    send(json!({ "jsonrpc": "2.0", "id": 3, "method": "ping" }));
-    send(json!({ "jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {} }));
-    send(json!({ "jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": { "name": "log" } }));
+    mcp.start_tool(2, "proposal_wait", &json!({ "id": id, "timeoutSecs": 3 }));
+    mcp.request(3, "ping", &json!({}));
+    mcp.request(4, "tools/call", &json!({}));
+    mcp.start_tool(5, "log", &json!({}));
 
-    let first = read();
+    let first = mcp.read();
     assert_eq!(first["id"], 3, "ping first: {first}");
-    let rest: Vec<Value> = (0..3).map(|_| read()).collect();
+    let rest: Vec<Value> = (0..3).map(|_| mcp.read()).collect();
     let by_id = |id: i64| rest.iter().find(|v| v["id"] == id).unwrap();
     assert_eq!(by_id(4)["error"]["code"], -32602, "no tool name");
     assert!(
@@ -221,276 +266,64 @@ fn mcp_answers_ping_while_a_proposal_wait_blocks() {
     );
     assert_eq!(rest[2]["id"], 2, "the wait answers last");
     assert_eq!(by_id(2)["result"]["structuredContent"]["timedOut"], true);
-
-    drop(stdin);
-    let _ = child.wait();
+    mcp.close();
 }
 
 #[test]
-fn cli_proposal_wait_and_agent_stop_hook() {
-    let repo = TestRepo::init();
-    repo.write("a.txt", "v1\n").commit_all("initial");
-    std::fs::create_dir_all(repo.path().join(".claude")).unwrap();
-    std::fs::write(
-        repo.path().join(".claude/settings.local.json"),
-        serde_json::to_string_pretty(&json!({
-            "permissions": { "allow": ["Bash(ls:*)"] }
-        }))
-        .unwrap(),
-    )
-    .unwrap();
+fn mcp_survives_requests_that_break_the_protocol() {
+    let repo = edited();
+    let mut mcp = Mcp::start(&repo);
+    mcp.send(br#"{"id":1,"method":"ping"}"#);
+    assert_eq!(mcp.read()["error"]["code"], -32600, "no jsonrpc");
 
-    for _ in 0..2 {
-        let setup_out = Command::new(bin())
-            .args([
-                "--repo",
-                repo.path().to_str().unwrap(),
-                "--json",
-                "agent",
-                "setup",
-                "--target",
-                "claude",
-                "--write",
-                "--with-hooks",
-            ])
-            .output()
-            .unwrap();
-        assert!(
-            setup_out.status.success(),
-            "{}",
-            String::from_utf8_lossy(&setup_out.stderr)
-        );
+    mcp.send(b"\xff\xfe");
+    assert_eq!(mcp.read()["error"]["code"], -32700, "not UTF-8");
+
+    // A null id is still a request, which gets its answer.
+    mcp.send(br#"{"jsonrpc":"2.0","id":null,"method":"ping"}"#);
+    let ping = mcp.read();
+    assert!(ping["result"].is_object() && ping["id"].is_null(), "{ping}");
+    mcp.close();
+}
+
+#[test]
+fn mcp_reads_nothing_outside_the_work_tree() {
+    let repo = edited();
+    // Both files are there to be read.
+    let folder = repo.path().file_name().unwrap().to_str().unwrap();
+    let outside = format!("../{folder}-secret.txt");
+    repo.write(&outside, "secret\n");
+    let mut mcp = Mcp::start(&repo);
+    let answers = [&outside, ".git/config"].map(|path| mcp.tool("diff", &json!({ "path": path })));
+    repo.remove(&outside);
+
+    let why = ["isn't inside the repository", "isn't inside the work tree"];
+    for (answer, why) in answers.iter().zip(why) {
+        assert_eq!(answer["isError"], true, "{answer}");
+        let text = answer["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains(why), "{text}");
     }
-    let settings: Value = serde_json::from_str(
-        &std::fs::read_to_string(repo.path().join(".claude/settings.local.json")).unwrap(),
-    )
-    .unwrap();
-    assert_eq!(settings["permissions"]["allow"][0], "Bash(ls:*)");
-    assert_eq!(settings["hooks"]["Stop"].as_array().unwrap().len(), 1);
 
-    repo.write(".gitignore", ".claude/settings.local.json\n")
-        .commit_all("setup claude config");
-
-    let clean_hook = Command::new(bin())
-        .args([
-            "--repo",
-            repo.path().to_str().unwrap(),
-            "--json",
-            "agent",
-            "hook",
-            "--event",
-            "stop",
-        ])
-        .output()
-        .unwrap();
-    assert!(clean_hook.status.success());
-    let clean_json: Value = serde_json::from_slice(&clean_hook.stdout).unwrap();
-    assert_eq!(clean_json["created"], false);
-
-    repo.write("a.txt", "v2\n");
-    let first_hook = Command::new(bin())
-        .args([
-            "--repo",
-            repo.path().to_str().unwrap(),
-            "--json",
-            "agent",
-            "hook",
-            "--event",
-            "stop",
-        ])
-        .output()
-        .unwrap();
-    assert!(first_hook.status.success());
-    let first_json: Value = serde_json::from_slice(&first_hook.stdout).unwrap();
-    assert_eq!(first_json["created"], true);
-    let pid = first_json["proposal"]["id"].as_str().unwrap().to_owned();
-
-    // Repeating with identical dirty worktree does not create a duplicate WIP proposal.
-    let dup_hook = Command::new(bin())
-        .args([
-            "--repo",
-            repo.path().to_str().unwrap(),
-            "--json",
-            "agent",
-            "hook",
-            "--event",
-            "stop",
-        ])
-        .output()
-        .unwrap();
-    assert!(dup_hook.status.success());
-    let dup_json: Value = serde_json::from_slice(&dup_hook.stdout).unwrap();
-    assert_eq!(dup_json["created"], false);
-
-    // Withdraw and verify `--wait` returns immediately with the verdict.
-    let wd_out = Command::new(bin())
-        .args([
-            "--repo",
-            repo.path().to_str().unwrap(),
-            "--json",
-            "withdraw",
-            &pid,
-        ])
-        .output()
-        .unwrap();
-    assert!(wd_out.status.success());
-
-    let wait_out = Command::new(bin())
-        .args([
-            "--repo",
-            repo.path().to_str().unwrap(),
-            "--json",
-            "proposal",
-            &pid,
-            "--wait",
-            "--timeout",
-            "2",
-        ])
-        .output()
-        .unwrap();
-    assert!(wait_out.status.success());
-    let waited: Value = serde_json::from_slice(&wait_out.stdout).unwrap();
-    assert_eq!(waited["timedOut"], false);
-    assert_eq!(waited["proposal"]["status"], "withdrawn");
+    let shown = mcp.tool("show", &json!({ "commit": "HEAD" }));
+    assert_eq!(shown["structuredContent"]["subject"], "initial");
+    mcp.close();
 }
 
 #[test]
-fn cli_flags_preserve_flag_values_and_mcp_enforces_security_and_cancel() {
-    let repo = TestRepo::init();
-    std::fs::create_dir_all(repo.path().join("sub")).unwrap();
-    repo.write("a.txt", "before\n").commit_all("initial");
-    repo.write("a.txt", "after\n");
-
-    // Global `--repo` and `--json` must not steal values passed to `-m` or `--why`.
-    let prop_out = Command::new(bin())
-        .args([
-            "--repo",
-            repo.path().to_str().unwrap(),
-            "propose",
-            "-m",
-            "--json",
-            "--why",
-            "--repo",
-            "--path",
-            "a.txt",
-        ])
-        .output()
-        .unwrap();
-    assert!(
-        prop_out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&prop_out.stderr)
+fn mcp_exits_with_its_agent_even_during_a_wait() {
+    let repo = edited();
+    let mut mcp = Mcp::start(&repo);
+    let what = json!({ "message": "m", "paths": ["a.txt"] });
+    let id = mcp.tool("propose", &what)["structuredContent"]["id"].take();
+    mcp.start_tool(
+        2,
+        "proposal_wait",
+        &json!({ "id": id, "timeoutSecs": 3600 }),
     );
-    let stdout = String::from_utf8_lossy(&prop_out.stdout);
-    assert!(
-        stdout.starts_with("Created proposal "),
-        "expected plain text output: {stdout}"
-    );
+    std::thread::sleep(Duration::from_millis(80));
 
-    // `agent setup --write` invoked inside a subdirectory must write at git root.
-    let setup_out = Command::new(bin())
-        .args(["agent", "setup", "--target", "generic", "--write"])
-        .current_dir(repo.path().join("sub"))
-        .output()
-        .unwrap();
-    assert!(
-        setup_out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&setup_out.stderr)
-    );
-    assert!(repo.path().join("GITGUD_AGENT.md").is_file());
-    assert!(!repo.path().join("sub/GITGUD_AGENT.md").exists());
-
-    // Unknown `log` flag is refused.
-    let bad_log = Command::new(bin())
-        .args(["--repo", repo.path().to_str().unwrap(), "log", "--bogus"])
-        .output()
-        .unwrap();
-    assert!(!bad_log.status.success());
-
-    // MCP protocol hardening, diff traversal block, show HEAD resolution, cancel/EOF exit.
-    let mut child = Command::new(bin())
-        .args(["--repo", repo.path().to_str().unwrap(), "mcp"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-
-    let mut stdin = child.stdin.take().unwrap();
-    let mut reader = BufReader::new(child.stdout.take().unwrap());
-    let mut send_raw = |raw: &[u8]| {
-        stdin.write_all(raw).unwrap();
-        stdin.write_all(b"\n").unwrap();
-        stdin.flush().unwrap();
-    };
-    let mut read = || -> Value {
-        let mut line = String::new();
-        reader.read_line(&mut line).unwrap();
-        serde_json::from_str(&line).unwrap()
-    };
-
-    // Missing jsonrpc must be rejected with -32600.
-    send_raw(br#"{"id":1,"method":"ping"}"#);
-    assert_eq!(read()["error"]["code"], -32600);
-
-    // `"id": null` is a request and receives a response.
-    send_raw(br#"{"jsonrpc":"2.0","id":null,"method":"ping"}"#);
-    let null_resp = read();
-    assert!(null_resp["result"].is_object() && null_resp["id"].is_null());
-
-    // Invalid UTF-8 gets -32700 parse error without killing the server.
-    send_raw(b"\xff\xfe");
-    assert_eq!(read()["error"]["code"], -32700);
-
-    // diff blocks traversal and .git paths.
-    send_raw(
-        json!({
-            "jsonrpc": "2.0",
-            "id": 2,
-            "method": "tools/call",
-            "params": { "name": "diff", "arguments": { "path": "../secret" } }
-        })
-        .to_string()
-        .as_bytes(),
-    );
-    assert_eq!(read()["result"]["isError"], true);
-
-    // show resolves HEAD.
-    send_raw(
-        json!({
-            "jsonrpc": "2.0",
-            "id": 3,
-            "method": "tools/call",
-            "params": { "name": "show", "arguments": { "commit": "HEAD" } }
-        })
-        .to_string()
-        .as_bytes(),
-    );
-    let show_resp = read();
-    assert_eq!(
-        show_resp["result"]["structuredContent"]["subject"],
-        "initial"
-    );
-
-    // Dropping stdin while a long `proposal_wait` is running exits promptly (doesn't hang 3600s).
-    let list_out =
-        gitgud_git::proposals::list_proposals(&gitgud_git::repo::open(repo.path()).unwrap())
-            .unwrap();
-    let pid = &list_out[0].id;
-    send_raw(
-        json!({
-            "jsonrpc": "2.0",
-            "id": 4,
-            "method": "tools/call",
-            "params": { "name": "proposal_wait", "arguments": { "id": pid, "timeoutSecs": 3600 } }
-        })
-        .to_string()
-        .as_bytes(),
-    );
-    std::thread::sleep(std::time::Duration::from_millis(80));
-    drop(stdin);
-    let started = std::time::Instant::now();
-    let status = child.wait().unwrap();
+    let closed = Instant::now();
+    let status = mcp.close();
     assert!(status.success(), "{status:?}");
-    assert!(started.elapsed() < std::time::Duration::from_secs(3));
+    assert!(closed.elapsed() < Duration::from_secs(3));
 }

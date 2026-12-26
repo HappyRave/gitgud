@@ -197,6 +197,7 @@ describe("command palette, shortcut sheet, settings, and error fixes", () => {
         fetched: null,
       }),
       branch_op: () => mkOpened(),
+      config_set_identity: () => null,
     });
     render(Page);
     await screen.findByText("first commit");
@@ -217,7 +218,9 @@ describe("command palette, shortcut sheet, settings, and error fixes", () => {
     const settings = await screen.findByRole("dialog", { name: "Settings" });
     await fireEvent.click(within(settings).getByRole("radio", { name: "repo" }));
     await fireEvent.click(within(settings).getByRole("button", { name: "Save identity" }));
-    await vi.waitFor(() => expect(calls.some((c) => c.cmd === "config_set_identity")).toBe(true));
+    await vi.waitFor(() =>
+      expect(calls.find((c) => c.cmd === "config_set_identity")?.args).toEqual({ id: 1, name: "Ada", email: "ada@example.com" }),
+    );
   });
 
   it("keeps Settings loaded between openings on the same repo", async () => {
@@ -342,7 +345,7 @@ describe("UpdateDialog modal isolation", () => {
       expect(screen.queryByPlaceholderText("Type a command or search branches…")).toBeNull();
 
       await fireEvent.keyDown(window, { key: "a" });
-      expect(calls.some((c) => c.cmd === "stage_files")).toBe(false);
+      expect(calls.some((c) => c.cmd === "worktree_mutate")).toBe(false);
 
       await fireEvent.keyDown(window, { key: "Escape" });
       expect(screen.queryByRole("heading", { name: "gitgud 0.3.0 is out" })).toBeNull();

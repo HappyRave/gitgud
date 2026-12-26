@@ -5,6 +5,7 @@ node_modules
 /src-tauri/binaries
 /src-tauri/resources/git
 /e2e/out
+/coverage
 /build
 /.svelte-kit
 /package

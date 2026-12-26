@@ -1,7 +1,7 @@
 import { emit } from "@tauri-apps/api/event";
-import type { Commands, MergeState, RebaseState, RepoNews, Row, SequencerState, Status } from "$lib/api";
+import type { Commands, LibrarySnapshot, MergeState, RebaseState, RepoNews, Row, SequencerState, Status } from "$lib/api";
 import { jobCenter } from "$lib/jobs/center.svelte";
-import { endLiveJobs, mkOpened } from "$lib/test/fixtures";
+import { commitDetail, endLiveJobs, mkOpened } from "$lib/test/fixtures";
 import { mockCommands } from "$lib/test/ipc";
 import { SETTINGS } from "$lib/test/settings";
 // The page loads these on demand: compiled here, they don't count in the time of the test that opens one.
@@ -30,6 +30,15 @@ export const ROW: Row = {
   after: null,
   faded: false,
   layout: { node: 0, segments: [], overflow: false },
+};
+
+export const EMPTY_LIB: LibrarySnapshot = {
+  version: 1,
+  folders: [],
+  repos: [],
+  tabs: { openPaths: [], activePath: null },
+  undoAction: null,
+  redoAction: null,
 };
 
 export type Handlers = Parameters<typeof mockCommands>[0];
@@ -66,32 +75,18 @@ export function resetPageTestState() {
   jobCenter.forget();
 }
 
-/** A working app: git found, repos open with ids counting up from 1. */
+/**
+ * A working app: git found, repos open with ids counting up from 1. Only reads are answered:
+ * a test names each write it expects, so an unexpected one fails it.
+ */
 export function app(extra: Handlers & StateParts = {}) {
   let next = 1;
-  const EMPTY_LIB = {
-    version: 1,
-    folders: [],
-    repos: [],
-    tabs: { openPaths: [], activePath: null },
-    undoAction: null,
-    redoAction: null,
-  };
   const handlers: Handlers = {
     ...SETTINGS,
     file_stamp: () => "same",
     diff_stats: () => [],
     graph_row_of: () => null,
-    commit_detail: ({ commit }) => ({
-      id: commit,
-      shortId: commit.slice(0, 7),
-      subject: ROW.subject,
-      body: "",
-      author: { name: ROW.author, email: "ada@example.com", time: ROW.time },
-      committer: { name: ROW.author, email: "ada@example.com", time: ROW.time },
-      parents: [],
-      files: [],
-    }),
+    commit_detail: ({ commit }) => commitDetail({ id: commit, shortId: commit.slice(0, 7), subject: ROW.subject }),
     preview_rows: () => [ROW],
     plan_preview_end: () => null,
     unity_asset_info: () => ({ binary: false, classId: null, size: 0, objects: 0 }),
@@ -111,30 +106,19 @@ export function app(extra: Handlers & StateParts = {}) {
     "plugin:window|is_maximized": () => false,
     library_load: () => EMPTY_LIB,
     library_summaries: () => [],
-    library_mutate: () => EMPTY_LIB,
     library_save_tabs: () => null,
-    library_scan: ({ target }) => ({ root: target.kind === "folder" ? target.root : "C:/Games", totalFound: 0, elapsedMs: 1, groups: [], gone: [] }),
     library_find_repos: () => ({ places: [], repos: [] }),
-    clone_repo: ({ dest }) => dest,
-    cancel_clone: () => true,
     remote_repos: ({ host }) => ({ host, access: "signedOut", account: null, repos: [] }),
-    fetch_many: () => [],
     lfs_partial_save_seen: () => null,
-    worktree_mutate: () => mkOpened(),
     config_get_identity: () => ({ userName: "Ada", userEmail: "ada@example.com" }),
-    config_set_identity: () => null,
     unity_meta_issues: () => [],
     staged_reversions: () => [],
     head_distance: () => ({ ahead: 1, behind: 0 }),
-    unity_confirm_verify: () => mkOpened(),
     unity_check_open_assets: () => false,
     set_repo_shown: () => null,
     refresh_locks: () => null,
-    lfs_set_lock: () => null,
     lfs_locks_in_push: () => [],
     notify: () => null,
-    tag_op: () => mkOpened(),
-    remote_tag_op: () => null,
     file_history: () => [],
     blame_file: () => [],
     op_log_maintenance: () => ({ entryCount: 0, totalBytes: 0, prunableCount: 0, reclaimableBytes: 0 }),
@@ -142,65 +126,11 @@ export function app(extra: Handlers & StateParts = {}) {
     write_commit_graph: () => null,
     unity_diff: () => ({ path: "", addedObjects: 0, removedObjects: 0, modifiedProperties: 0, objects: [] }),
     property_merge_offer: () => ({ kind: "unavailable", reason: "it isn't a Unity YAML file" }),
-    property_merge: () => {
-      throw "not valid multi-document Unity YAML";
-    },
     property_merge_validate: () => ({ unresolved: 0, issues: [] }),
-    resolve_conflict: () => mkOpened(),
     unity_post_merge_check: () => [],
     file_diff: ({ path }) => ({ path, binary: false, hunks: [] }),
-    proposal_op: () => mkOpened(),
-    proposal_request_changes: ({ proposalId, comment, path }) => ({
-      id: proposalId,
-      commitId: "d".repeat(40),
-      shortCommit: "ddddddd",
-      baseId: "a".repeat(40),
-      message: "Proposal",
-      why: "",
-      agent: "claude-code",
-      status: "changesRequested",
-      createdAt: 1_700_000_000,
-      updatedAt: 1_700_000_000,
-      files: [],
-      riskFlags: [],
-      comments: [{ id: "c-1", author: "Max", text: comment, path: path ?? null, time: 1_700_000_000 }],
-      headMoved: false,
-    }),
-    branch_op: () => mkOpened(),
-    ai_draft_commit_message: () => "Drafted commit",
-    agent_setup: () => "GITGUD_AGENT.md",
     stale_origin_commits: () => [],
     refresh_index: () => mkOpened(),
-    fix_repo_config: ({ fix }) => {
-      const manyFiles = fix.kind === "optimize" ? fix.manyFiles : false;
-      const fsmonitor = fix.kind === "optimize" ? fix.fsmonitor : false;
-      return {
-        configBytes: 1024,
-        staleLfsVerifyEntries: 0,
-        bitbucketLfsHost: null,
-        bitbucketAccessConfigured: false,
-        manyFilesEnabled: manyFiles ?? false,
-        fsmonitorEnabled: fsmonitor ?? false,
-        untrackedCacheEnabled: manyFiles ?? false,
-        indexVersion: manyFiles ? 4 : 2,
-      };
-    },
-    propose_from_worktree: ({ worktreePath, message, why, agent }) => ({
-      id: "p-wt-1",
-      commitId: "e".repeat(40),
-      shortCommit: "eeeeeee",
-      baseId: "a".repeat(40),
-      message,
-      why: why ?? `Imported from ${worktreePath}`,
-      agent: agent ?? "worktree",
-      status: "pending",
-      createdAt: 1_700_000_000,
-      updatedAt: 1_700_000_000,
-      files: ["a.txt"],
-      riskFlags: [],
-      comments: [],
-      headMoved: false,
-    }),
   };
   const parts: Required<Omit<StateParts, "news">> = {
     repo_status: () => STATUS,

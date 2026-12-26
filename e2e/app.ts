@@ -1,11 +1,12 @@
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { afterEach, type TestContext } from "node:test";
 import { chromium, type Browser, type Page } from "playwright-core";
+import { GITCONFIG } from "./isolate.ts";
 
 const EXE = join(import.meta.dirname, "..", "target", "debug", process.platform === "win32" ? "gitgud.exe" : "gitgud");
-const CDP_PORT = 9333;
 const CONNECT_TIMEOUT_MS = 30_000;
 
 export interface App {
@@ -13,6 +14,27 @@ export interface App {
   /** Its exit code, once it has ended by itself. */
   exited: Promise<number | null>;
   close(): Promise<void>;
+}
+
+const open = new Set<Page>();
+
+// Under `node --test` only: the screenshot scripts start the app too. Runs before a test's own
+// `t.after`, so the window is still there to photograph.
+if (process.env.NODE_TEST_CONTEXT) {
+  afterEach(async (ctx) => {
+    const t = ctx as TestContext;
+    if (t.passed) {
+      return;
+    }
+    const name = t.name.replace(/[^\w-]+/g, "-").slice(0, 80);
+    for (const [i, page] of [...open].entries()) {
+      const path = join(import.meta.dirname, "out", "failed", `${name}-${i + 1}.png`);
+      await page.screenshot({ path, timeout: 5000 }).then(
+        () => console.error(`failed: see ${path}`),
+        (err) => console.error(`no screenshot of the failure: ${err}`),
+      );
+    }
+  });
 }
 
 /**
@@ -24,11 +46,17 @@ export async function launchApp(env: Record<string, string> = {}, exe = EXE): Pr
     throw new Error("e2e attaches over WebView2 CDP, which only exists on Windows");
   }
   const profile = mkdtempSync(join(tmpdir(), "gitgud-e2e-"));
+  // gitgud can write to the global git config: a copy, never the tracked file.
+  const gitconfig = join(profile, "gitconfig");
+  copyFileSync(GITCONFIG, gitconfig);
   const child = spawn(exe, [], {
     env: {
       ...process.env,
+      GIT_CONFIG_GLOBAL: gitconfig,
+      GITGUD_GIT_SETTINGS: join(profile, "git.json"),
       GITGUD_LIBRARY: join(profile, "library.json"),
-      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${CDP_PORT}`,
+      // Port 0: each window gets a free one, so test files can run side by side.
+      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=0",
       WEBVIEW2_USER_DATA_FOLDER: profile,
       ...env,
     },
@@ -36,27 +64,27 @@ export async function launchApp(env: Record<string, string> = {}, exe = EXE): Pr
   });
   const exited = new Promise<number | null>((done) => child.once("exit", done));
   let browser: Browser | undefined;
-  try {
-    browser = await connect(child);
-    const page = await firstPage(browser);
-    return {
-      page,
-      exited,
-      async close() {
-        await browser?.close();
-        killTree(child);
-        rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-      },
-    };
-  } catch (err) {
+  let page: Page | undefined;
+  const close = async () => {
+    if (page) {
+      open.delete(page);
+    }
     await browser?.close();
     killTree(child);
     rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  };
+  try {
+    browser = await connect(child, profile);
+    page = await firstPage(browser);
+    open.add(page);
+    return { page, exited, close };
+  } catch (err) {
+    await close();
     throw err;
   }
 }
 
-async function connect(child: ChildProcess): Promise<Browser> {
+async function connect(child: ChildProcess, profile: string): Promise<Browser> {
   const deadline = Date.now() + CONNECT_TIMEOUT_MS;
   let lastErr: unknown;
   while (Date.now() < deadline) {
@@ -64,13 +92,15 @@ async function connect(child: ChildProcess): Promise<Browser> {
       throw new Error(`gitgud exited with code ${child.exitCode} before the window opened`);
     }
     try {
-      return await chromium.connectOverCDP(`http://127.0.0.1:${CDP_PORT}`);
+      // WebView2 writes the port it took there, on the first line.
+      const port = readFileSync(join(profile, "EBWebView", "DevToolsActivePort"), "utf8").split("\n")[0];
+      return await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
     } catch (err) {
       lastErr = err;
-      await new Promise((r) => setTimeout(r, 250));
+      await new Promise((r) => setTimeout(r, 100));
     }
   }
-  throw new Error(`no WebView2 DevTools on port ${CDP_PORT} after ${CONNECT_TIMEOUT_MS} ms`, { cause: lastErr });
+  throw new Error(`no WebView2 DevTools after ${CONNECT_TIMEOUT_MS} ms`, { cause: lastErr });
 }
 
 async function firstPage(browser: Browser): Promise<Page> {

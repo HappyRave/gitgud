@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use std::sync::mpsc::{self, Receiver};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::Duration;
 
 use gitgud_core::repo;
@@ -63,7 +63,8 @@ fn fires(rx: &Receiver<()>) -> bool {
 }
 
 fn stays_quiet(rx: &Receiver<()>) -> bool {
-    rx.recv_timeout(QUIET).is_err()
+    // Not `is_err`: a watcher that died is quiet too.
+    rx.recv_timeout(QUIET) == Err(RecvTimeoutError::Timeout)
 }
 
 /// Waits for the callback that brings `paths`: a late one from an earlier change may come first.

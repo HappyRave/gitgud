@@ -4,8 +4,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Commands, Row, Status } from "$lib/api";
 import { Failure, type WireFailure } from "$lib/failure";
 import { prefs } from "$lib/prefs.svelte";
-import { job, mkOpened } from "$lib/test/fixtures";
-import { app, resetPageTestState, ROW, STATUS } from "$lib/test/page";
+import { commitDetail, job, mkOpened } from "$lib/test/fixtures";
+import { app, EMPTY_LIB, resetPageTestState, ROW, STATUS } from "$lib/test/page";
 import Page from "./+page.svelte";
 
 afterEach(resetPageTestState);
@@ -29,17 +29,20 @@ describe("start page: opening a repo", () => {
   });
 
   it("opens the folder picked in the dialog", async () => {
-    const calls = app({ "plugin:dialog|open": () => "C:/work/repo" });
+    const calls = app({ "plugin:dialog|open": () => "C:/work/repo", library_mutate: () => EMPTY_LIB });
     render(Page);
 
     await fireEvent.click(screen.getByRole("button", { name: "Open repository…" }));
 
     expect(await screen.findByText("first commit")).toBeInTheDocument();
     expect(calls.find((c) => c.cmd === "plugin:dialog|open")?.args).toMatchObject({ options: { directory: true } });
+    expect(calls.find((c) => c.cmd === "library_mutate")?.args).toEqual({
+      op: { kind: "addRepos", entries: [{ path: "C:/work/repo", folderPath: null }] },
+    });
   });
 
   it("opens a second repo in a new tab and closing a tab calls close_repo", async () => {
-    const calls = app({ launch_path: () => "C:/one", "plugin:dialog|open": () => "C:/two" });
+    const calls = app({ launch_path: () => "C:/one", "plugin:dialog|open": () => "C:/two", library_mutate: () => EMPTY_LIB });
     render(Page);
     await screen.findByText("first commit");
 
@@ -80,6 +83,7 @@ describe("start page: opening a repo", () => {
     const calls = app({
       launch_path: () => "C:/work/repo",
       "plugin:dialog|open": () => "C:/not-a-repo",
+      library_mutate: () => EMPTY_LIB,
       open_repo: ({ path }: Commands["open_repo"]["args"]) => {
         if (opens++ > 0) {
           throw `${path} is not inside a git repository`;
@@ -403,16 +407,6 @@ describe("start page: op log panel", () => {
     const calls = app({
       launch_path: () => "C:/work/repo",
       graph_find: ({ inFiles }) => (inFiles ? [] : [0]),
-      commit_detail: () => ({
-        id: ROW.id,
-        shortId: ROW.shortId,
-        subject: ROW.subject,
-        body: "",
-        author: { name: "Ada", email: "a@x", time: 0 },
-        committer: { name: "Ada", email: "a@x", time: 0 },
-        parents: [],
-        files: [],
-      }),
     });
     render(Page);
     await screen.findByText("first commit");
@@ -460,16 +454,6 @@ describe("start page: op log panel", () => {
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
     app({
       launch_path: () => "C:/work/repo",
-      commit_detail: () => ({
-        id: ROW.id,
-        shortId: ROW.shortId,
-        subject: ROW.subject,
-        body: "",
-        author: { name: "Ada", email: "a@x", time: 0 },
-        committer: { name: "Ada", email: "a@x", time: 0 },
-        parents: [],
-        files: [],
-      }),
     });
     render(Page);
     await fireEvent.click(await screen.findByText("first commit"));
@@ -730,16 +714,6 @@ describe("start page: outside changes", () => {
       launch_path: () => "C:/work/repo",
       fetch: () => mkOpened({ graphVersion: 1 }),
       graph_row_of: () => 0,
-      commit_detail: () => ({
-        id: ROW.id,
-        shortId: ROW.shortId,
-        subject: "first commit",
-        body: "",
-        author: { name: "Ada", email: "ada@example.com", time: 1_700_000_000 },
-        committer: { name: "Ada", email: "ada@example.com", time: 1_700_000_000 },
-        parents: [],
-        files: [],
-      }),
     });
     render(Page);
     await fireEvent.click(await screen.findByText("first commit"));
@@ -757,16 +731,7 @@ describe("start page: outside changes", () => {
       fetch: () => mkOpened({ graphVersion: 1 }),
       graph_find: ({ inFiles }) => (inFiles ? [] : [0]),
       graph_row_of: () => 0,
-      commit_detail: () => ({
-        id: ROW.id,
-        shortId: ROW.shortId,
-        subject: "first commit",
-        body: "",
-        author: { name: "Ada", email: "ada@example.com", time: 1_700_000_000 },
-        committer: { name: "Ada", email: "ada@example.com", time: 1_700_000_000 },
-        parents: [],
-        files: [{ path: "Assets/SystemStaticSettings.cs", change: "modified" }],
-      }),
+      commit_detail: () => commitDetail(ROW, { files: [{ path: "Assets/SystemStaticSettings.cs", change: "modified" }] }),
       file_diff: ({ path }) => ({ path, binary: false, hunks: [] }),
       file_history: () => [
         { id: ROW.id, shortId: ROW.shortId, subject: "first commit", author: "Ada", time: 1_700_000_000, change: "modified", path: "Assets/SystemStaticSettings.cs" },
@@ -802,16 +767,6 @@ describe("start page: outside changes", () => {
       }),
       file_diff: ({ path }) => ({ path, binary: false, hunks: [] }),
       file_history: () => [{ id: ROW.id, shortId: ROW.shortId, subject: "Touch app.ts", author: "Ada", time: 1_700_000_000, change: "modified", path: "src/app.ts" }],
-      commit_detail: () => ({
-        id: ROW.id,
-        shortId: ROW.shortId,
-        subject: "first commit",
-        body: "",
-        author: { name: "Ada", email: "ada@example.com", time: 1_700_000_000 },
-        committer: { name: "Ada", email: "ada@example.com", time: 1_700_000_000 },
-        parents: [],
-        files: [],
-      }),
     });
     render(Page);
     await fireEvent.click(await screen.findByTitle("src/app.ts"));
@@ -837,6 +792,7 @@ describe("start page: outside changes", () => {
     await emit("repo-changed", { id: 1, changes: null });
 
     await vi.waitFor(() => expect(calls.filter((c) => c.cmd === "repo_state")).toHaveLength(2));
+    await new Promise((r) => setTimeout(r, 20));
     expect(calls.filter((c) => c.cmd === "graph_rows")).toHaveLength(1);
   });
 

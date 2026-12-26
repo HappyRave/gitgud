@@ -63,7 +63,7 @@ jobs:
           cache: pnpm
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
+        run: rustup toolchain install --no-self-update
 
       # Runs on the dev ref, so it reads and saves dev's cache (a tag couldn't).
       - name: Cache Rust build

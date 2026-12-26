@@ -433,7 +433,9 @@ describe("RepoSession", () => {
 
     session.shown();
     session.shown();
-    await vi.waitFor(() => expect(calls.filter((c) => c.cmd === "refresh_repo")).toHaveLength(1));
+    expect(session.refreshing).toBe(true);
+    await vi.waitFor(() => expect(session.refreshing).toBe(false));
+    expect(calls.filter((c) => c.cmd === "refresh_repo")).toHaveLength(1);
   });
 
   it("shows outside changes while LFS files download", async () => {

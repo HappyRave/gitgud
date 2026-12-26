@@ -1,9 +1,9 @@
 import { fireEvent, render, screen, within } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { LfsInfo, ProposalSummary, Row, UnityInfo } from "$lib/api";
+import type { LfsInfo, ProposalSummary, Row, TagInfo, UnityInfo } from "$lib/api";
 import { prefs } from "$lib/prefs.svelte";
 import { mergeRow, mkOpened } from "$lib/test/fixtures";
-import { app, resetPageTestState, ROW } from "$lib/test/page";
+import { app, resetPageTestState, ROW, STATUS } from "$lib/test/page";
 import Page from "./+page.svelte";
 
 const UNITY: UnityInfo = {
@@ -66,16 +66,12 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
     );
   });
 
-  it("shows Smart Merge setup, gates merge commit on Verify confirmation, and unlocks on Push", async () => {
+  it("sets up Smart Merge, then holds the merge commit until what it merged is confirmed", async () => {
     let remerged = false;
     let confirmed = false;
+    let committed = false;
     const calls = app({
       launch_path: () => "C:/work/unity",
-      branches: () => ({
-        local: [{ name: "main", current: true, upstream: "origin/main", ahead: 1, behind: 0 }],
-        remotes: [{ name: "origin", branches: ["origin/main"] }],
-        fetched: 1_700_000_000,
-      }),
       unity_info: () => ({ ...UNITY, smartMergeConfigured: remerged }),
       conflict_text: () => ({ finalNewline: true, chunks: [{ kind: "conflict", yours: ["y"], base: [], theirs: ["t"] }] }),
       unity_setup_and_remerge: () => {
@@ -89,8 +85,17 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
         confirmed = c;
         return mkOpened({ root: "C:/work/unity" });
       },
+      property_merge: () => {
+        throw "not valid multi-document Unity YAML";
+      },
+      repo_merge_op: () => {
+        committed = true;
+        return mkOpened({ root: "C:/work/unity" });
+      },
       merge_state: () =>
-        !remerged
+        committed
+          ? null
+          : !remerged
           ? {
               theirs: "feature",
               message: "Merge feature",
@@ -127,31 +132,10 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
                 },
               ],
             },
-      lfs_info: () => LFS,
-      news: [
-        { kind: "locks", locks: [{ id: "1", path: "Assets/Art/Ship.psd", owner: "Ada", lockedAt: "2026-11-22T00:00:00Z", ours: true }] },
-      ],
-      lfs_locks_in_push: () => [
-        { id: "1", path: "Assets/Art/Ship.psd", owner: "Ada", lockedAt: "2026-11-22T00:00:00Z", ours: true },
-      ],
-      push_info: () => ({
-        branch: "main",
-        remote: "origin",
-        remoteBranch: "main",
-        upstream: "origin/main",
-        upstreamId: "d".repeat(40),
-        ahead: 1,
-        behind: 0,
-        needsForce: false,
-        commits: [{ shortId: "aaaaaaa", subject: "ship art" }],
-        remotes: ["origin"],
-        prUrl: null,
-      }),
-      push: () => ({ opened: mkOpened({ root: "C:/work/unity" }), stillLocked: [] }),
     });
     render(Page);
 
-    // The property merge isn't mocked here, so the file falls back to the text merge.
+    // The property merge can't read the file, which falls back to the text merge.
     await vi.waitFor(() => expect(screen.getByRole("radio", { name: "Text" })).toBeChecked(), { timeout: 5000 });
     await fireEvent.click(screen.getByRole("button", { name: /Set up Smart Merge/ }));
 
@@ -164,8 +148,11 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
       expect(within(screen.getByRole("region", { name: "Merge summary" })).getByRole("button", { name: /Commit merge/ })).toBeEnabled(),
     );
 
-    // Simulate clean state after merge commit for push-unlock test.
-    remerged = false;
+    await fireEvent.click(within(screen.getByRole("region", { name: "Merge summary" })).getByRole("button", { name: /Commit merge/ }));
+    await vi.waitFor(() =>
+      expect(calls.find((c) => c.cmd === "repo_merge_op")?.args).toMatchObject({ id: 1, op: { kind: "mergeCommit" } }),
+    );
+    expect(await screen.findByText("first commit")).toBeInTheDocument();
   });
 
   it("asks, naming them, before breaking someone's lock, and before deleting a tag on a remote", async () => {
@@ -181,6 +168,8 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
         { kind: "locks", locks: [{ id: "1", path: "Assets/Art/Ship.psd", owner: "Ada", lockedAt: "2026-11-22T00:00:00Z", ours: false }] },
       ],
       tags: () => [{ name: "v1", target: ROW.id, shortTarget: ROW.shortId, annotated: false, message: null, time: 0 }],
+      lfs_set_lock: () => null,
+      remote_tag_op: () => null,
     });
     render(Page);
 
@@ -256,65 +245,46 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
     await vi.waitFor(() => expect(calls.find((c) => c.cmd === "push")?.args).toMatchObject({ unlock: ["Assets/Art/Ship.psd"] }));
   });
 
-  it("lists and creates tags, inspects file history/blame, and prunes op log + views reflog", async () => {
-    let tagList = [
-      {
-        name: "v0.9.0",
-        target: "a".repeat(40),
-        shortTarget: "aaaaaaa",
-        annotated: true,
-        message: "beta" as string | null,
-        time: 1_700_000_000,
-      },
-    ];
-    let pruned = false;
+  it("lists the tags and creates an annotated one", async () => {
+    const tag = (name: string): TagInfo => ({
+      name,
+      target: ROW.id,
+      shortTarget: ROW.shortId,
+      annotated: true,
+      message: "beta",
+      time: 1_700_000_000,
+    });
+    let tagList = [tag("v0.9.0")];
     const calls = app({
       launch_path: () => "C:/work/repo",
       tags: () => tagList,
-      tag_op: ({ op }) => {
-        if (op.kind === "create") {
-          tagList = [
-            {
-              name: op.name,
-              target: op.target ?? "a".repeat(40),
-              shortTarget: (op.target ?? "a".repeat(40)).slice(0, 7),
-              annotated: Boolean(op.message),
-              message: op.message ?? null,
-              time: 1_700_100_000,
-            },
-            ...tagList,
-          ];
-        }
+      tag_op: () => {
+        tagList = [tag("v1.0.0"), ...tagList];
         return mkOpened();
       },
-      repo_status: () => ({
-        root: "C:/work/repo",
-        head: { kind: "branch", name: "master", id: "a".repeat(40) },
-        entries: [
-          {
-            path: "src/app.ts",
-            index: null,
-            worktree: "modified",
-            kind: "tracked",
-            binary: false,
-            bytes: 40,
-            conflicted: false,
-          },
-        ],
-      }),
-      file_diff: ({ path }) => ({
-        path,
-        binary: false,
-        hunks: [
-          {
-            oldStart: 1,
-            oldLines: 1,
-            newStart: 1,
-            newLines: 1,
-            lines: [{ kind: "added", old: null, new: 1, text: "const x = 1;" }],
-          },
-        ],
-      }),
+    });
+    render(Page);
+
+    const tags = await screen.findByRole("region", { name: "Tags" });
+    expect(await within(tags).findByText("v0.9.0")).toBeInTheDocument();
+
+    await fireEvent.click(within(tags).getByRole("button", { name: "New tag" }));
+    const dialog = await screen.findByRole("dialog", { name: "New tag" });
+    await fireEvent.input(within(dialog).getByLabelText("Tag name"), { target: { value: "v1.0.0" } });
+    await fireEvent.input(within(dialog).getByLabelText("Annotation message"), { target: { value: "Ship it" } });
+    await fireEvent.click(within(dialog).getByRole("button", { name: /Create tag/ }));
+
+    expect(calls.find((c) => c.cmd === "tag_op")?.args).toEqual({
+      id: 1,
+      op: { kind: "create", name: "v1.0.0", target: null, message: "Ship it" },
+    });
+    expect(await within(tags).findByText("v1.0.0")).toBeInTheDocument();
+  });
+
+  it("a changed file opens its history and its blame", async () => {
+    app({
+      launch_path: () => "C:/work/repo",
+      repo_status: () => ({ ...STATUS, entries: [{ path: "src/app.ts", kind: "tracked", index: null, worktree: "modified" }] }),
       file_history: () => [
         {
           id: "a".repeat(40),
@@ -337,6 +307,21 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
           text: "export const ok = true;",
         },
       ],
+    });
+    render(Page);
+
+    await fireEvent.click(await screen.findByTitle("src/app.ts"));
+    await fireEvent.click(await screen.findByRole("button", { name: "File history" }));
+    expect(await screen.findByRole("button", { name: /Touch app\.ts/ })).toBeInTheDocument();
+
+    await fireEvent.click(screen.getByRole("button", { name: "Blame" }));
+    expect(await screen.findByText((_, el) => el?.tagName === "TD" && el.textContent === "export const ok = true;")).toBeInTheDocument();
+  });
+
+  it("the op log shows what happened outside gitgud and prunes its old entries", async () => {
+    let pruned = false;
+    const calls = app({
+      launch_path: () => "C:/work/repo",
       op_log: () => [{ id: 1, time: 1_700_000_000, action: "Stage src/app.ts", undone: false, paths: [], movedHead: false }],
       op_log_maintenance: ({ prune }) => {
         if (prune) {
@@ -358,35 +343,7 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
     });
     render(Page);
 
-    const tagsSection = await screen.findByRole("region", { name: "Tags" });
-    expect(await within(tagsSection).findByText("v0.9.0")).toBeInTheDocument();
-
-    await fireEvent.click(within(tagsSection).getByRole("button", { name: "New tag" }));
-    const tagDialog = await screen.findByRole("dialog", { name: "New tag" });
-    await fireEvent.input(within(tagDialog).getByLabelText("Tag name"), { target: { value: "v1.0.0" } });
-    await fireEvent.input(within(tagDialog).getByLabelText("Annotation message"), { target: { value: "Ship it" } });
-    await fireEvent.click(within(tagDialog).getByRole("button", { name: /Create tag/ }));
-
-    expect(calls.find((c) => c.cmd === "tag_op")?.args).toEqual({
-      id: 1,
-      op: {
-        kind: "create",
-        name: "v1.0.0",
-        target: null,
-        message: "Ship it",
-      },
-    });
-    expect(await within(tagsSection).findByText("v1.0.0")).toBeInTheDocument();
-
-    await fireEvent.click(await screen.findByTitle("src/app.ts"));
-    await fireEvent.click(await screen.findByRole("button", { name: "File history" }));
-    expect(await screen.findByRole("button", { name: /Touch app\.ts/ })).toBeInTheDocument();
-
-    await fireEvent.click(screen.getByRole("button", { name: "Blame" }));
-    expect(await screen.findByText((_, el) => el?.tagName === "TD" && el.textContent === "export const ok = true;")).toBeInTheDocument();
-    await fireEvent.click(screen.getByRole("button", { name: "Close file inspector" }));
-
-    await fireEvent.click(screen.getByRole("button", { name: "Op log" }));
+    await fireEvent.click(await screen.findByRole("button", { name: "Op log" }));
     await fireEvent.click(await screen.findByText(/Outside gitgud \(reflog\)/));
     expect(await screen.findByTitle("HEAD@{0}")).toBeInTheDocument();
     await fireEvent.click(await screen.findByRole("button", { name: "Prune old (4 · 3.5 KB)" }));

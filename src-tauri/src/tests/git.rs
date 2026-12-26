@@ -40,6 +40,41 @@ fn git_management_commands_answer_over_ipc() {
 }
 
 #[test]
+fn repo_config_is_checked_and_fixed_through_ipc() {
+    let ipc = Ipc::new();
+    let repo = history();
+    let id = open(&ipc, &repo)["id"].clone();
+    let health = || ipc.call("repo_config_health", json!({ "id": id })).unwrap();
+    assert_eq!(health()["manyFilesEnabled"], false);
+
+    for (on, version) in [(true, 4), (false, 2)] {
+        let fix = json!({ "kind": "optimize", "manyFiles": on });
+        let fixed = ipc
+            .call("fix_repo_config", json!({ "id": id, "fix": fix }))
+            .unwrap();
+        assert_eq!(fixed["manyFilesEnabled"], on);
+        assert_eq!(fixed["indexVersion"], version);
+        assert_eq!(health(), fixed);
+    }
+
+    repo.git(&[
+        "config",
+        "lfs.https://bitbucket.org/team/game.git/info/lfs/object/verify?upload_id=1.access",
+        "basic",
+    ]);
+    assert_eq!(health()["staleLfsVerifyEntries"], 1);
+    ipc.call(
+        "fix_repo_config",
+        json!({ "id": id, "fix": { "kind": "clean" } }),
+    )
+    .unwrap();
+    assert_eq!(health()["staleLfsVerifyEntries"], 0);
+
+    let times = ipc.call("branch_times", json!({ "id": id })).unwrap();
+    assert!(times["refs/heads/main"].is_i64(), "{times}");
+}
+
+#[test]
 fn remotes_and_ssh_answer_over_ipc() {
     use std::sync::mpsc;
     use std::time::Duration;
@@ -183,7 +218,7 @@ fn branches_and_checkout_through_ipc() {
 }
 
 #[test]
-fn branch_ops_commit_options_reset_and_stash_through_ipc() {
+fn branches_are_created_renamed_checked_out_and_deleted_through_ipc() {
     let ipc = Ipc::new();
     let repo = history();
     let id = open(&ipc, &repo)["id"].clone();
@@ -199,6 +234,25 @@ fn branch_ops_commit_options_reset_and_stash_through_ipc() {
     )
     .unwrap();
     assert_eq!(repo.git(&["branch", "--show-current"]).trim(), "feat/b");
+
+    ipc.call(
+        "branch_op",
+        json!({ "id": id, "op": { "kind": "checkout", "branch": "main" } }),
+    )
+    .unwrap();
+    ipc.call(
+        "branch_op",
+        json!({ "id": id, "op": { "kind": "delete", "name": "feat/b", "force": false } }),
+    )
+    .unwrap();
+    assert_eq!(repo.git(&["branch", "--list", "feat/*"]), "");
+}
+
+#[test]
+fn some_files_are_stashed_popped_and_ignored_through_ipc() {
+    let ipc = Ipc::new();
+    let repo = history();
+    let id = open(&ipc, &repo)["id"].clone();
 
     repo.write("one.txt", "only me");
     ipc.call(
@@ -220,11 +274,13 @@ fn branch_ops_commit_options_reset_and_stash_through_ipc() {
         std::fs::read_to_string(repo.path().join(".gitignore")).unwrap(),
         "*.txt\n"
     );
-    ipc.call(
-        "revert_op",
-        json!({ "id": id, "target": { "kind": "undo" } }),
-    )
-    .unwrap();
+}
+
+#[test]
+fn a_stash_is_listed_read_and_popped_through_ipc() {
+    let ipc = Ipc::new();
+    let repo = history();
+    let id = open(&ipc, &repo)["id"].clone();
 
     repo.write("a.txt", "stash me");
     ipc.call(
@@ -255,7 +311,15 @@ fn branch_ops_commit_options_reset_and_stash_through_ipc() {
         std::fs::read_to_string(repo.path().join("a.txt")).unwrap(),
         "stash me"
     );
+}
 
+#[test]
+fn a_commit_signs_off_and_a_hard_reset_drops_it_through_ipc() {
+    let ipc = Ipc::new();
+    let repo = history();
+    let id = open(&ipc, &repo)["id"].clone();
+
+    repo.write("a.txt", "signed");
     ipc.call(
         "worktree_mutate",
         json!({ "id": id, "action": { "kind": "stage", "paths": ["a.txt"] } }),
@@ -280,17 +344,6 @@ fn branch_ops_commit_options_reset_and_stash_through_ipc() {
         std::fs::read_to_string(repo.path().join("a.txt")).unwrap(),
         "b"
     );
-
-    ipc.call(
-        "branch_op",
-        json!({ "id": id, "op": { "kind": "checkout", "branch": "main" } }),
-    )
-    .unwrap();
-    ipc.call(
-        "branch_op",
-        json!({ "id": id, "op": { "kind": "delete", "name": "feat/b", "force": false } }),
-    )
-    .unwrap();
 }
 
 #[test]

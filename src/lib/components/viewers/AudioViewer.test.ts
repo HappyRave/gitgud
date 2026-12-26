@@ -1,14 +1,11 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Failure } from "$lib/failure";
-import type { ModelSide } from "$lib/model/open";
 import { prefs } from "$lib/prefs.svelte";
 import { sound } from "$lib/test/audio";
+import { DISK, HEAD } from "$lib/test/fixtures";
 import { mockCommands } from "$lib/test/ipc";
 import AudioViewer from "./AudioViewer.svelte";
-
-const HEAD: ModelSide = { label: "HEAD", at: { at: "head" } };
-const DISK: ModelSide = { label: "On disk", at: { at: "worktree" } };
 
 let fetched: string[];
 let played: HTMLMediaElement[];

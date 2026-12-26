@@ -172,12 +172,14 @@ cargo test --workspace
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 pnpm check
-pnpm vitest run
+pnpm coverage
 pnpm e2e
 ```
 
-Core tests run against the real `git` in temporary repos, never a mock. `pnpm e2e` builds the debug app
-and drives the real window with Playwright over WebView2.
+Core tests run against the real `git` in temporary repos, never a mock. `pnpm coverage` runs the
+frontend tests and fails below the coverage floor in `vite.config.ts`. `pnpm e2e` builds the debug app
+and drives the real window with Playwright over WebView2. The Rust version is pinned in
+`rust-toolchain.toml`; rustup installs it on the first `cargo` command.
 
 ### Website
 

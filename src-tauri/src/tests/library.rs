@@ -27,6 +27,23 @@ fn library_rescan_and_apply_through_ipc() {
     std::fs::remove_dir_all(&gone).unwrap();
     seed.git(&["init", "-q", fresh.to_str().unwrap()]);
 
+    let paths: Vec<&Value> = snap["repos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| &r["path"])
+        .collect();
+    let read = ipc
+        .call("library_summaries", json!({ "paths": paths }))
+        .unwrap();
+    let missing: Vec<&Value> = read
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| &s["missing"])
+        .collect();
+    assert_eq!(missing, [false, true]);
+
     let scan = ipc
         .call(
             "library_scan",
@@ -73,8 +90,10 @@ fn library_save_tabs_answers_at_once_and_saves_after_a_pause() {
     use std::time::{Duration, Instant};
     let switches = Instant::now();
     let mut last = switches;
+    let mut longest = Duration::ZERO;
     for active in ["C:/two", "C:/one", "C:/two", "C:/one", "C:/two"] {
         let tabs = json!({ "openPaths": ["C:/one", "C:/two"], "activePath": active });
+        longest = longest.max(last.elapsed());
         last = Instant::now();
         let answer = ipc
             .call("library_save_tabs", json!({ "tabs": tabs }))
@@ -82,7 +101,10 @@ fn library_save_tabs_answers_at_once_and_saves_after_a_pause() {
         assert_eq!(answer, Value::Null, "the Library isn't sent back");
         std::thread::sleep(Duration::from_millis(150));
     }
-    assert!(!file.exists(), "not while tabs are being switched");
+    // A machine busy enough to stretch a switch past the pause saves in between, rightly.
+    if longest.max(last.elapsed()) < TABS_PAUSE {
+        assert!(!file.exists(), "not while tabs are being switched");
+    }
     assert!(
         last - switches > TABS_PAUSE,
         "the switches outlast one pause"

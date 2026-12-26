@@ -931,6 +931,8 @@ mod tests {
         assert_eq!(r.status(), StatusCode::OK);
         assert_eq!(r.headers()[header::CONTENT_TYPE], "image/vnd-ms.dds");
         assert_eq!(&r.body()[0..4], b"DDS ");
+        let side = |at: usize| u32::from_le_bytes(r.body()[at..at + 4].try_into().unwrap());
+        assert_eq!((side(16), side(12)), (512, 256), "width and height");
     }
 
     #[test]

@@ -1,7 +1,8 @@
 name: E2E
 
-# The tests that drive the real window over WebView2, so Windows only. Too slow for every push:
-# nightly on dev, or by hand. GitHub reads the schedule from the default branch (main) only.
+# The tests that drive the real window over WebView2, so Windows only, and what the Rust tests
+# cover. Too slow for every push: nightly on dev, or by hand. GitHub reads the schedule from the
+# default branch (main) only.
 on:
   schedule:
     - cron: '23 1 * * *'
@@ -41,12 +42,13 @@ jobs:
           cache: pnpm
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
+        run: rustup toolchain install --no-self-update
 
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2
         with:
           shared-key: e2e
+          cache-on-failure: true
 
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
@@ -67,3 +69,40 @@ jobs:
           name: e2e-out
           path: e2e/out
           if-no-files-found: ignore
+
+  # Nightly too: an instrumented build shares nothing with CI's.
+  rust-coverage:
+    runs-on: windows-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || 'dev' }}
+
+      - name: Setup Rust
+        run: |
+          rustup toolchain install --no-self-update
+          rustup component add llvm-tools
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: coverage
+          cache-on-failure: true
+
+      - name: Install nextest and cargo-llvm-cov
+        uses: taiki-e/install-action@v2
+        with:
+          tool: nextest,cargo-llvm-cov
+
+      - name: Stage bundled Git
+        shell: pwsh
+        run: ./scripts/fetch-bundled-git.ps1
+
+      # The floor only goes up: raise it when a run does better.
+      - name: Tests and coverage
+        env:
+          NEXTEST_PROFILE: ci
+        run: cargo llvm-cov nextest --workspace --summary-only --fail-under-lines 85

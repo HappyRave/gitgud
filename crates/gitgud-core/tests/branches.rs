@@ -511,7 +511,7 @@ fn fast_forward_and_detach_check_out_and_undo() {
 }
 
 #[test]
-fn non_ascii_refs_work_and_option_injection_is_refused() {
+fn non_ascii_refs_work() {
     let (repo, session, id) = two_branches();
     let utf8_branch = "café-日本語";
     session.create_branch(id, utf8_branch, None, false).unwrap();
@@ -528,8 +528,12 @@ fn non_ascii_refs_work_and_option_injection_is_refused() {
         .reset(id, utf8_branch, gitgud_core::ops::ResetMode::Hard)
         .unwrap();
     assert_eq!(read(&repo, "u.txt").unwrap(), "uni\n");
+}
 
-    let git = gitgud_core::cli::GitCli::new(&gitgud_core::git::locate().unwrap());
+#[test]
+fn a_name_that_reads_as_an_option_is_refused() {
+    let (repo, _session, _id) = two_branches();
+    let git = gitgud_core::testing::cli();
     let r = repo::open(repo.path()).unwrap();
     assert!(matches!(
         r.checkout(&git, "--orphan"),

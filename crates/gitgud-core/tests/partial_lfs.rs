@@ -1,6 +1,6 @@
 use std::path::Path;
 use std::sync::{Arc, Mutex, mpsc};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use gitgud_core::partial_lfs::{Level, LfsPlan, Part, PartialState};
 use gitgud_core::remote::{PullOutcome, PullStrategy};
@@ -32,6 +32,26 @@ fn refs(ids: &[u8]) -> String {
     out
 }
 
+/// Gives `repo` the one hook of `git lfs install` that matters here.
+fn uploads_lfs_files(repo: &TestRepo) {
+    repo.write(
+        ".git/hooks/pre-push",
+        "#!/bin/sh\ngit lfs pre-push \"$@\"\n",
+    );
+}
+
+/// Dates the index after the files in it. Files as recent as the index may have changed since,
+/// so each status would run all of them through git-lfs again.
+fn settle(repo: &TestRepo) {
+    let index = std::fs::File::options()
+        .write(true)
+        .open(repo.path().join(".git/index"))
+        .unwrap();
+    index
+        .set_modified(SystemTime::now() + Duration::from_secs(2))
+        .unwrap();
+}
+
 /// A Unity project pushed with its LFS files to a bare origin, and a clone of it whose
 /// LFS files are all pointers, open in a session.
 ///
@@ -41,7 +61,6 @@ fn refs(ids: &[u8]) -> String {
 /// A DLL and a Resources texture Unity loads anyway.
 fn partial_clone() -> (TestRepo, tempfile::TempDir, TestRepo, Session, u32) {
     let origin = TestRepo::init();
-    origin.git(&["lfs", "install", "--local"]);
     origin
         .write(".gitattributes", "*.png filter=lfs diff=lfs merge=lfs -text\n*.unity filter=lfs diff=lfs merge=lfs -text\n*.prefab filter=lfs diff=lfs merge=lfs -text\n*.dll filter=lfs diff=lfs merge=lfs -text\n*.fbx filter=lfs diff=lfs merge=lfs -text\n")
         .write("ProjectSettings/ProjectVersion.txt", "m_EditorVersion: 2022.3.0f1\n")
@@ -75,7 +94,10 @@ fn partial_clone() -> (TestRepo, tempfile::TempDir, TestRepo, Session, u32) {
     ] {
         meta(&origin, path, n);
     }
-    origin.commit_all("project");
+    origin.git(&["add", "-A"]);
+    settle(&origin);
+    origin.git(&["commit", "-q", "-m", "project"]);
+    uploads_lfs_files(&origin);
     let bare_dir = tempfile::tempdir().unwrap();
     let bare = bare_dir.path().join("origin.git");
     std::process::Command::new("git")
@@ -84,24 +106,29 @@ fn partial_clone() -> (TestRepo, tempfile::TempDir, TestRepo, Session, u32) {
         .status()
         .unwrap();
     origin.git(&["remote", "add", "origin", bare.to_str().unwrap()]);
-    origin.git(&["push", "-q", "origin", "main"]);
+    // The LFS files go up by hand: the hook would take half of what all this costs.
+    origin.git(&["push", "-q", "--no-verify", "origin", "main"]);
+    std::fs::rename(origin.path().join(".git/lfs"), bare.join("lfs")).unwrap();
 
     let clone = TestRepo::init();
-    clone.git(&["lfs", "install", "--local"]);
+    uploads_lfs_files(&clone);
     clone.git(&["remote", "add", "origin", bare.to_str().unwrap()]);
     clone.git(&["fetch", "-q", "origin"]);
     clone.git(&[
         "-c",
-        "filter.lfs.process=git-lfs filter-process --skip",
+        "filter.lfs.process=",
         "-c",
-        "filter.lfs.smudge=git-lfs smudge --skip -- %f",
+        "filter.lfs.smudge=",
+        "-c",
+        "filter.lfs.required=false",
         "checkout",
         "-q",
         "-B",
         "main",
+        "--track",
         "origin/main",
     ]);
-    clone.git(&["branch", "-q", "--set-upstream-to", "origin/main"]);
+    settle(&clone);
     let session = Session::default();
     let id = session.open(clone.path()).unwrap().id;
     (origin, bare_dir, clone, session, id)
@@ -276,6 +303,39 @@ fn downloads_what_the_build_scenes_use_what_unity_always_loads_and_every_shape()
     assert!(is_pointer(&clone, "Assets/Pack/Unused.png"));
     assert!(is_pointer(&clone, "Assets/Old.png"));
     assert_eq!(clone.git(&["status", "--porcelain"]).trim(), "");
+}
+
+#[test]
+fn a_linked_worktrees_choice_leaves_the_main_one_whole() {
+    let (_origin, _bare, clone, session, _id) = partial_clone();
+    let dir = tempfile::tempdir().unwrap();
+    let linked = dir.path().join("linked");
+    clone.git(&[
+        "-c",
+        "filter.lfs.process=git-lfs filter-process --skip",
+        "worktree",
+        "add",
+        "-q",
+        "-b",
+        "side",
+        linked.to_str().unwrap(),
+    ]);
+    let id = session.open(&linked).unwrap().id;
+    session
+        .lfs_partial_apply(id, Some(PartialState::build()))
+        .unwrap();
+
+    let hull = std::fs::read_to_string(linked.join("Assets/Hull.png")).unwrap();
+    assert_eq!(hull, "hull pixels");
+    let unused = std::fs::read_to_string(linked.join("Assets/Pack/Unused.png")).unwrap();
+    assert!(unused.starts_with(POINTER));
+    let include = |root: &Path| {
+        let git = gitgud_core::cli::GitCli::new(&gitgud_core::git::locate().unwrap());
+        let args = ["config", "--includes", "--get", "lfs.fetchinclude"];
+        git.run_status(root, &args, None).unwrap().1
+    };
+    assert!(include(&linked).contains("Assets/Hull.png"));
+    assert_eq!(include(clone.path()), "");
 }
 
 #[test]
@@ -747,12 +807,12 @@ fn a_cancelled_plan_stops_and_the_next_one_still_plans() {
 }
 
 /// Makes `clone`'s LFS transfers wait: each writes `started` in the returned folder, then
-/// goes on once `go` is there.
+/// goes on once `go` is there (or after 30 s, so a failed test leaves no process behind).
 fn held_transfers(clone: &TestRepo) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     let at = dir.path().to_str().unwrap().replace('\\', "/");
     let script = format!(
-        "touch '{at}/started'\ni=0\nwhile [ ! -e '{at}/go' ] && [ $i -lt 40 ]; do sleep 0.1; i=$((i+1)); done\nexec git-lfs standalone-file\n"
+        "touch '{at}/started'\ni=0\nwhile [ ! -e '{at}/go' ] && [ $i -lt 300 ]; do sleep 0.1; i=$((i+1)); done\nexec git-lfs standalone-file\n"
     );
     std::fs::write(dir.path().join("held.sh"), script).unwrap();
     clone.git(&["config", "lfs.standalonetransferagent", "held"]);

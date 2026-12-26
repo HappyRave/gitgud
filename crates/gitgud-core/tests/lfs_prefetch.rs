@@ -23,14 +23,8 @@ fn with_lfs_remote() -> (TestRepo, tempfile::TempDir, TestRepo) {
         .status()
         .unwrap();
     other.git(&["remote", "add", "origin", bare.to_str().unwrap()]);
-    other.git(&["push", "-q", "origin", "main"]);
-
-    let local = TestRepo::init();
-    local.git(&["lfs", "install", "--local"]);
-    local.git(&["remote", "add", "origin", bare.to_str().unwrap()]);
-    local.git(&["fetch", "-q", "origin"]);
-    local.git(&["checkout", "-q", "-B", "main", "--track", "origin/main"]);
-    (local, origin, other)
+    other.git(&["push", "-q", "-u", "origin", "main"]);
+    (TestRepo::copy_of(other.path()), origin, other)
 }
 
 fn lfs_objects(repo: &Path) -> usize {

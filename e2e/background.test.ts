@@ -85,6 +85,8 @@ test("the shown repo is looked after in the background, and only that one", asyn
   const open = async (name: string, commit: string) => {
     const filter = page.getByLabel("Filter repositories");
     await filter.fill(name);
+    // Enter opens the first repo listed: the Library may still be loading them.
+    await library.getByText(name, { exact: true }).waitFor(WAIT);
     await filter.press("Enter");
     await page.getByRole("option").filter({ hasText: commit }).waitFor(WAIT);
   };

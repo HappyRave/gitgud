@@ -9,7 +9,7 @@ gitgud is a desktop Git GUI built for fast large-repo browsing, clean undo/redo,
 - Tauri 2 shell, Rust backend (`edition = "2024"`), SvelteKit frontend (Svelte 5 runes, `adapter-static`), pnpm.
 - **Reads** (status, log, commit graph, diff, blame): `gix` (gitoxide), in-process.
 - **Writes and network** (commit, fetch, push, rebase, merge, stash): spawn the `git` CLI so hooks, credential helpers, SSH, signing, and config match the terminal.
-- Git binary selection (`git_choice.rs`): `Auto` (default: system `git` >= 2.45.2, else bundled MinGit + `git-lfs` in `src-tauri/resources/git/`), `System`, `Embedded`, or `Custom` (non-Auto modes never fall back). Saved in `%APPDATA%\com.happyrave.gitgud\git.json` (`GITGUD_GIT_SETTINGS` overrides); core tests read it too.
+- Git binary selection (`git_choice.rs`): `Auto` (default: system `git` >= 2.45.2, else bundled MinGit + `git-lfs` in `src-tauri/resources/git/`), `System`, `Embedded`, or `Custom` (non-Auto modes never fall back). Saved in `%APPDATA%\com.happyrave.gitgud\git.json` (`GITGUD_GIT_SETTINGS` overrides; tests point it at nothing).
 - Not `git2`/libgit2 (no hook support, C build, credential friction).
 
 ## Layout
@@ -70,9 +70,11 @@ cargo test -p gitgud-core <name>    # single Rust test
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 pnpm check                          # svelte-check
-pnpm vitest run
+pnpm vitest run                     # shuffled; `--sequence.seed <n>` repeats an order
 pnpm vitest run <file> -t "<name>"  # single frontend test
+pnpm coverage                       # vitest against the coverage floor in vite.config.ts
 pnpm e2e                            # debug build, then e2e/*.test.ts against the real window
+pnpm e2e:run                        # the same without building first
 pnpm dev-build --local | --remote   # Dev build from dev (--dry-run: preflight only)
 pnpm release 0.10.0                 # on dev: notes, bump, commit, PR into main (--dry-run: preflight only)
 pnpm dev                            # then /?mock or /?mock=merge in a browser
@@ -82,7 +84,8 @@ node e2e/site-shots.ts [name...]    # website screenshots from debug build
 
 ## Testing
 
-- **Library crates (`crates/`)**: Unit tests sit in each crate, integration tests in `gitgud-core/tests`. Real `git` in temp dirs via `testing::TestRepo` and its `read`/`rev`/`head`/`subjects` helpers (feature `test-util`, fake clock for deterministic orders). Test binaries see only `gitgud-git/testing.gitconfig`, never the machine's git config (`isolate_git_config`). Check gix reads against CLI oracles (`cli_status()`, `cli_topo()`, `git diff`). Use `proptest` for pure algorithms (keep regression files committed). Use `ext::sh <script>` (`protocol.ext.allow=always`) for hanging-remote cancel tests.
+- **Library crates (`crates/`)**: Unit tests sit in each crate, integration tests in `gitgud-core/tests`. Real `git` in temp dirs via `testing::TestRepo` and its `cli`/`paths`/`read`/`rev`/`head`/`subjects` helpers (feature `test-util`, fake clock for deterministic orders); `TestRepo::copy_of` a prepared repo costs far less than running its git commands per case. Test binaries see only `gitgud-git/testing.gitconfig`, never the machine's git config or gitgud's saved git choice (`isolate_git_config`). LFS files as recent as the index go through `git-lfs` on every status: date the index after them (`settle` in `partial_lfs.rs`). Check gix reads against CLI oracles (`cli_status()`, `cli_topo()`, `git diff`). Use `proptest` for pure algorithms (keep regression files committed). Use `ext::sh <script>` (`protocol.ext.allow=always`) for hanging-remote cancel tests.
 - **Commands (`src-tauri`)**: Real IPC path via `tauri::test` (`Ipc` in `src-tauri/src/tests/mod.rs`). Commands are `async`; long work uses `blocking`. `build.rs` links the Windows manifest for all targets.
-- **Frontend (vitest + jsdom)**: `mockCommands` (`$lib/test/ipc.ts`) rejects unmocked commands and `setup.ts` then fails the test — add every new command (incl. plugin commands) to `Commands` in `$lib/api/client.ts`. Shared page setup lives in `$lib/test/page.ts`, the settings window's reads in `$lib/test/settings.ts` (`SETTINGS`); use `fakeRepoTab()` (`$lib/test/repoTab.svelte`) for context components and `mountLive` (`$lib/test/liveProps.svelte.ts`) for single-prop reactivity tests.
-- **E2E (`e2e/`)**: `launchApp(env)` drives `target/debug/gitgud.exe` with an isolated `GITGUD_LIBRARY` and `GITGUD_OPEN`. Files run sequentially (one CDP port). Windows only; `e2e.yml` runs them nightly on `dev`. `unity.ts` writes Unity YAML boxes. Screenshots go to `e2e/out/` (ignored).
+- **Frontend (vitest + jsdom)**: Tests run in a new random order each time (the run prints its seed); `setup.ts` resets prefs, storage and timers after each and fails one that called `console.error` or an unmocked command. `mockCommands` (`$lib/test/ipc.ts`) rejects unmocked commands — add every new command (incl. plugin commands) to `Commands` in `$lib/api/client.ts`. `app()` (`$lib/test/page.ts`) answers reads only, so a test names each write it expects; `fakeRepoTab()` throws on state no test gave a value. Shared page setup lives in `$lib/test/page.ts`, the settings window's reads in `$lib/test/settings.ts` (`SETTINGS`); use `fakeRepoTab()` (`$lib/test/repoTab.svelte`) for context components and `mountLive` (`$lib/test/liveProps.svelte.ts`) for single-prop reactivity tests.
+- **E2E (`e2e/`)**: `launchApp(env)` drives `target/debug/gitgud.exe` with an isolated `GITGUD_LIBRARY`, git config and `GITGUD_OPEN`. Four files run at a time, each window on a DevTools port of its own; a failed test leaves a screenshot in `e2e/out/failed/`. Windows only; `e2e.yml` runs them nightly on `dev`. `unity.ts` writes Unity YAML boxes. Screenshots go to `e2e/out/` (ignored).
+- **CI**: `rust-toolchain.toml` pins the compiler for every machine; raise it on purpose. Coverage has a floor that only goes up: `vite.config.ts` (`pnpm coverage` rewrites it when a run does better; commit that) and `--fail-under-lines` in `e2e.yml` for Rust, nightly. `checks` in `ci.yml` is the status `main` requires.

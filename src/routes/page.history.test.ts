@@ -2,7 +2,7 @@ import { fireEvent, render, screen, within } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Commands, MergeState, RebaseState, Row, SequencerState } from "$lib/api";
 import { Failure } from "$lib/failure";
-import { mkOpened } from "$lib/test/fixtures";
+import { commitDetail, mkOpened } from "$lib/test/fixtures";
 import { app, type Handlers, resetPageTestState, ROW, type StateParts, STATUS } from "$lib/test/page";
 import Page from "./+page.svelte";
 
@@ -373,16 +373,7 @@ describe("start page: history edits", () => {
           { ...OLDER, faded: true },
           BASE,
         ].slice(start, start + count),
-      commit_detail: ({ commit }) => ({
-        id: commit,
-        shortId: commit.slice(0, 7),
-        subject: commit === TIP.id ? TIP.subject : "Add b",
-        body: commit === TIP.id ? "Why: typo" : "",
-        author: { name: "Ada", email: "a", time: 0 },
-        committer: { name: "Ada", email: "a", time: 0 },
-        parents: [],
-        files: [],
-      }),
+      commit_detail: ({ commit }) => (commit === TIP.id ? commitDetail(TIP, { body: "Why: typo" }) : commitDetail(OLDER)),
       history_edit: () => OPENED,
       ...extra,
     });
@@ -525,7 +516,7 @@ describe("start page: history edits", () => {
   });
 });
 
-describe("start page: Milestone 1 workflows", () => {
+describe("start page: pull, push, branches, reset and the sequencer", () => {
   const OPENED = mkOpened({ rows: 2 });
   const TIP: Row = { ...ROW, id: "c".repeat(40), shortId: "ccccccc", subject: "tip commit" };
   const BASE: Row = { ...ROW, id: "a".repeat(40), shortId: "aaaaaaa", subject: "base commit", labels: [] };
@@ -546,16 +537,7 @@ describe("start page: Milestone 1 workflows", () => {
       repo_status: () => STATUS,
       branches: () => BRANCHES,
       graph_rows: () => [TIP, BASE],
-      commit_detail: ({ commit }) => ({
-        id: commit,
-        shortId: commit.slice(0, 7),
-        subject: "tip commit",
-        body: "",
-        author: { name: "Ada", email: "a", time: 0 },
-        committer: { name: "Ada", email: "a", time: 0 },
-        parents: [],
-        files: [],
-      }),
+      commit_detail: ({ commit }) => commitDetail(commit === TIP.id ? TIP : BASE),
       ...extra,
     });
   }

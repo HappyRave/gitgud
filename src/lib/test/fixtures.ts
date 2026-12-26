@@ -1,5 +1,17 @@
-import type { Job, MergeRow, ModelMaterial, Opened, RepoState } from "$lib/api";
+import type { CommitDetail, Job, MergeRow, ModelMaterial, Opened, RepoState, Row } from "$lib/api";
 import { jobCenter } from "$lib/jobs/center.svelte";
+import type { ModelSide } from "$lib/model/open";
+
+/** The two versions a viewer of an uncommitted change compares. */
+export const HEAD: ModelSide = { label: "HEAD", at: { at: "head" } };
+export const DISK: ModelSide = { label: "On disk", at: { at: "worktree" } };
+
+/** What `commit_detail` answers for `row`: by Ada, with no files. */
+export function commitDetail(row: Pick<Row, "id" | "shortId" | "subject">, over: Partial<CommitDetail> = {}): CommitDetail {
+  const ada = { name: "Ada", email: "ada@example.com", time: 1_700_000_000 };
+  const { id, shortId, subject } = row;
+  return { id, shortId, subject, body: "", author: ada, committer: ada, parents: [], files: [], ...over };
+}
 
 export const mkOpened = (over: Partial<Opened> = {}): Opened => ({
   id: 1,

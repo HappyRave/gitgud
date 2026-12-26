@@ -1,18 +1,8 @@
-use gitgud_core::cli::GitCli;
-use gitgud_core::git;
 use gitgud_core::repo::{self, Change, Entry, EntryKind, Error, Repo};
-use gitgud_core::testing::TestRepo;
-
-fn cli() -> GitCli {
-    GitCli::new(&git::locate().unwrap())
-}
+use gitgud_core::testing::{TestRepo, cli, paths};
 
 fn open(repo: &TestRepo) -> Repo {
     repo::open(repo.path()).unwrap()
-}
-
-fn paths(ps: &[&str]) -> Vec<String> {
-    ps.iter().map(|p| (*p).to_owned()).collect()
 }
 
 /// Status through gix, checked against the CLI like every status test.

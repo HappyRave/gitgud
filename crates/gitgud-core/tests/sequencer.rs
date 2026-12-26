@@ -1,6 +1,6 @@
 use gitgud_core::sequencer::{SequencerKind, SequencerStep};
 use gitgud_core::session::Session;
-use gitgud_core::testing::TestRepo;
+use gitgud_core::testing::{TestRepo, head};
 
 fn read(repo: &TestRepo, path: &str) -> String {
     std::fs::read_to_string(repo.path().join(path)).unwrap()
@@ -46,6 +46,36 @@ fn cherry_pick_and_revert_clean_and_undoable() {
     assert!(!repo.path().join("b.txt").exists());
     session.redo(id).unwrap();
     assert_eq!(read(&repo, "b.txt"), "from other\n");
+}
+
+#[test]
+fn a_revert_is_predicted_to_conflict_only_where_later_commits_changed_the_same_lines() {
+    let repo = TestRepo::init();
+    repo.write("a.txt", "one\n")
+        .write("b.txt", "one\n")
+        .commit_all("base");
+    repo.write("a.txt", "two\n")
+        .write("b.txt", "two\n")
+        .commit_all("change both");
+    let both = head(&repo);
+    repo.write("a.txt", "three\n").commit_all("change a again");
+    let last = head(&repo);
+
+    let session = Session::default();
+    let id = session.open(repo.path()).unwrap().id;
+    let git = &*session.git().unwrap();
+    let predict = |commit: &str| {
+        let repo = session.get(id).unwrap().repo;
+        repo.predict_revert(git, commit).unwrap()
+    };
+    assert_eq!(predict(&both), ["a.txt"]);
+    assert!(predict(&last).is_empty());
+    assert_eq!(repo.git(&["status", "--porcelain"]), "");
+
+    session.revert_commit(id, &both).unwrap();
+    let stopped = session.sequencer_state(id).unwrap().unwrap();
+    let paths: Vec<_> = stopped.conflicts.iter().map(|c| c.path.as_str()).collect();
+    assert_eq!(paths, ["a.txt"], "git stops on the predicted file");
 }
 
 #[test]

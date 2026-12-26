@@ -61,8 +61,10 @@ fn refuses_non_images_and_missing_versions() {
     ));
     assert_eq!(image_bytes(&r, "new.png", &Version::Worktree).unwrap(), V1);
 
-    std::fs::write(repo.path().join("../outside.png"), V2).unwrap();
-    for path in ["../outside.png", "C:/Windows/outside.png", "/etc/x.png"] {
+    let folder = repo.path().file_name().unwrap().to_str().unwrap();
+    let outside = format!("../{folder}-outside.png");
+    std::fs::write(repo.path().join(&outside), V2).unwrap();
+    for path in [&outside, "C:/Windows/outside.png", "/etc/x.png"] {
         assert!(
             matches!(
                 image_bytes(&r, path, &Version::Worktree),
@@ -71,7 +73,7 @@ fn refuses_non_images_and_missing_versions() {
             "{path}"
         );
     }
-    std::fs::remove_file(repo.path().join("../outside.png")).unwrap();
+    std::fs::remove_file(repo.path().join(&outside)).unwrap();
 }
 
 #[test]

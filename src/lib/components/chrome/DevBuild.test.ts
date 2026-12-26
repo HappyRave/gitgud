@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { prefs } from "$lib/prefs.svelte";
+import { mockCommands } from "$lib/test/ipc";
 import { closeWhatsNew, whatsNew } from "$lib/updates/whatsNew.svelte";
 import type { Note } from "../../../build/changelog.ts";
 import TabBar from "./TabBar.svelte";
@@ -24,8 +25,7 @@ const note = (version: string, over: Partial<Note> = {}): Note => ({
 });
 
 beforeEach(() => {
-  localStorage.clear();
-  prefs.notesSeen = null;
+  mockCommands({ "plugin:window|is_maximized": () => false });
   closeWhatsNew();
 });
 

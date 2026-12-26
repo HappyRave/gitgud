@@ -2,16 +2,10 @@ use std::net::TcpListener;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use gitgud_core::cli::GitCli;
 use gitgud_core::clone::{CloneSpec, clone_repo};
-use gitgud_core::git;
 use gitgud_core::repo::{self, Error};
 use gitgud_core::task::{Cancel, Progress};
-use gitgud_core::testing::TestRepo;
-
-fn cli() -> GitCli {
-    GitCli::new(&git::locate().unwrap())
-}
+use gitgud_core::testing::{TestRepo, cli};
 
 fn spec<'a>(url: &'a str, dest: &'a Path) -> CloneSpec<'a> {
     CloneSpec {

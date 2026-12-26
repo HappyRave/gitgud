@@ -292,8 +292,14 @@ pub fn compare_installed_config() -> Result<Vec<ConfigRow>, Error> {
 pub fn compare_config(system: &GitCli, embedded: &GitCli) -> Result<Vec<ConfigRow>, Error> {
     let cwd = std::env::temp_dir();
     let args = ["config", "--list", "--show-scope", "--includes", "-z"];
-    let a = parse_config_list(&system.run(&cwd, &args, None)?);
-    let b = parse_config_list(&embedded.run(&cwd, &args, None)?);
+    Ok(config_rows(
+        &system.run(&cwd, &args, None)?,
+        &embedded.run(&cwd, &args, None)?,
+    ))
+}
+
+fn config_rows(system: &str, embedded: &str) -> Vec<ConfigRow> {
+    let (a, b) = (parse_config_list(system), parse_config_list(embedded));
     let mut keys: Vec<&(String, String)> = a.keys().chain(b.keys()).collect();
     keys.sort();
     keys.dedup();
@@ -312,7 +318,7 @@ pub fn compare_config(system: &GitCli, embedded: &GitCli) -> Result<Vec<ConfigRo
         })
         .collect();
     rows.sort_by_key(|r| !r.differs);
-    Ok(rows)
+    rows
 }
 
 /// `git config --list --show-scope -z` → values by (scope, key), system and global only.
@@ -491,10 +497,28 @@ mod tests {
     }
 
     #[test]
-    fn compares_config_and_flags_differences() {
+    fn a_git_has_the_same_config_as_itself() {
         let cli = GitCli::new(&git::locate_choice(&GitChoice::Auto).unwrap());
         let rows = compare_config(&cli, &cli).unwrap();
+        assert!(rows.iter().any(|r| r.key == "user.name"), "{rows:?}");
         assert!(rows.iter().all(|r| !r.differs));
+    }
+
+    #[test]
+    fn config_rows_put_what_differs_first() {
+        let system = "global\0a.same\n1\0system\0b.changed\ntrue\0system\0c.only\nx\0";
+        let embedded = "global\0a.same\n1\0system\0b.changed\nfalse\0";
+        let rows = config_rows(system, embedded);
+        let seen: Vec<_> = rows.iter().map(|r| (r.key.as_str(), r.differs)).collect();
+        assert_eq!(
+            seen,
+            [("b.changed", true), ("c.only", true), ("a.same", false)]
+        );
+        assert_eq!(
+            (&rows[0].system[..], &rows[0].embedded[..]),
+            (&["true".to_owned()][..], &["false".to_owned()][..])
+        );
+        assert!(rows[1].embedded.is_empty());
     }
 
     #[test]

@@ -734,5 +734,8 @@ mod tests {
                 panic!("fetched during a merge");
             }
         }
+        // And it does fetch once the merge is over, so the quiet above meant something.
+        session.merge_abort(id).unwrap();
+        wait(&news, |n| matches!(n, News::Refs { .. }).then_some(()));
     }
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { Opened, Row } from "$lib/api";
+import type { CheckoutOption, Opened, ProposalSummary, PullOutcome, Row } from "$lib/api";
 import { LfsFollow } from "$lib/lfs/follow.svelte";
 import { Conflicts } from "$lib/merge/conflicts.svelte";
 import { Failure } from "$lib/failure";
@@ -79,6 +79,23 @@ const sampleRow = (overrides: Partial<Row> = {}): Row => ({
   ...overrides,
   after: overrides.after ?? null,
   faded: overrides.faded ?? false,
+});
+
+const proposal = (id: string): ProposalSummary => ({
+  id,
+  commitId: "a".repeat(40),
+  shortCommit: "aaaaaaa",
+  baseId: "b".repeat(40),
+  message: "Tune steering",
+  why: "",
+  agent: "claude-code",
+  status: "pending",
+  createdAt: 1_700_000_000,
+  updatedAt: 1_700_000_000,
+  files: ["a.txt"],
+  riskFlags: [],
+  comments: [],
+  headMoved: false,
 });
 
 describe("a repo tab", () => {
@@ -250,6 +267,67 @@ describe("a repo tab", () => {
     expect(actions.heldSwitch).toBeNull();
   });
 
+  it("double-clicking a commit checks out the one thing there is to, or offers the choice", async () => {
+    const { actions, nav, session } = makeTab();
+    const detach: CheckoutOption = { kind: "detach", commit: "1234567890abcdef" };
+    const feat: CheckoutOption = { kind: "switch", branch: "feat" };
+    let options: CheckoutOption[] = [detach];
+    const calls = mockCommands({
+      checkout_options: () => options,
+      unity_check_open_assets: () => false,
+      branch_op: () => session.opened!,
+      repo_state: () => repoState({ status: session.status! }),
+    });
+    const checkedOut = () => calls.filter((c) => c.cmd === "branch_op").map((c) => c.args);
+
+    await actions.checkoutRow(sampleRow(), 40, 60);
+    await vi.waitFor(() => expect(session.notice).toBe("Checked out 1234567 · Ctrl+Z undoes it"));
+    expect(calls.find((c) => c.cmd === "checkout_options")?.args).toEqual({ id: 7, commit: "1234567890abcdef" });
+    expect(checkedOut()).toEqual([{ id: 7, op: { kind: "checkoutOption", option: detach } }]);
+    expect(nav.checkoutMenu).toBeNull();
+
+    options = [feat, detach];
+    await actions.checkoutRow(sampleRow(), 40, 60);
+    expect(nav.checkoutMenu).toMatchObject({ x: 40, y: 60 });
+    expect(nav.checkoutMenu!.items.map((i) => i.label)).toEqual(["Switch to feat", "Check out 1234567 (detached HEAD)"]);
+    expect(checkedOut()).toHaveLength(1);
+    nav.checkoutMenu!.items[0].run!();
+    await vi.waitFor(() => expect(checkedOut().at(-1)).toEqual({ id: 7, op: { kind: "checkoutOption", option: feat } }));
+  });
+
+  it("rejects the proposals it is given, and shows which are left when one can't be", async () => {
+    const { actions, nav, session, extras } = makeTab();
+    let fails = false;
+    const left = proposal("p-2");
+    const calls = mockCommands({
+      proposal_op: () => {
+        if (fails) {
+          throw "p-2 is locked";
+        }
+        return session.opened!;
+      },
+      repo_state: () => repoState({ status: session.status! }),
+      repo_status_extras: () => ({
+        changeStats: null,
+        changeStatsError: null,
+        proposals: { proposals: [left], unreadable: [] },
+        proposalsError: null,
+      }),
+    });
+    nav.detail = { kind: "proposal", id: "p-1" };
+
+    await actions.rejectProposals(["p-1", "p-3"]);
+    expect(calls.find((c) => c.cmd === "proposal_op")?.args).toMatchObject({ id: 7, op: { kind: "reject", proposalIds: ["p-1", "p-3"] } });
+    expect(session.notice).toBe("2 proposals rejected");
+    expect(nav.detail).toBeNull();
+
+    fails = true;
+    nav.detail = { kind: "proposal", id: "p-2" };
+    await actions.rejectProposals(["p-2"]);
+    expect(extras.proposalList).toEqual([left]);
+    expect(nav.detail).toEqual({ kind: "proposal", id: "p-2" });
+  });
+
   it("fast-forwards from the Reset dialog, asking first when Unity has the assets open", async () => {
     const { actions, nav, session } = makeTab();
     let unityOpen = true;
@@ -341,6 +419,38 @@ describe("a repo tab", () => {
     await vi.waitFor(() => expect(actions.pending.size).toBe(0));
     expect(actions.landed.size).toBe(0);
     expect(session.error?.message).toContain("index.lock exists");
+  });
+
+  it.each([
+    { outcome: { kind: "upToDate" }, notice: "Already up to date", rereads: false },
+    { outcome: { kind: "fastForwarded" }, notice: "Pulled (fast-forward) · Ctrl+Z undoes it", rereads: true },
+    { outcome: { kind: "merged" }, notice: "Pulled (merged) · Ctrl+Z undoes it", rereads: true },
+    { outcome: { kind: "rebased" }, notice: "Pulled (rebased) · Ctrl+Z undoes it", rereads: true },
+    { outcome: { kind: "conflicts" }, notice: "Pull stopped on conflicts", rereads: true },
+  ] satisfies { outcome: PullOutcome; notice: string; rereads: boolean }[])(
+    "a pull that ends as $outcome.kind says so, and rereads the files only when they moved",
+    async ({ outcome, notice, rereads }) => {
+      const calls = mockCommands({
+        pull: () => ({ opened: game({ graphVersion: 2 }), outcome, lfs: null }),
+        repo_state: () => repoState(),
+      });
+      const { actions, nav, session } = makeTab();
+      expect(await actions.startPull("merge", true)).toBe(true);
+      expect(calls[0]).toEqual({ cmd: "pull", args: { id: 7, strategy: "merge", remember: true } });
+      expect(session.notice).toBe(notice);
+      expect(session.opened?.graphVersion).toBe(2);
+      expect(calls.some((c) => c.cmd === "repo_state")).toBe(rereads);
+      expect(nav.ask).toBeNull();
+    },
+  );
+
+  it("a pull of a diverged branch asks how to go on", async () => {
+    const outcome: PullOutcome = { kind: "diverged", ahead: 1, behind: 2, upstream: "origin/main" };
+    mockCommands({ pull: () => ({ opened: game(), outcome, lfs: null }) });
+    const { actions, nav, session } = makeTab();
+    await actions.startPull("auto", false);
+    expect(nav.ask).toEqual({ kind: "pull", ahead: 1, behind: 2, upstream: "origin/main" });
+    expect(session.notice).toBeNull();
   });
 
   it("startFetch uses presentRefs (no repo_state)", async () => {

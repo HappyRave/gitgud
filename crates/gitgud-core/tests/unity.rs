@@ -411,13 +411,20 @@ fn meta_pairing_respects_operation_side_and_preserves_drafts_on_config_reload() 
     session.unstage(sid, &["Assets/C.cs".to_owned()]).unwrap();
     assert!(repo.path().join("Assets/C.cs.meta").exists());
 
-    // Stage + unstage of B.cs + B.cs.meta.
-    session.stage(sid, &["Assets/B.cs".to_owned()]).unwrap();
-    session
-        .unstage(sid, &["Assets/B.cs.meta".to_owned()])
-        .unwrap();
-    session.unstage(sid, &["Assets/A.cs".to_owned()]).unwrap();
-    assert!(repo.path().join("Assets/B.cs.meta").exists());
+    // A new file is staged with its .meta, and unstaged with it from either one.
+    repo.write("Assets/D.cs", "class D {}\n").write(
+        "Assets/D.cs.meta",
+        "fileFormatVersion: 2\nguid: 0000000000000000000000000000000d\n",
+    );
+    session.refresh(sid).unwrap();
+    let staged = || repo.git(&["diff", "--cached", "--name-only"]);
+    for unstaged in ["Assets/D.cs.meta", "Assets/D.cs"] {
+        session.stage(sid, &["Assets/D.cs".to_owned()]).unwrap();
+        assert_eq!(staged(), "Assets/D.cs\nAssets/D.cs.meta\n");
+        session.unstage(sid, &[unstaged.to_owned()]).unwrap();
+        assert_eq!(staged(), "", "unstaging {unstaged}");
+    }
+    assert!(repo.path().join("Assets/D.cs.meta").exists());
 
     // Draft survives .git/config reload and failed resolve_property_merge.
     let asset = "Assets/Cube.mat";

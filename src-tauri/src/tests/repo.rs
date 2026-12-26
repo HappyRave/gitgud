@@ -617,7 +617,46 @@ fn closed_and_unknown_ids_fail_with_a_message() {
 }
 
 #[test]
-fn line_staging_whitespace_diff_and_config_through_ipc() {
+fn an_identity_is_saved_through_ipc() {
+    let ipc = Ipc::new();
+    let repo = history();
+    let id = open(&ipc, &repo)["id"].clone();
+    ipc.call(
+        "config_set_identity",
+        json!({ "id": id, "name": "Alice Test", "email": "alice@example.com" }),
+    )
+    .unwrap();
+    let ident = ipc
+        .call("config_get_identity", json!({ "id": id }))
+        .unwrap();
+    assert_eq!(ident["userName"], "Alice Test");
+    assert_eq!(ident["userEmail"], "alice@example.com");
+}
+
+/// What picks the lines of `diff`'s first hunk that read as one of `texts`.
+fn select(diff: &Value, texts: &[&str]) -> Value {
+    let hunk = &diff["hunks"][0];
+    let lines: Vec<usize> = hunk["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| texts.iter().any(|t| l["text"] == *t))
+        .map(|(i, _)| i)
+        .collect();
+    json!({
+        "hunk": {
+            "oldStart": hunk["oldStart"],
+            "oldLines": hunk["oldLines"],
+            "newStart": hunk["newStart"],
+            "newLines": hunk["newLines"],
+        },
+        "lines": lines,
+    })
+}
+
+#[test]
+fn a_diff_can_leave_out_whitespace_through_ipc() {
     let ipc = Ipc::new();
     let repo = TestRepo::init();
     repo.write("f.txt", "one\ntwo\nthree\nfour\n")
@@ -644,131 +683,57 @@ fn line_staging_whitespace_diff_and_config_through_ipc() {
     let ws_off_lines = ws_off["hunks"][0]["lines"].as_array().unwrap();
     assert!(!ws_off_lines.iter().any(|l| l["text"] == "  two  "));
     assert!(ws_off_lines.iter().any(|l| l["text"] == "three changed"));
+}
 
-    let hunk = &ws_on["hunks"][0];
-    let select_hunk = json!({
-        "oldStart": hunk["oldStart"],
-        "oldLines": hunk["oldLines"],
-        "newStart": hunk["newStart"],
-        "newLines": hunk["newLines"],
-    });
-    let changed_three: Vec<usize> = ws_lines
-        .iter()
-        .enumerate()
-        .filter(|(_, l)| {
-            (l["kind"] == "removed" && l["text"] == "three")
-                || (l["kind"] == "added" && l["text"] == "three changed")
-        })
-        .map(|(i, _)| i)
-        .collect();
-    ipc.call(
-        "worktree_mutate",
-        json!({ "id": id, "action": { "kind": "stageLines", "path": "f.txt", "select": { "hunk": select_hunk, "lines": changed_three } } }),
-    )
-    .unwrap();
-
-    let staged = ipc
-        .call(
+#[test]
+fn single_lines_are_staged_unstaged_and_discarded_through_ipc() {
+    let ipc = Ipc::new();
+    let repo = TestRepo::init();
+    repo.write("f.txt", "one\ntwo\nthree\nfour\n")
+        .commit_all("base");
+    let edited = "one changed\ntwo\nthree changed\nfour\n";
+    repo.write("f.txt", edited);
+    let id = open(&ipc, &repo)["id"].clone();
+    let diff = |side: &str| {
+        let target = json!({ "kind": "worktree", "side": side });
+        ipc.call(
             "file_diff",
-            json!({ "id": id, "target": { "kind": "worktree", "side": "staged" }, "path": "f.txt" }),
+            json!({ "id": id, "target": target, "path": "f.txt" }),
         )
-        .unwrap();
-    let staged_lines = staged["hunks"][0]["lines"].as_array().unwrap();
-    assert!(staged_lines.iter().any(|l| l["text"] == "three changed"));
-    assert!(!staged_lines.iter().any(|l| l["text"] == "  two  "));
-
-    let staged_hunk = &staged["hunks"][0];
-    let staged_three_added: Vec<usize> = staged_lines
-        .iter()
-        .enumerate()
-        .filter(|(_, l)| l["kind"] == "added" && l["text"] == "three changed")
-        .map(|(i, _)| i)
-        .collect();
-    ipc.call(
-        "worktree_mutate",
-        json!({
-            "id": id,
-            "action": {
-                "kind": "unstageLines",
-                "path": "f.txt",
-                "select": {
-                    "hunk": {
-                        "oldStart": staged_hunk["oldStart"],
-                        "oldLines": staged_hunk["oldLines"],
-                        "newStart": staged_hunk["newStart"],
-                        "newLines": staged_hunk["newLines"],
-                    },
-                    "lines": staged_three_added,
-                },
-            },
-        }),
-    )
-    .unwrap();
-
-    let unstaged_after = ipc
-        .call(
-            "file_diff",
-            json!({ "id": id, "target": { "kind": "worktree", "side": "unstaged" }, "path": "f.txt" }),
-        )
-        .unwrap();
-    assert!(
-        unstaged_after["hunks"][0]["lines"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|l| l["text"] == "three changed")
-    );
-
-    let uh = &unstaged_after["hunks"][0];
-    let discard_idx: Vec<usize> = uh["lines"]
-        .as_array()
         .unwrap()
-        .iter()
-        .enumerate()
-        .filter(|(_, l)| l["kind"] == "added" && l["text"] == "three changed")
-        .map(|(i, _)| i)
-        .collect();
-    ipc.call(
-        "worktree_mutate",
-        json!({
-            "id": id,
-            "action": {
-                "kind": "discardLines",
-                "path": "f.txt",
-                "select": {
-                    "hunk": {
-                        "oldStart": uh["oldStart"],
-                        "oldLines": uh["oldLines"],
-                        "newStart": uh["newStart"],
-                        "newLines": uh["newLines"],
-                    },
-                    "lines": discard_idx,
-                },
-            },
-        }),
-    )
-    .unwrap();
+    };
+    let mutate = |kind: &str, select: Value| {
+        let action = json!({ "kind": kind, "path": "f.txt", "select": select });
+        ipc.call("worktree_mutate", json!({ "id": id, "action": action }))
+            .unwrap();
+    };
+    let staged = || repo.git(&["show", ":f.txt"]);
+    let on_disk = || std::fs::read_to_string(repo.path().join("f.txt")).unwrap();
+
+    mutate(
+        "stageLines",
+        select(&diff("unstaged"), &["three", "three changed"]),
+    );
+    assert_eq!(staged(), "one\ntwo\nthree changed\nfour\n");
+
+    mutate(
+        "unstageLines",
+        select(&diff("staged"), &["three", "three changed"]),
+    );
+    assert_eq!(staged(), "one\ntwo\nthree\nfour\n");
+
+    mutate(
+        "discardLines",
+        select(&diff("unstaged"), &["three", "three changed"]),
+    );
+    assert_eq!(on_disk(), "one changed\ntwo\nthree\nfour\n");
+
     ipc.call(
         "revert_op",
         json!({ "id": id, "target": { "kind": "undo" } }),
     )
     .unwrap();
-    assert!(
-        std::fs::read_to_string(repo.path().join("f.txt"))
-            .unwrap()
-            .contains("three changed")
-    );
-
-    ipc.call(
-        "config_set_identity",
-        json!({ "id": id, "name": "Alice Test", "email": "alice@example.com" }),
-    )
-    .unwrap();
-    let ident = ipc
-        .call("config_get_identity", json!({ "id": id }))
-        .unwrap();
-    assert_eq!(ident["userName"], "Alice Test");
-    assert_eq!(ident["userEmail"], "alice@example.com");
+    assert_eq!(on_disk(), edited);
 }
 
 #[test]

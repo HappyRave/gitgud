@@ -133,6 +133,42 @@ describe("ProposalView", () => {
     expect(input.value).toBe("Include the meta");
   });
 
+  it("approves, sends feedback and rejects from the keyboard", async () => {
+    const { onapprove, onrequestchanges, onreject } = setup();
+    const input = screen.getByLabelText("Change request feedback") as HTMLInputElement;
+
+    await fireEvent.keyDown(window, { key: "R", ctrlKey: true, shiftKey: true });
+    expect(input).toHaveFocus();
+    expect(onrequestchanges).not.toHaveBeenCalled();
+    await fireEvent.input(input, { target: { value: "Include the meta" } });
+    await fireEvent.keyDown(input, { key: "R", ctrlKey: true, shiftKey: true });
+    expect(onrequestchanges).toHaveBeenCalledWith("Include the meta");
+
+    input.blur();
+    await fireEvent.keyDown(window, { key: "Enter", ctrlKey: true });
+    expect(onapprove).toHaveBeenCalledWith(PROPOSAL.message, PROPOSAL.files);
+    await fireEvent.keyDown(window, { key: "X", ctrlKey: true, shiftKey: true });
+    expect(onreject).toHaveBeenCalledTimes(1);
+  });
+
+  it("walks the files with the arrows and leaves one out with Space", async () => {
+    const { onapprove } = setup();
+    const [engine, steering] = PROPOSAL.files;
+    const shown = (path: string) => screen.findByRole("region", { name: `Diff of ${path}` });
+    await shown(engine);
+
+    await fireEvent.keyDown(document.body, { key: "ArrowDown" });
+    await shown(steering);
+    await fireEvent.keyDown(document.body, { key: "ArrowDown" });
+    await fireEvent.keyDown(document.body, { key: " " });
+    expect(screen.getByLabelText(`Include ${steering}`)).not.toBeChecked();
+    await fireEvent.keyDown(document.body, { key: "ArrowUp" });
+    await shown(engine);
+
+    await fireEvent.keyDown(document.body, { key: "Enter", ctrlKey: true });
+    expect(onapprove).toHaveBeenCalledWith(PROPOSAL.message, [engine]);
+  });
+
   it("ignores Ctrl+Enter and Ctrl+Shift+X while suspended", async () => {
     mockCommands({ file_diff: ({ path }) => diffOf(path) });
     const onapprove = vi.fn();

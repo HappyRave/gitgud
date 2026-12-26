@@ -1,12 +1,9 @@
 import { fireEvent, render, screen } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ModelSide } from "$lib/model/open";
+import { DISK, HEAD } from "$lib/test/fixtures";
 import { mockCommands } from "$lib/test/ipc";
 import type { PdfPageText } from "$lib/viewers/pdfdoc";
 import PdfViewer from "./PdfViewer.svelte";
-
-const HEAD: ModelSide = { label: "HEAD", at: { at: "head" } };
-const DISK: ModelSide = { label: "On disk", at: { at: "worktree" } };
 
 const texts: Record<string, string[][]> = {};
 const rendered: { doc: string; index: number; width: number }[] = [];

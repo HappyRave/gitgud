@@ -2,13 +2,10 @@ import { fireEvent, render, screen } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { VideoInfo } from "$lib/api";
 import { Failure } from "$lib/failure";
-import type { ModelSide } from "$lib/model/open";
 import { prefs } from "$lib/prefs.svelte";
+import { DISK, HEAD } from "$lib/test/fixtures";
 import { mockCommands } from "$lib/test/ipc";
 import VideoViewer from "./VideoViewer.svelte";
-
-const HEAD: ModelSide = { label: "HEAD", at: { at: "head" } };
-const DISK: ModelSide = { label: "On disk", at: { at: "worktree" } };
 
 const info = (over: Partial<VideoInfo> = {}): VideoInfo => ({
   codec: "H.264",

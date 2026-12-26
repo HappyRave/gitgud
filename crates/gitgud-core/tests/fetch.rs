@@ -1,17 +1,11 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use gitgud_core::cli::GitCli;
-use gitgud_core::git;
 use gitgud_core::graph::RefLabel;
 use gitgud_core::repo::{self, Error};
 use gitgud_core::session::Session;
 use gitgud_core::task::{Cancel, Progress};
-use gitgud_core::testing::TestRepo;
-
-fn cli() -> GitCli {
-    GitCli::new(&git::locate().unwrap())
-}
+use gitgud_core::testing::{TestRepo, cli};
 
 /// A repo whose `origin` is a bare clone, plus a second clone that pushes to it.
 fn with_origin(commits: usize) -> (TestRepo, tempfile::TempDir, TestRepo) {

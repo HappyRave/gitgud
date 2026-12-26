@@ -1,14 +1,12 @@
 import { fireEvent, render, screen } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Sprite } from "$lib/api";
-import type { ModelSide } from "$lib/model/open";
 import { prefs, viewerChoice } from "$lib/prefs.svelte";
+import { DISK, HEAD } from "$lib/test/fixtures";
 import { mockCommands } from "$lib/test/ipc";
 import { SPRITE_LAYERS } from "$lib/viewers/sprites";
 import SpriteViewer from "./SpriteViewer.svelte";
 
-const HEAD: ModelSide = { label: "HEAD", at: { at: "head" } };
-const DISK: ModelSide = { label: "On disk", at: { at: "worktree" } };
 const sp = (name: string, x: number, border = 0): Sprite => ({ name, rect: [x, 0, 32, 32], pivot: [0.5, 0.5], border: [border, 0, 0, 0] });
 
 async function loadImage(name: string, w: number, h: number) {

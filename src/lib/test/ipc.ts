@@ -4,7 +4,7 @@ import type { Commands } from "$lib/api";
 type Handlers = { [K in keyof Commands]?: (args: Commands[K]["args"]) => Commands[K]["result"] | Promise<Commands[K]["result"]> };
 
 export interface IpcCall {
-  cmd: string;
+  cmd: keyof Commands;
   args: unknown;
 }
 
@@ -26,9 +26,10 @@ export function takeUnmocked(): string[] {
 export function mockCommands(handlers: Handlers): IpcCall[] {
   const calls: IpcCall[] = [];
   mockIPC(
-    (cmd, args) => {
+    (name, args) => {
+      const cmd = name as keyof Commands;
       calls.push({ cmd, args });
-      const handler = handlers[cmd as keyof Commands] as ((a: unknown) => unknown) | undefined;
+      const handler = handlers[cmd] as ((a: unknown) => unknown) | undefined;
       if (!handler) {
         unmocked.add(cmd);
         throw new Error(`unmocked command: ${cmd}`);

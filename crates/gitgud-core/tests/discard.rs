@@ -1,11 +1,7 @@
 use gitgud_core::session::Session;
 use gitgud_core::snapshot::SNAPSHOT_REF;
-use gitgud_core::testing::{TestRepo, read};
+use gitgud_core::testing::{TestRepo, paths, read};
 use gitgud_core::worktree::{HunkHeader, Side};
-
-fn paths(ps: &[&str]) -> Vec<String> {
-    ps.iter().map(|p| (*p).to_owned()).collect()
-}
 
 fn setup() -> (TestRepo, Session, u32) {
     let repo = TestRepo::init();

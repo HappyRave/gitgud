@@ -217,28 +217,29 @@ fn jobs_through_ipc_list_detail_emit_and_dismiss() {
     );
 }
 
+/// An agent's proposal to commit `path`.
+fn propose(repo: &TestRepo, path: &str) -> gitgud_core::proposals::ProposalSummary {
+    gitgud_core::proposals::create_proposal(
+        &gitgud_core::repo::open(repo.path()).unwrap(),
+        &gitgud_core::testing::cli(),
+        &gitgud_core::proposals::CreateProposalInput {
+            message: format!("feat: {path}"),
+            why: Some("a test".into()),
+            agent: Some("claude".into()),
+            paths: vec![path.into()],
+            hunk_ids: vec![],
+        },
+    )
+    .unwrap()
+}
+
 #[test]
-fn proposals_review_approve_request_changes_and_reject_through_ipc() {
+fn a_proposal_is_reviewed_sent_back_and_approved_through_ipc() {
     let ipc = Ipc::new();
     let repo = TestRepo::init();
     repo.write("hello.txt", "v1\n").commit_all("initial");
     repo.write("hello.txt", "v2\n");
-
-    let opened = gitgud_core::repo::open(repo.path()).unwrap();
-    let git = gitgud_core::cli::GitCli::new(&gitgud_core::git::locate().unwrap());
-    let p1 = gitgud_core::proposals::create_proposal(
-        &opened,
-        &git,
-        &gitgud_core::proposals::CreateProposalInput {
-            message: "feat: agent proposal 1".into(),
-            why: Some("improves greeting".into()),
-            agent: Some("claude".into()),
-            paths: vec!["hello.txt".into()],
-            hunk_ids: vec![],
-        },
-    )
-    .unwrap();
-
+    let p1 = propose(&repo, "hello.txt");
     let id = open(&ipc, &repo)["id"].clone();
 
     let listed = ipc
@@ -284,33 +285,18 @@ fn proposals_review_approve_request_changes_and_reject_through_ipc() {
         repo.git(&["log", "-1", "--format=%s"]).trim(),
         "feat: approved greeting"
     );
+}
 
-    repo.write("extra.txt", "discard me\n");
-    let p2 = gitgud_core::proposals::create_proposal(
-        &opened,
-        &git,
-        &gitgud_core::proposals::CreateProposalInput {
-            message: "feat: rejectable".into(),
-            why: None,
-            agent: Some("codex".into()),
-            paths: vec!["extra.txt".into()],
-            hunk_ids: vec![],
-        },
-    )
-    .unwrap();
-    repo.write("other.txt", "discard me too\n");
-    let p3 = gitgud_core::proposals::create_proposal(
-        &opened,
-        &git,
-        &gitgud_core::proposals::CreateProposalInput {
-            message: "feat: also rejectable".into(),
-            why: None,
-            agent: Some("codex".into()),
-            paths: vec!["other.txt".into()],
-            hunk_ids: vec![],
-        },
-    )
-    .unwrap();
+#[test]
+fn proposals_are_rejected_together_and_a_damaged_one_removed_through_ipc() {
+    let ipc = Ipc::new();
+    let repo = TestRepo::init();
+    repo.write("hello.txt", "v1\n").commit_all("initial");
+    repo.write("extra.txt", "discard me\n")
+        .write("other.txt", "discard me too\n");
+    let p2 = propose(&repo, "extra.txt");
+    let p3 = propose(&repo, "other.txt");
+    let id = open(&ipc, &repo)["id"].clone();
     ipc.call(
         "proposal_op",
         json!({ "id": id, "op": { "kind": "reject", "proposalIds": [p2.id, p3.id], "reason": "not needed" } }),

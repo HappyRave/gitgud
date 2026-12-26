@@ -1,15 +1,34 @@
 use std::cell::Cell;
+use std::io::Write;
 use std::path::Path;
 use std::process::Command;
 
 use tempfile::TempDir;
 
+use crate::cli::GitCli;
 use crate::repo::{Change, Entry, EntryKind};
 
 const EPOCH: i64 = 1_700_000_000;
 
 /// The only git config above a repository's own that tests see.
 const TEST_GITCONFIG: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/testing.gitconfig");
+
+/// A folder that doesn't exist, where git would look for the user's ignore and attributes
+/// files, and gitgud for its own settings.
+const NO_CONFIG: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/no-config");
+
+/// What every test repository's own config says.
+const PINNED_CONFIG: &str = "\
+[user]
+\tname = gitgud tests
+\temail = tests@gitgud.invalid
+[core]
+\tautocrlf = false
+[commit]
+\tgpgsign = false
+[tag]
+\tgpgsign = false
+";
 
 /// Variables that would steer git, or the git processes gitgud starts, from outside.
 const GIT_OVERRIDES: &[&str] = &[
@@ -32,14 +51,22 @@ const GIT_OVERRIDES: &[&str] = &[
 ];
 
 /// Points every git a test binary starts, and gix, at `testing.gitconfig` instead of the
-/// machine's global and system config. Runs before `main`, so it covers `cargo test` and
-/// nextest alike, whichever git process a test ends up starting.
+/// machine's global and system config, and away from the user's ignore file and saved git
+/// choice (set `GITGUD_GIT_SETTINGS` to test with another git). Runs before `main`, so it
+/// covers `cargo test` and nextest alike, whichever git process a test ends up starting.
 #[ctor::ctor(unsafe)]
 fn isolate_git_config() {
     // SAFETY: nothing else runs before `main`, so no other thread reads the environment.
     unsafe {
         std::env::set_var("GIT_CONFIG_GLOBAL", TEST_GITCONFIG);
         std::env::set_var("GIT_CONFIG_NOSYSTEM", "1");
+        std::env::set_var("XDG_CONFIG_HOME", NO_CONFIG);
+        if std::env::var_os("GITGUD_GIT_SETTINGS").is_none() {
+            std::env::set_var(
+                "GITGUD_GIT_SETTINGS",
+                concat!(env!("CARGO_MANIFEST_DIR"), "/no-config/git.json"),
+            );
+        }
         for name in GIT_OVERRIDES {
             std::env::remove_var(name);
         }
@@ -71,6 +98,21 @@ impl TestRepo {
         repo
     }
 
+    /// A copy of the repository at `path`, far cheaper than running its git commands again.
+    ///
+    /// # Panics
+    /// On an I/O error.
+    pub fn copy_of(path: &Path) -> Self {
+        let copy = Self {
+            dir: tempfile::tempdir().expect("create temp dir"),
+            clock: Cell::new(EPOCH + 86_400),
+        };
+        copy_dir(path, copy.path());
+        // The files are new ones to git's index.
+        copy.git(&["update-index", "-q", "--refresh"]);
+        copy
+    }
+
     /// `git clone --depth <depth>` of this repository, with all its branches.
     ///
     /// # Panics
@@ -96,16 +138,13 @@ impl TestRepo {
         clone
     }
 
+    /// Written straight to the file: a `git config` per key is most of what a repo costs to make.
     fn pin_config(&self) {
-        for (key, value) in [
-            ("user.name", "gitgud tests"),
-            ("user.email", "tests@gitgud.invalid"),
-            ("core.autocrlf", "false"),
-            ("commit.gpgsign", "false"),
-            ("tag.gpgsign", "false"),
-        ] {
-            self.git(&["config", key, value]);
-        }
+        std::fs::OpenOptions::new()
+            .append(true)
+            .open(self.path().join(".git/config"))
+            .and_then(|mut config| config.write_all(PINNED_CONFIG.as_bytes()))
+            .expect("write .git/config");
     }
 
     pub fn path(&self) -> &Path {
@@ -262,6 +301,36 @@ impl TestRepo {
     }
 }
 
+/// The git the tests run.
+///
+/// # Panics
+/// When there's none on this machine.
+pub fn cli() -> GitCli {
+    GitCli::new(&crate::git::locate().expect("a git to test with"))
+}
+
+/// `list` as commands take their paths.
+pub fn paths(list: &[&str]) -> Vec<String> {
+    list.iter().map(|p| (*p).to_owned()).collect()
+}
+
+/// Copies the folder `from`, with all it holds, to `to`.
+///
+/// # Panics
+/// On an I/O error.
+pub fn copy_dir(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).expect("create the copy's folder");
+    for entry in std::fs::read_dir(from).expect("read the folder to copy") {
+        let entry = entry.expect("read the folder to copy");
+        let target = to.join(entry.file_name());
+        if entry.file_type().expect("read a file's type").is_dir() {
+            copy_dir(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), target).expect("copy a file");
+        }
+    }
+}
+
 /// The work-tree file at `path`, or `None` when it isn't there as text.
 pub fn read(repo: &TestRepo, path: &str) -> Option<String> {
     std::fs::read_to_string(repo.path().join(path)).ok()
@@ -370,5 +439,9 @@ mod tests {
             .config_snapshot()
             .string_filter("user.email", |m| m.source != gix::config::Source::Local);
         assert_eq!(email.unwrap().to_string(), "tests@gitgud.invalid");
+        assert!(
+            !Path::new(NO_CONFIG).exists(),
+            "a git ignore file or git choice in {NO_CONFIG} would reach every test"
+        );
     }
 }

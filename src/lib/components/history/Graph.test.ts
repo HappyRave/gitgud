@@ -510,7 +510,7 @@ describe("Graph", () => {
       expect(items()).toHaveLength(30);
 
       for (const cb of observers) {
-        cb([{ contentRect: { height: 2 * ROW_HEIGHT } as DOMRectReadOnly } as ResizeObserverEntry]);
+        cb([{ target: document.body, contentRect: { height: 2 * ROW_HEIGHT } as DOMRectReadOnly } as unknown as ResizeObserverEntry]);
       }
       await vi.waitFor(() => expect(items()).toHaveLength(12));
 

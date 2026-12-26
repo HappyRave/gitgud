@@ -1,10 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { Failure } from "$lib/failure";
-import type { ModelSide } from "$lib/model/open";
+import { DISK, HEAD } from "$lib/test/fixtures";
 import { VersionLoad, VersionPair, versionKey } from "./sides.svelte";
-
-const HEAD: ModelSide = { label: "HEAD", at: { at: "head" } };
-const DISK: ModelSide = { label: "On disk", at: { at: "worktree" } };
 
 describe("VersionPair", () => {
   it("shows both versions, and the before's failure in its own slot", async () => {
