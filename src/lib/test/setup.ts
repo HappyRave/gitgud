@@ -1,8 +1,12 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup } from "@testing-library/svelte";
+import { cleanup, configure } from "@testing-library/svelte";
 import { clearMocks } from "@tauri-apps/api/mocks";
 import { afterEach } from "vitest";
 import { fakeContext } from "./canvas";
+import { takeUnmocked } from "./ipc";
+
+// The default second is too short for a page test while every core is busy.
+configure({ asyncUtilTimeout: 5000 });
 
 HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement & { __fake?: unknown }) {
   this.__fake ??= fakeContext();
@@ -42,4 +46,8 @@ if (typeof Element.prototype.animate !== "function") {
 afterEach(() => {
   cleanup();
   clearMocks();
+  const unmocked = takeUnmocked();
+  if (unmocked.length) {
+    throw new Error(`commands called without a mock: ${unmocked.join(", ")} (add them to mockCommands)`);
+  }
 });

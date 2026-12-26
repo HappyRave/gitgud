@@ -725,6 +725,12 @@ fn a_hook_that_refuses_a_clean_merge_shows_its_message_and_changes_nothing() {
         "#!/bin/sh\necho 'no merges on fridays' >&2\nexit 1\n",
     )
     .unwrap();
+    #[cfg(unix)]
+    std::process::Command::new("chmod")
+        .arg("+x")
+        .arg(&hook)
+        .status()
+        .unwrap();
     let before = head(&repo);
     let session = Session::default();
     let id = session.open(repo.path()).unwrap().id;

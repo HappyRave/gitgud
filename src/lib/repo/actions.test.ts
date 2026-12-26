@@ -223,6 +223,7 @@ describe("a repo tab", () => {
     const { actions, session } = makeTab();
     const stashed = vi.fn();
     mockCommands({
+      unity_check_open_assets: () => false,
       branch_op: ({ op }) => {
         if (op.kind === "checkout") {
           throw new Failure("error: Your local changes…", "editsInTheWay", { files: ["Assets/a.cs", "Assets/b.cs"] });

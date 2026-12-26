@@ -1,0 +1,62 @@
+import { mockCommands } from "$lib/test/ipc";
+
+type Handlers = Parameters<typeof mockCommands>[0];
+
+/** What the settings window reads as it opens, for a repo with nothing special about it. */
+export const SETTINGS = {
+  config_get_identity: () => ({ userName: "Max", userEmail: "max@example.com" }),
+  git_inventory: () => ({
+    choice: { mode: "auto" },
+    active: { path: "C:/Git/cmd/git.exe", version: "2.56.1", source: "system" },
+    activeError: null,
+    system: null,
+    embedded: null,
+    custom: null,
+    minGit: "2.45.2",
+    settingsPath: null,
+  }),
+  ssh_overview: () => ({ client: "ssh", version: "OpenSSH_9.9", agent: true, dir: "C:/Users/max/.ssh", hosts: [], keys: [] }),
+  launch_tools: () => ({ windowsTerminal: true, gitBash: true, vsCode: true, rider: true, visualStudio: true }),
+  update_channels: () => null,
+  ai_providers: () => ({ cliAvailable: [], configuredEnvKey: false }),
+  recent_timings: () => [],
+  remote_list: () => [],
+  overlap_main_check: () => true,
+  has_commit_graph: () => false,
+  lfs_cache: () => ({ objectCount: 0, totalBytes: 0, prunableCount: 0, prunableBytes: 0 }),
+  cache_stats: () => ({
+    guidIndexFile: "C:/work/repo/.git/gitgud/guid-index",
+    guidIndexBytes: 0,
+    metaFiles: 0,
+    commitScans: 0,
+    metaBlobs: 0,
+    modelInfos: 0,
+    commitGraphPath: "C:/work/repo/.git/objects/info/commit-graph",
+    commitGraphBytes: null,
+    lfsObjectsPath: "C:/work/repo/.git/lfs/objects",
+    previewCachePath: "C:/work/repo/.git/gitgud/cache",
+    previewModels: 0,
+    previewTextures: 0,
+    previewGeometry: 0,
+    previewBytes: 0,
+  }),
+  repo_config_health: () => ({
+    configBytes: 1024,
+    staleLfsVerifyEntries: 0,
+    bitbucketLfsHost: null,
+    bitbucketAccessConfigured: false,
+    manyFilesEnabled: false,
+    fsmonitorEnabled: false,
+    untrackedCacheEnabled: false,
+    indexVersion: 2,
+  }),
+  unity_repo_setup: () => ({
+    isUnity: false,
+    hasGitignore: false,
+    gitignoreMissing: [],
+    hasGitattributes: false,
+    gitattributesMissing: [],
+    forceTextOk: false,
+    serializationMode: null,
+  }),
+} satisfies Handlers;

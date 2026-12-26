@@ -8,11 +8,49 @@ use crate::repo::{Change, Entry, EntryKind};
 
 const EPOCH: i64 = 1_700_000_000;
 
+/// The only git config above a repository's own that tests see.
+const TEST_GITCONFIG: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/testing.gitconfig");
+
+/// Variables that would steer git, or the git processes gitgud starts, from outside.
+const GIT_OVERRIDES: &[&str] = &[
+    "GIT_ASKPASS",
+    "GIT_AUTHOR_EMAIL",
+    "GIT_AUTHOR_NAME",
+    "GIT_COMMITTER_EMAIL",
+    "GIT_COMMITTER_NAME",
+    "GIT_COMMON_DIR",
+    "GIT_CONFIG_COUNT",
+    "GIT_CONFIG_PARAMETERS",
+    "GIT_DIR",
+    "GIT_EDITOR",
+    "GIT_EXTERNAL_DIFF",
+    "GIT_INDEX_FILE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_SEQUENCE_EDITOR",
+    "GIT_WORK_TREE",
+    "SSH_ASKPASS",
+];
+
+/// Points every git a test binary starts, and gix, at `testing.gitconfig` instead of the
+/// machine's global and system config. Runs before `main`, so it covers `cargo test` and
+/// nextest alike, whichever git process a test ends up starting.
+#[ctor::ctor(unsafe)]
+fn isolate_git_config() {
+    // SAFETY: nothing else runs before `main`, so no other thread reads the environment.
+    unsafe {
+        std::env::set_var("GIT_CONFIG_GLOBAL", TEST_GITCONFIG);
+        std::env::set_var("GIT_CONFIG_NOSYSTEM", "1");
+        for name in GIT_OVERRIDES {
+            std::env::remove_var(name);
+        }
+    }
+}
+
 /// A throwaway repository in a temp dir, driven by the real `git` CLI.
 ///
-/// Local config pins identity, line endings and signing, so tests don't depend on
-/// the machine's global or system git config. Every git call advances a fake
-/// clock by a minute, so commit dates are distinct and orders are deterministic.
+/// Local config pins identity, line endings and signing, and [`isolate_git_config`]
+/// hides the machine's own git config. Every git call advances a fake clock by a
+/// minute, so commit dates are distinct and orders are deterministic.
 pub struct TestRepo {
     dir: TempDir,
     clock: Cell<i64>,
@@ -83,7 +121,12 @@ impl TestRepo {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).expect("create parent dirs");
         }
-        std::fs::write(path, contents).expect("write file");
+        std::fs::write(&path, contents).expect("write file");
+        #[cfg(unix)]
+        if rel.starts_with(".git/hooks/") {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        }
         self
     }
 
@@ -295,5 +338,37 @@ fn change(code: u8) -> Option<Change> {
         b'D' => Some(Change::Deleted),
         b'T' => Some(Change::TypeChange),
         other => panic!("unexpected porcelain v2 status code {:?}", other as char),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_tests_own_git_config_is_read() {
+        let repo = TestRepo::init();
+        let origins = repo.git(&["config", "--list", "--show-scope", "--name-only"]);
+        assert!(
+            !origins.lines().any(|l| l.starts_with("system")),
+            "{origins}"
+        );
+        let global = repo.git(&["config", "--global", "--list", "--name-only"]);
+        assert_eq!(
+            global.lines().collect::<Vec<_>>(),
+            [
+                "user.name",
+                "user.email",
+                "filter.lfs.clean",
+                "filter.lfs.smudge",
+                "filter.lfs.process",
+                "filter.lfs.required",
+            ]
+        );
+        let gix = gix::open(repo.path()).unwrap();
+        let email = gix
+            .config_snapshot()
+            .string_filter("user.email", |m| m.source != gix::config::Source::Local);
+        assert_eq!(email.unwrap().to_string(), "tests@gitgud.invalid");
     }
 }

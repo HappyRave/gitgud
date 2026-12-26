@@ -54,7 +54,9 @@ pub fn is_editor_open(project: &Path) -> bool {
         {
             return true;
         }
-        let mut sys = sysinfo::System::new();
+        let Ok(mut sys) = sysinfo::System::new() else {
+            return false;
+        };
         sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
         sys.processes()
             .values()

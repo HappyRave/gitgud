@@ -108,7 +108,7 @@ default, req. 3):
      pushes save (a tag can only read the default branch's caches); this retires the
      `release-cache` job.
    - **Local**: fmt / clippy / nextest / svelte-check / vitest (`-E2E` adds `pnpm e2e`, which Actions
-     never runs), build with the local key (`%USERPROFILE%\.tauri\gitgud.key`), publish from the PC
+     runs nightly in `e2e.yml`, not in a build), build with the local key (`%USERPROFILE%\.tauri\gitgud.key`), publish from the PC
      via `gh`. Must run outside the Claude app (the MSIX `%LOCALAPPDATA%` NSIS cache problem).
 4. Publish (shared): fails loud unless `docs/changelog/dev/<version>.md` exists at that commit; stops
    if the version's release exists; tag `v<version>`, prerelease with installer / portable / sig and

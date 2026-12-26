@@ -64,6 +64,7 @@ function setup(handlers: Partial<{ [K in keyof Commands]: (args: Commands[K]["ar
     compare: () => comparison(),
     diff_stats: () => [],
     file_diff: () => DIFF,
+    file_stamp: () => "same",
     predict_conflicts: () => [],
     ...handlers,
   });
@@ -232,6 +233,7 @@ describe("CompareView", () => {
       compare: () => ({ ...comparison(), files }),
       diff_stats: () => [],
       file_diff: () => DIFF,
+      file_stamp: () => "same",
     });
     const props = { repoId: 1, revision: 1, b: { kind: "worktree" as const }, ontake: vi.fn(), onclose: vi.fn() };
     const view = render(CompareView, { ...props, a: { kind: "rev" as const, rev: "main" } });

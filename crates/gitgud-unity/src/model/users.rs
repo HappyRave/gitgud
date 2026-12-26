@@ -109,7 +109,7 @@ fn files_naming(
         Version::Parent(id) => Some(format!("{id}^")),
         _ => None,
     };
-    let mut args = vec!["grep", "-l", "-z", "-F", "-e", guid.as_str()];
+    let mut args = vec!["grep", "--no-color", "-l", "-z", "-F", "-e", guid.as_str()];
     if matches!(version, Version::Index) {
         args.push("--cached");
     }

@@ -309,6 +309,12 @@ fn reordering_onto_another_branch_and_commit_msg_hooks_behave_as_in_a_terminal()
     repo.git(&["checkout", "-q", "feature"]);
     let hook = repo.path().join(".git/hooks/commit-msg");
     std::fs::write(&hook, "#!/bin/sh\nprintf '\\nHooked: yes\\n' >> \"$1\"\n").unwrap();
+    #[cfg(unix)]
+    std::process::Command::new("chmod")
+        .arg("+x")
+        .arg(&hook)
+        .status()
+        .unwrap();
     let (session, id) = open(&repo);
     let plan = session.history_plan(id, "HEAD~2").unwrap();
     let ids: Vec<String> = plan.commits.iter().map(|c| c.id.clone()).collect();

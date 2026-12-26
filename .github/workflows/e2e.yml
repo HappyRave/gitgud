@@ -1,0 +1,69 @@
+name: E2E
+
+# The tests that drive the real window over WebView2, so Windows only. Too slow for every push:
+# nightly on dev, or by hand. GitHub reads the schedule from the default branch (main) only.
+on:
+  schedule:
+    - cron: '23 1 * * *'
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag or commit to test
+        default: dev
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ inputs.ref || 'dev' }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    runs-on: windows-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || 'dev' }}
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: 12
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: e2e
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      # The runner's own screen can be smaller than gitgud's 1280 x 800 window.
+      - name: Widen the screen
+        shell: pwsh
+        continue-on-error: true
+        run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
+
+      - name: Build and run E2E tests
+        run: pnpm e2e
+
+      - name: Upload screenshots
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-out
+          path: e2e/out
+          if-no-files-found: ignore

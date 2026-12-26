@@ -193,7 +193,9 @@ fn a_stash_that_waits_for_a_write_takes_the_meta_changed_meanwhile() {
                 .commit_with(id, "other", CommitOptions::default())
                 .unwrap();
         });
+        let since = std::time::Instant::now();
         while !repo.path().join(".git/hook-started").exists() {
+            assert!(since.elapsed().as_secs() < 20, "the hook never started");
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         session

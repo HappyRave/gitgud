@@ -452,6 +452,12 @@ fn an_approval_taken_back_leaves_the_proposal_open() {
          mkdir -p .git/info\necho '*.txt filter=bad' > .git/info/attributes\n",
     )
     .unwrap();
+    #[cfg(unix)]
+    std::process::Command::new("chmod")
+        .arg("+x")
+        .arg(hooks.join("post-commit"))
+        .status()
+        .unwrap();
     let session = Session::default();
     let sid = session.open(repo.path()).unwrap().id;
     session.proposal_approve(sid, &id, None, &[]).unwrap_err();

@@ -24,6 +24,8 @@ function setup(merge: MergeState = STATE, sides = { key: "1", yours: { size: 10,
       return { finalNewline: true, chunks: [{ kind: "conflict", yours: ["y"], base: [], theirs: ["t"] }] };
     },
     conflict_sides: () => sides,
+    unity_asset_info: () => ({ binary: false, classId: null, size: 10, objects: 1 }),
+    unity_post_merge_check: () => [],
   });
   const onresolvewith = vi.fn(async () => true);
   const onresolveside = vi.fn(async () => true);

@@ -189,3 +189,42 @@ fn tracks_stale_origin_commits_refreshes_index_and_records_timings() {
     assert!(timings.iter().any(|t| t.op == "graph_rows"));
     assert!(timings.iter().any(|t| t.op == "refresh_index"));
 }
+
+/// Snapshots of every worktree hang on one shared ref: pruning in one must keep the others'.
+#[test]
+fn pruning_in_a_linked_worktree_keeps_the_main_checkouts_undo() {
+    let main = TestRepo::init();
+    main.write("a.txt", "base\n").commit_all("init");
+    let git = gitgud_core::cli::GitCli::new(&gitgud_core::git::locate().unwrap());
+    let r = gitgud_core::repo::open(main.path()).unwrap();
+    let log = gitgud_core::oplog::OpLog::for_repo(&r);
+    main.write("a.txt", "precious\n");
+    log.record_destructive(&r, &git, "Discard a.txt", &["a.txt".to_owned()], || {
+        main.write("a.txt", "base\n");
+        Ok(())
+    })
+    .unwrap();
+
+    let dir = tempfile::tempdir().unwrap();
+    let linked = dir.path().join("linked");
+    main.git(&[
+        "worktree",
+        "add",
+        "-q",
+        "-b",
+        "side",
+        linked.to_str().unwrap(),
+    ]);
+    let l = gitgud_core::repo::open(&linked).unwrap();
+    gitgud_core::oplog::OpLog::for_repo(&l)
+        .prune_now(&l, &git, 0, 0)
+        .unwrap();
+    main.git(&["gc", "-q", "--prune=now"]);
+
+    let id = log.entries().unwrap()[0].id;
+    log.restore_entry_files(&r, &git, id).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(main.path().join("a.txt")).unwrap(),
+        "precious\n"
+    );
+}

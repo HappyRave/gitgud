@@ -1,0 +1,10 @@
+# Stands in for the machine's global and system git config in every Rust test (see `src/testing.rs`).
+[user]
+	name = gitgud tests
+	email = tests@gitgud.invalid
+# What `git lfs install` writes.
+[filter "lfs"]
+	clean = git-lfs clean -- %f
+	smudge = git-lfs smudge -- %f
+	process = git-lfs filter-process
+	required = true

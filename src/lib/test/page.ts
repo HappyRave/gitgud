@@ -3,6 +3,7 @@ import type { Commands, MergeState, RebaseState, RepoNews, Row, SequencerState, 
 import { jobCenter } from "$lib/jobs/center.svelte";
 import { endLiveJobs, mkOpened } from "$lib/test/fixtures";
 import { mockCommands } from "$lib/test/ipc";
+import { SETTINGS } from "$lib/test/settings";
 
 export const GIT = { path: "C:/git/git.exe", version: "2.56.1", source: "system" as const };
 
@@ -73,6 +74,23 @@ export function app(extra: Handlers & StateParts = {}) {
     redoAction: null,
   };
   const handlers: Handlers = {
+    ...SETTINGS,
+    file_stamp: () => "same",
+    diff_stats: () => [],
+    graph_row_of: () => null,
+    commit_detail: ({ commit }) => ({
+      id: commit,
+      shortId: commit.slice(0, 7),
+      subject: ROW.subject,
+      body: "",
+      author: { name: ROW.author, email: "ada@example.com", time: ROW.time },
+      committer: { name: ROW.author, email: "ada@example.com", time: ROW.time },
+      parents: [],
+      files: [],
+    }),
+    preview_rows: () => [ROW],
+    plan_preview_end: () => null,
+    unity_asset_info: () => ({ binary: false, classId: null, size: 0, objects: 0 }),
     git_info: () => GIT,
     app_stats: () => ({ cpu: 3, appBytes: 120e6, viewBytes: 290e6, gitBytes: 0 }),
     repo_caches: ({ roots }) => roots.map((root) => ({ root, previewBytes: 0, previewModels: 0, previewTextures: 0, previewGeometry: 0, unityBytes: 0, metaFiles: 0 })),
@@ -117,7 +135,6 @@ export function app(extra: Handlers & StateParts = {}) {
     blame_file: () => [],
     op_log_maintenance: () => ({ entryCount: 0, totalBytes: 0, prunableCount: 0, reclaimableBytes: 0 }),
     outside_reflog: () => [],
-    has_commit_graph: () => false,
     write_commit_graph: () => null,
     unity_diff: () => ({ path: "", addedObjects: 0, removedObjects: 0, modifiedProperties: 0, objects: [] }),
     property_merge_offer: () => ({ kind: "unavailable", reason: "it isn't a Unity YAML file" }),
@@ -127,15 +144,6 @@ export function app(extra: Handlers & StateParts = {}) {
     property_merge_validate: () => ({ unresolved: 0, issues: [] }),
     resolve_conflict: () => mkOpened(),
     unity_post_merge_check: () => [],
-    unity_repo_setup: () => ({
-      isUnity: false,
-      hasGitignore: false,
-      gitignoreMissing: [],
-      hasGitattributes: false,
-      gitattributesMissing: [],
-      forceTextOk: false,
-      serializationMode: null,
-    }),
     file_diff: ({ path }) => ({ path, binary: false, hunks: [] }),
     proposal_op: () => mkOpened(),
     proposal_request_changes: ({ proposalId, comment, path }) => ({
@@ -155,22 +163,10 @@ export function app(extra: Handlers & StateParts = {}) {
       headMoved: false,
     }),
     branch_op: () => mkOpened(),
-    lfs_cache: () => ({ objectCount: 0, totalBytes: 0, prunableCount: 0, prunableBytes: 0 }),
-    ai_providers: () => ({ cliAvailable: [], configuredEnvKey: false }),
     ai_draft_commit_message: () => "Drafted commit",
     agent_setup: () => "GITGUD_AGENT.md",
     stale_origin_commits: () => [],
     refresh_index: () => mkOpened(),
-    repo_config_health: () => ({
-      configBytes: 1024,
-      staleLfsVerifyEntries: 0,
-      bitbucketLfsHost: null,
-      bitbucketAccessConfigured: false,
-      manyFilesEnabled: false,
-      fsmonitorEnabled: false,
-      untrackedCacheEnabled: false,
-      indexVersion: 2,
-    }),
     fix_repo_config: ({ fix }) => {
       const manyFiles = fix.kind === "optimize" ? fix.manyFiles : false;
       const fsmonitor = fix.kind === "optimize" ? fix.fsmonitor : false;
@@ -185,7 +181,6 @@ export function app(extra: Handlers & StateParts = {}) {
         indexVersion: manyFiles ? 4 : 2,
       };
     },
-    recent_timings: () => [],
     propose_from_worktree: ({ worktreePath, message, why, agent }) => ({
       id: "p-wt-1",
       commitId: "e".repeat(40),

@@ -73,6 +73,8 @@ const SNAP: LibrarySnapshot = {
 
 function setup(snap = SNAP) {
   const calls = mockCommands({
+    app_stats: () => ({ cpu: 3, appBytes: 120e6, viewBytes: 290e6, gitBytes: 0 }),
+    repo_caches: ({ roots }) => roots.map((root) => ({ root, previewBytes: 0, previewModels: 0, previewTextures: 0, previewGeometry: 0, unityBytes: 0, metaFiles: 0 })),
     library_mutate: ({ op }) => {
       if (op.kind === "createFolder") {
         return {

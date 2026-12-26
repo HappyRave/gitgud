@@ -18,6 +18,7 @@ import {
 } from "$lib/prefs.svelte";
 import { mockCommands } from "$lib/test/ipc";
 import { mountLive } from "$lib/test/liveProps.svelte";
+import { SETTINGS } from "$lib/test/settings";
 import SettingsModal from "./SettingsModal.svelte";
 
 const stats = (over: Partial<CacheStats> = {}): CacheStats => ({
@@ -40,7 +41,7 @@ const stats = (over: Partial<CacheStats> = {}): CacheStats => ({
 
 describe("SettingsModal", () => {
   it("finds settings by the words in their section, Esc first clearing the search", async () => {
-    mockCommands({ config_get_identity: () => ({ userName: "Max", userEmail: "max@example.com" }) });
+    mockCommands({ ...SETTINGS, config_get_identity: () => ({ userName: "Max", userEmail: "max@example.com" }) });
     const onclose = vi.fn();
     const { container } = render(SettingsModal, { onclose });
     const shown = () => [...container.querySelectorAll<HTMLElement>(".sec:not([hidden])")].map((s) => s.id);
@@ -67,6 +68,7 @@ describe("SettingsModal", () => {
 
   it("checks for updates on request and says when gitgud is up to date", async () => {
     const calls = mockCommands({
+      ...SETTINGS,
       config_get_identity: () => ({ userName: "Max", userEmail: "max@example.com" }),
       update_check: () => null,
     });
@@ -78,6 +80,7 @@ describe("SettingsModal", () => {
 
   it("sets how often updates are checked, remembered", async () => {
     mockCommands({
+      ...SETTINGS,
       config_get_identity: () => ({ userName: "Max", userEmail: "max@example.com" }),
     });
     render(SettingsModal, { onclose: () => {} });
@@ -91,6 +94,7 @@ describe("SettingsModal", () => {
 
   it("sets the 3D object limit and texture size, remembered", async () => {
     mockCommands({
+      ...SETTINGS,
       config_get_identity: () => ({ userName: "Max", userEmail: "max@example.com" }),
     });
     render(SettingsModal, { onclose: () => {} });
@@ -111,6 +115,7 @@ describe("SettingsModal", () => {
 
   it("turns the overlap radar's Windows notification off and on, on by default", async () => {
     mockCommands({
+      ...SETTINGS,
       config_get_identity: () => ({ userName: "Max", userEmail: "max@example.com" }),
     });
     render(SettingsModal, { onclose: () => {} });
@@ -127,6 +132,7 @@ describe("SettingsModal", () => {
 
   it("turns the background LFS download off and on, on by default", async () => {
     mockCommands({
+      ...SETTINGS,
       config_get_identity: () => ({ userName: "Max", userEmail: "max@example.com" }),
     });
     render(SettingsModal, { onclose: () => {} });
@@ -143,6 +149,7 @@ describe("SettingsModal", () => {
 
   it("turns the radar's main-branch check off and on for the active repo, on by default", async () => {
     const calls = mockCommands({
+      ...SETTINGS,
       config_get_identity: () => ({ userName: "Max", userEmail: "max@example.com" }),
       has_commit_graph: () => true,
       cache_stats: () => stats(),
@@ -158,6 +165,7 @@ describe("SettingsModal", () => {
 
   it("puts the radar's main-branch box back when saving it fails", async () => {
     mockCommands({
+      ...SETTINGS,
       config_get_identity: () => ({ userName: "Max", userEmail: "max@example.com" }),
       overlap_main_check: ({ set }) => {
         if (set != null) {
@@ -174,7 +182,7 @@ describe("SettingsModal", () => {
   });
 
   it("won't save an identity before the picked scope's own is read", async () => {
-    mockCommands({ config_get_identity: ({ id }) => (id === null ? { userName: "Max", userEmail: "m@x" } : new Promise<never>(() => {})) });
+    mockCommands({ ...SETTINGS, config_get_identity: ({ id }) => (id === null ? { userName: "Max", userEmail: "m@x" } : new Promise<never>(() => {})) });
     render(SettingsModal, { activeRepoId: 7, activeRepoName: "boat", onclose: vi.fn() });
     const save = screen.getByRole("button", { name: "Save identity" });
     await vi.waitFor(() => expect(save).toBeEnabled());
@@ -190,6 +198,7 @@ describe("SettingsModal", () => {
       () =>
         gate.then(() => value);
     mockCommands({
+      ...SETTINGS,
       config_get_identity: () => ({ userName: "Max", userEmail: "max@example.com" }),
       git_inventory: later({
         choice: { mode: "auto", path: null },
@@ -234,6 +243,7 @@ describe("SettingsModal", () => {
   it("reads the remotes again on each opening, and those of the repo then active", async () => {
     let url = "one";
     const calls = mockCommands({
+      ...SETTINGS,
       config_get_identity: () => ({ userName: "Max", userEmail: "max@example.com" }),
       remote_list: ({ id }) => [{ name: "origin", url: `${id}-${url}`, pushUrl: null, transport: "https", swapped: null, web: null }],
     });
@@ -257,6 +267,7 @@ describe("SettingsModal", () => {
 
   it("hides the main-branch check without a repo", async () => {
     mockCommands({
+      ...SETTINGS,
       config_get_identity: () => ({ userName: "Max", userEmail: "max@example.com" }),
     });
     render(SettingsModal, { onclose: () => {} });
@@ -266,6 +277,7 @@ describe("SettingsModal", () => {
 
   it("picks the terminal and editor, says which aren't installed, and takes a custom program", async () => {
     mockCommands({
+      ...SETTINGS,
       config_get_identity: () => ({ userName: "Max", userEmail: "max@example.com" }),
       launch_tools: () => ({ windowsTerminal: false, gitBash: true, vsCode: true, rider: false, visualStudio: true }),
     });
@@ -295,6 +307,7 @@ describe("SettingsModal", () => {
   it("loads diagnostics and identity and saves repo-local or global config", async () => {
     let graph: number | null = null;
     const calls = mockCommands({
+      ...SETTINGS,
       config_get_identity: ({ id }) =>
         id != null ? { userName: "Local Max", userEmail: "local@example.com" } : { userName: "Global Max", userEmail: "global@example.com" },
       config_set_identity: () => null,
@@ -351,6 +364,7 @@ describe("SettingsModal", () => {
 
   it("shows where each cache lives and clears the Unity and 3D caches", async () => {
     const calls = mockCommands({
+      ...SETTINGS,
       config_get_identity: () => ({ userName: "Max", userEmail: "max@example.com" }),
       has_commit_graph: () => true,
       overlap_main_check: () => true,
@@ -393,6 +407,7 @@ describe("SettingsModal", () => {
 
   it("shows the 3D preview cache on disk and clears it", async () => {
     const calls = mockCommands({
+      ...SETTINGS,
       config_get_identity: () => ({ userName: "Max", userEmail: "max@example.com" }),
       has_commit_graph: () => true,
       overlap_main_check: () => true,
@@ -413,6 +428,7 @@ describe("SettingsModal", () => {
   it("displays AI providers, prunes LFS cache, writes agent instructions, refreshes index, and shows latency", async () => {
     let pruned = false;
     const calls = mockCommands({
+      ...SETTINGS,
       config_get_identity: () => ({ userName: "Max", userEmail: "max@example.com" }),
       git_inventory: () => ({
         choice: { mode: "auto" },
@@ -511,6 +527,7 @@ describe("SettingsModal", () => {
 
   it("surfaces stale Bitbucket LFS config entries and cleans them from ToolsSection", async () => {
     const calls = mockCommands({
+      ...SETTINGS,
       config_get_identity: () => ({ userName: "Max", userEmail: "max@example.com" }),
       git_inventory: () => ({
         choice: { mode: "auto" },
@@ -570,6 +587,7 @@ describe("SettingsModal", () => {
     let manyFiles = false;
     let fsmonitor = false;
     const calls = mockCommands({
+      ...SETTINGS,
       config_get_identity: () => ({ userName: "Max", userEmail: "max@example.com" }),
       git_inventory: () => ({
         choice: { mode: "auto" },

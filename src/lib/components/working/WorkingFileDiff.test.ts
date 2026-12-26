@@ -104,7 +104,7 @@ describe("WorkingFileDiff", () => {
 
   it("names the file, then its folder, and keeps the rest in the menu", async () => {
     prefs.ignoreWhitespace = false;
-    mockCommands({ file_diff: () => diff("a line") });
+    mockCommands({ file_stamp: () => "same", file_diff: () => diff("a line") });
     const onhistory = vi.fn();
     const onblame = vi.fn();
     render(WorkingFileDiff, { repoId: 3, path: "Assets/Boat/Engine.cs", side: "staged", revision: 0, perHunk: true, onhunk: vi.fn(), onhistory, onblame });
@@ -129,7 +129,7 @@ describe("WorkingFileDiff", () => {
   });
 
   it("draws no layout or whitespace control where no text diff shows", async () => {
-    mockCommands({ file_diff: () => ({ path: "Art/t.png", binary: true, hunks: [] }) });
+    mockCommands({ file_stamp: () => "same", file_diff: () => ({ path: "Art/t.png", binary: true, hunks: [] }) });
     render(WorkingFileDiff, { repoId: 3, path: "Art/t.png", side: "staged", revision: 4, perHunk: false, onhunk: () => {} });
     await screen.findByAltText("HEAD");
     expect(screen.queryByRole("button", { name: "Side by side" })).toBeNull();
@@ -147,6 +147,7 @@ describe("WorkingFileDiff", () => {
 
   it("shows why a diff can't be read", async () => {
     mockCommands({
+      file_stamp: () => "same",
       file_diff: () => {
         throw "f.txt is conflicted: resolve it, then stage the whole file";
       },
@@ -157,7 +158,7 @@ describe("WorkingFileDiff", () => {
   });
 
   it("shows a binary image as an image diff of the side's two versions", async () => {
-    mockCommands({ file_diff: () => ({ path: "Art/t.png", binary: true, hunks: [] }) });
+    mockCommands({ file_stamp: () => "same", file_diff: () => ({ path: "Art/t.png", binary: true, hunks: [] }) });
     const view = render(WorkingFileDiff, { repoId: 3, path: "Art/t.png", side: "staged", revision: 4, perHunk: false, onhunk: () => {} });
 
     expect(await screen.findByAltText("HEAD")).toHaveAttribute("src", expect.stringContaining("path=Art%2Ft.png&at=head&v=4"));
@@ -213,6 +214,7 @@ describe("WorkingFileDiff", () => {
     const oid = "ab".repeat(32);
     let hydrated = false;
     const calls = mockCommands({
+      file_stamp: () => "same",
       file_diff: () => ({
         path: "Assets/Data.bin",
         binary: true,
@@ -252,6 +254,7 @@ describe("WorkingFileDiff", () => {
     prefs.views = {};
     const structural = { path: "Gun.prefab", addedObjects: 1, removedObjects: 0, modifiedProperties: 0, objects: [] };
     const calls = mockCommands({
+      file_stamp: () => "same",
       file_diff: () => diff("raw yaml line"),
       unity_diff: () => structural,
       unity_asset_info: () => ({ binary: false, classId: 1, size: 120, objects: 1 }),
@@ -301,6 +304,7 @@ describe("WorkingFileDiff", () => {
     let finish: (() => void) | null = null;
     const structural = { path: "Gun.prefab", addedObjects: 1, removedObjects: 0, modifiedProperties: 0, objects: [] };
     mockCommands({
+      file_stamp: () => "same",
       file_diff: () => diff("raw yaml line"),
       unity_diff: () => (finish ? new Promise((resolve) => (finish = () => resolve(structural))) : structural),
     });

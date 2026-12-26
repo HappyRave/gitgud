@@ -77,6 +77,7 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
         fetched: 1_700_000_000,
       }),
       unity_info: () => ({ ...UNITY, smartMergeConfigured: remerged }),
+      conflict_text: () => ({ finalNewline: true, chunks: [{ kind: "conflict", yours: ["y"], base: [], theirs: ["t"] }] }),
       unity_setup_and_remerge: () => {
         remerged = true;
         return {

@@ -6,10 +6,11 @@ publish = false
 
 [features]
 # Exposes `testing::TestRepo` to other crates' tests.
-test-util = []
+test-util = ["dep:ctor"]
 
 [dependencies]
 base64 = "0.23"
+ctor = { version = "1.0.14", optional = true }
 filetime = "0.2.30"
 gix = { version = "0.91", features = ["status", "parallel", "blob-diff"] }
 memchr = "2.8.3"

@@ -12,7 +12,7 @@ import {
   stage,
   unstage,
 } from "./api";
-import { mockCommands } from "./test/ipc";
+import { mockCommands, takeUnmocked } from "./test/ipc";
 
 describe("gitInfo", () => {
   it("calls git_info and returns its result", async () => {
@@ -94,9 +94,11 @@ describe("pickFolder", () => {
 });
 
 describe("mockCommands", () => {
-  it("fails loudly on a command nobody mocked", async () => {
+  it("rejects a command nobody mocked, and remembers it for the harness to fail the test", async () => {
     mockCommands({});
 
     await expect(gitInfo()).rejects.toThrow("unmocked command: git_info");
+    // Taken here, else the harness fails this test for it.
+    expect(takeUnmocked()).toEqual(["git_info"]);
   });
 });
