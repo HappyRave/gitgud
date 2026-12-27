@@ -32,16 +32,15 @@ use crate::graph::{Graph, GraphOrder, Row};
 use crate::jobs::Jobs;
 use crate::oplog::OpLog;
 use crate::paths::folder_key;
-use crate::repo::{self, Error, Repo};
+use crate::repo::{self, Error, Repo, Status};
 use crate::repo_state::RepoState;
 use crate::sync::lock;
 use crate::watch::RepoWatcher;
 
 use keeper::Shown;
 use slot::RepoSlot;
-use status::{FileStamp, StatusScan, file_stamp};
+use status::{FileStamp, file_stamp};
 use tasks::Tasks;
-use upkeep::{prune_disk_cache, warm_guid_index};
 
 pub use extras::{RepoRefsExtras, RepoStatusExtras};
 pub use history::{PlanPreview, Reverted};
@@ -63,6 +62,9 @@ pub struct TimingSample {
 }
 
 const MAX_TIMING_SAMPLES: usize = 50;
+
+/// Told the id of a watched repo that changed.
+type OnChange = Box<dyn Fn(u32) + Send>;
 
 /// The repositories the app has open, by id, and the git CLI it writes with.
 #[derive(Default)]
@@ -137,24 +139,38 @@ impl Session {
         self.open_with(path.as_ref(), None)
     }
 
-    /// As [`Session::open`], then calls `on_change` with the repo's id after outside changes to
-    /// the work tree or refs, debounced. Changes made through [`Session::write`] are not reported.
+    /// Opens the repository containing `path` without waiting for its files: the state says
+    /// `status_pending` until the first [`Session::refresh`], and `wip` guesses whether the
+    /// graph has a working-copy row until then. Calls `on_change` with the repo's id after
+    /// outside changes to the work tree or refs, debounced. Changes made through
+    /// [`Session::write`] are not reported.
     ///
     /// # Errors
-    /// As [`Session::open`], and [`Error::Read`] when the watch can't be set up.
+    /// See [`repo::open`] and [`Graph::build`]; [`Error::Read`] when the watch can't be set up.
+    pub fn open_tab(
+        &self,
+        path: impl AsRef<Path>,
+        wip: bool,
+        on_change: impl Fn(u32) + Send + 'static,
+    ) -> Result<Opened, Error> {
+        self.open_with(path.as_ref(), Some((wip, Box::new(on_change))))
+    }
+
+    /// As [`Session::open_tab`], with the files read, for tests.
+    ///
+    /// # Errors
+    /// As [`Session::open_tab`] and [`Session::refresh`].
+    #[cfg(any(test, feature = "test-util"))]
     pub fn open_watched(
         &self,
         path: impl AsRef<Path>,
         on_change: impl Fn(u32) + Send + 'static,
     ) -> Result<Opened, Error> {
-        self.open_with(path.as_ref(), Some(Box::new(on_change)))
+        let id = self.open_tab(path, false, on_change)?.id;
+        self.refresh(id)
     }
 
-    fn open_with(
-        &self,
-        path: &Path,
-        on_change: Option<Box<dyn Fn(u32) + Send>>,
-    ) -> Result<Opened, Error> {
+    fn open_with(&self, path: &Path, watched: Option<(bool, OnChange)>) -> Result<Opened, Error> {
         let started = Instant::now();
         let repo = self.reuse_or_open(path)?;
         let log = OpLog::for_repo(&repo);
@@ -173,32 +189,33 @@ impl Session {
             .map(|o| o.slot.folder.clone())
             .unwrap_or_default();
         let slot = RepoSlot::new(root_key, folder.clone());
-        // The files and the history are read side by side; watching starts first, so an edit
-        // made meanwhile isn't missed.
-        let scan = || -> Result<_, Error> {
-            let Some(on_change) = on_change else {
-                return Ok((repo.is_dirty()?, None));
-            };
-            let watcher = RepoWatcher::start(repo.clone(), move || {
-                if let Some(current) = lock(&folder.live).upgrade() {
-                    crate::caches::invalidate_worktree_caches(&current);
-                }
-                on_change(id);
-            })?;
-            let scan = StatusScan::read(&repo, &watcher.dirty())?;
-            Ok((!scan.status.entries.is_empty(), Some((watcher, scan))))
+        let (wip, on_change) = match watched {
+            Some((wip, on_change)) => (wip, Some(on_change)),
+            None => (repo.is_dirty()?, None),
         };
-        let mut watched = None;
-        let graph = std::thread::scope(|s| {
-            let scan = s.spawn(scan);
-            Graph::build_when(&repo, self.graph_order(), || {
-                let (dirty, found) = scan
-                    .join()
-                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic))?;
-                watched = found;
-                Ok(dirty)
-            })
+        let status_pending = on_change.is_some();
+        let (graph, watcher) = std::thread::scope(|s| {
+            let watcher = on_change.map(|on_change| {
+                let repo = repo.clone();
+                s.spawn(move || {
+                    RepoWatcher::start(repo, move || {
+                        if let Some(current) = lock(&folder.live).upgrade() {
+                            crate::caches::invalidate_worktree_caches(&current);
+                        }
+                        on_change(id);
+                    })
+                })
+            });
+            let graph = Graph::build(&repo, wip, self.graph_order())?;
+            let watcher = watcher
+                .map(|w| {
+                    w.join()
+                        .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+                })
+                .transpose()?;
+            Ok::<_, Error>((graph, watcher))
         })?;
+        *lock(&slot.watcher) = watcher;
         *lock(&slot.folder.live) = Arc::downgrade(&repo);
         let open = OpenRepo {
             config_stamp: config_stamp(&repo),
@@ -209,19 +226,9 @@ impl Session {
             slot: Arc::new(slot),
         };
         let mut opened = opened(id, &open);
-        warm_guid_index(&self.jobs, &open.repo);
-        prune_disk_cache(&self.jobs, &open.repo);
         self.keep_commit_graph(&open);
-        self.lock().insert(id, open.clone());
-        if let Some((watcher, scan)) = watched {
-            let dirty = watcher.dirty();
-            if lock(&dirty).epoch() != scan.epoch {
-                watcher.report();
-            }
-            *lock(&open.slot.watcher) = Some(watcher);
-            self.keep_status(&open, dirty, scan, true);
-        }
-        let state = self.repo_state(id).inspect_err(|_| {
+        self.lock().insert(id, open);
+        let state = self.read_state(id, status_pending).inspect_err(|_| {
             let _ = self.close(id);
         })?;
         opened.state = Some(state);
@@ -277,12 +284,27 @@ impl Session {
     /// # Errors
     /// [`Error::UnknownRepo`] or [`Error::Read`].
     pub fn repo_state(&self, id: u32) -> Result<RepoState, Error> {
+        self.read_state(id, false)
+    }
+
+    /// As [`Session::repo_state`], leaving the files for later when `status_pending`.
+    fn read_state(&self, id: u32, status_pending: bool) -> Result<RepoState, Error> {
         let read = self.state_reads.fetch_add(1, Ordering::Relaxed) + 1;
         let open = self.get(id)?;
         let (undo, redo) = OpLog::for_repo(&open.repo).undo_redo_labels()?;
+        let status = if status_pending {
+            Status {
+                root: open.repo.root().to_owned(),
+                head: open.repo.head()?,
+                entries: Vec::new(),
+            }
+        } else {
+            self.repo_status(id)?
+        };
         Ok(RepoState {
             read,
-            status: self.repo_status(id)?,
+            status,
+            status_pending,
             merge: self.merge_state(id)?,
             rebase: self.rebase_state(id)?,
             sequencer: self.sequencer_state(id)?,
@@ -480,6 +502,57 @@ mod tests {
         assert!(!cancel.is_cancelled());
         session.close(o.id).unwrap();
         assert!(cancel.is_cancelled());
+    }
+
+    #[test]
+    fn a_tab_opens_on_its_history_and_reads_its_files_on_the_first_refresh() {
+        let repo = crate::testing::TestRepo::init();
+        repo.write("a.txt", "a\n").commit_all("init");
+        repo.git(&["switch", "-q", "-c", "side"]);
+        repo.write("a.txt", "side\n").commit_all("side");
+        repo.git(&["switch", "-q", "main"]);
+        repo.write("a.txt", "main\n").commit_all("main");
+        assert!(!repo.git_ok(&["merge", "-q", "side"]));
+        let session = Session::default();
+
+        for guess in [false, true] {
+            let opening = session.open_tab(repo.path(), guess, |_| {}).unwrap();
+            assert_eq!(opening.rows, 3 + usize::from(guess));
+            let state = opening.state.unwrap();
+            assert!(state.status_pending);
+            assert!(state.status.entries.is_empty());
+            assert_eq!(state.status.root, opening.root);
+            assert_eq!(
+                state.status.head,
+                crate::repo::Head::Branch {
+                    name: "main".into()
+                }
+            );
+            assert!(state.merge.is_some(), "a stopped merge shows at once");
+
+            let read = session.refresh(opening.id).unwrap();
+            assert_eq!(read.rows, 4, "with the working-copy row");
+            assert_eq!(read.graph_version, u32::from(!guess));
+            let state = read.state.unwrap();
+            assert!(!state.status_pending);
+            assert_eq!(state.status.entries.len(), 1);
+            session.close(opening.id).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_repo_is_first_shown_once_for_each_time_it_opens() {
+        let repo = crate::testing::TestRepo::init();
+        repo.write("a.txt", "a\n").commit_all("init");
+        let session = Session::default();
+        let id = session.open(repo.path()).unwrap().id;
+        assert!(session.show(id, false).unwrap());
+        session.hide(id);
+        assert!(!session.show(id, false).unwrap());
+        session.close(id).unwrap();
+
+        let again = session.open(repo.path()).unwrap().id;
+        assert!(session.show(again, false).unwrap());
     }
 
     #[test]

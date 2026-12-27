@@ -265,6 +265,7 @@ impl Session {
             // Standalone / unwatched repos never serve cached status so direct disk edits in tests stay visible.
             return repo.status();
         };
+        let _one_read = lock(&open.slot.reading_status);
         let epoch_before = lock(&dirty_arc).epoch();
         let key = status_key(repo);
         let cached_snapshot = lock(&open.slot.status)

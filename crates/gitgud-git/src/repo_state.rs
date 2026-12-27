@@ -12,6 +12,8 @@ pub struct RepoState {
     /// When the read began, in the session's order: an answer with a lower one is out of date.
     pub read: u32,
     pub status: Status,
+    /// The files aren't read yet: `status` only names the branch.
+    pub status_pending: bool,
     pub merge: Option<MergeState>,
     pub rebase: Option<RebaseState>,
     pub sequencer: Option<SequencerState>,

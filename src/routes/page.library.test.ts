@@ -111,28 +111,51 @@ describe("start page: tabs", () => {
     expect(screen.getByRole("tab", { name: "Library" })).toHaveAttribute("aria-selected", "false");
     expect(screen.getByRole("tab", { name: /beta/ })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByLabelText("4 uncommitted")).toBeInTheDocument();
-    await new Promise((r) => setTimeout(r, 50));
-    // Only the active tab opens on launch; restored background tabs wait until shown.
-    expect(calls.filter((c) => c.cmd === "open_repo" || c.cmd === "repo_state").map((c) => [c.cmd, c.args])).toEqual([
-      ["open_repo", { path: "C:/work/beta" }],
-      ["repo_state", { id: 2 }],
-    ]);
+    // The shown tab opens first, the others behind it once it's read.
+    await vi.waitFor(() =>
+      expect(calls.filter((c) => c.cmd === "open_repo" || c.cmd === "repo_state").map((c) => [c.cmd, c.args])).toEqual([
+        ["open_repo", { path: "C:/work/beta" }],
+        ["repo_state", { id: 2 }],
+        ["open_repo", { path: "C:/work/alpha" }],
+        ["repo_state", { id: 1 }],
+      ]),
+    );
+    const shown = () => calls.filter((c) => c.cmd === "set_repo_shown" && (c.args as { shown: boolean }).shown).map((c) => (c.args as { id: number }).id);
+    expect(shown()).toEqual([2]);
 
     await fireEvent.click(screen.getByRole("tab", { name: /alpha/ }));
     expect(await screen.findByText("alpha commit")).toBeInTheDocument();
-    expect(calls.filter((c) => c.cmd === "open_repo").map((c) => c.args)).toEqual([
-      { path: "C:/work/beta" },
-      { path: "C:/work/alpha" },
-    ]);
-
     await fireEvent.click(screen.getByRole("tab", { name: /beta/ }));
+    expect(shown()).toEqual([2, 1, 2]);
     expect(calls.filter((c) => c.cmd === "open_repo")).toHaveLength(2);
   });
 
-  it("closing an unopened background tab skips open_repo and close_repo", async () => {
-    const calls = twoTabs();
+  it("a restored tab that can't open behind the shown one stays, and says why once shown", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    twoTabs({
+      open_repo: ({ path }) => {
+        if (path.endsWith("alpha")) {
+          throw "C:/work/alpha is not inside a git repository";
+        }
+        return mkOpened({ id: 2, root: path });
+      },
+    });
     render(Page);
     await screen.findByText("beta commit");
+    await vi.waitFor(() => expect(logged).toHaveBeenCalledOnce());
+    logged.mockRestore();
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    await fireEvent.click(screen.getByRole("tab", { name: /alpha/ }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("C:/work/alpha is not inside a git repository");
+    expect(screen.queryByRole("tab", { name: /alpha/ })).toBeNull();
+  });
+
+  it("closing a tab not opened yet skips open_repo and close_repo", async () => {
+    // beta never finishes opening, so alpha still waits.
+    const calls = twoTabs({ open_repo: () => new Promise(() => {}) });
+    render(Page);
+    await vi.waitFor(() => expect(calls.some((c) => c.cmd === "open_repo")).toBe(true));
 
     await fireEvent.click(screen.getByRole("button", { name: "Close alpha" }));
     expect(screen.queryByRole("tab", { name: /alpha/ })).toBeNull();

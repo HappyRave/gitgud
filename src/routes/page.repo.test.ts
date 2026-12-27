@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Commands, Row, Status } from "$lib/api";
 import { Failure, type WireFailure } from "$lib/failure";
 import { prefs } from "$lib/prefs.svelte";
-import { commitDetail, job, mkOpened } from "$lib/test/fixtures";
+import { commitDetail, job, mkOpened, repoState } from "$lib/test/fixtures";
 import { app, EMPTY_LIB, resetPageTestState, ROW, STATUS } from "$lib/test/page";
 import Page from "./+page.svelte";
 
@@ -26,6 +26,27 @@ describe("start page: opening a repo", () => {
     expect(screen.getByRole("list", { name: "Changes" })).toHaveTextContent("a.txt");
     expect(calls.find((c) => c.cmd === "open_repo")?.args).toEqual({ path: "C:/work/repo" });
     expect(calls.find((c) => c.cmd === "repo_state")?.args).toEqual({ id: 1 });
+  });
+
+  it("shows the history while the changes are read, never calling the repo clean meanwhile", async () => {
+    let read!: () => void;
+    const status = { ...STATUS, entries: [] };
+    app({
+      launch_path: () => "C:/work/repo",
+      open_repo: () => mkOpened({ state: repoState({ read: 1, status, statusPending: true }) }),
+      refresh_repo: () =>
+        new Promise((resolve) => (read = () => resolve(mkOpened({ state: repoState({ read: 2, status: STATUS }) })))),
+    });
+    render(Page);
+
+    expect(await screen.findByText("first commit")).toBeInTheDocument();
+    const pane = screen.getByRole("group", { name: "Working copy pane" });
+    expect(pane).toHaveTextContent("Reading changes…");
+    expect(pane).not.toHaveTextContent("All committed");
+
+    read();
+    expect(await screen.findByText("a.txt")).toBeInTheDocument();
+    expect(pane).not.toHaveTextContent("Reading changes…");
   });
 
   it("opens the folder picked in the dialog", async () => {
@@ -681,7 +702,7 @@ describe("start page: outside changes", () => {
   it("drops a slow refresh that a newer read overtook", async () => {
     let answerOld!: () => void;
     let reads = 0;
-    const state = (read: number, entries: Status["entries"]) => ({ read, status: { ...STATUS, entries }, merge: null, rebase: null, sequencer: null, undo: null, redo: null });
+    const state = (read: number, entries: Status["entries"]) => ({ read, status: { ...STATUS, entries }, statusPending: false, merge: null, rebase: null, sequencer: null, undo: null, redo: null });
     app({
       launch_path: () => "C:/work/repo",
       refresh_repo: () => mkOpened(),

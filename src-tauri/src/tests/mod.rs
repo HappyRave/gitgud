@@ -69,10 +69,14 @@ pub(super) fn history() -> TestRepo {
     repo
 }
 
-/// Opens `repo`, then waits for the index stat refresh the open may start.
+/// Opens `repo` and reads its files as the page does, then waits for the index stat refresh
+/// that may start.
 pub(super) fn open(ipc: &Ipc, repo: &TestRepo) -> Value {
-    let opened = ipc
+    let opening = ipc
         .call("open_repo", json!({ "path": repo.path() }))
+        .unwrap();
+    let opened = ipc
+        .call("refresh_repo", json!({ "id": opening["id"] }))
         .unwrap();
     wait_for_stat_refresh(ipc);
     opened

@@ -249,6 +249,19 @@ impl LibraryStore {
         Ok(guard.state.repos.iter().map(|r| r.path.clone()).collect())
     }
 
+    /// Whether the repository at `path` had changes when it was last summarized.
+    ///
+    /// # Errors
+    /// [`Error::Read`] when the Library couldn't be read.
+    pub fn was_dirty(&self, path: &str) -> Result<bool, Error> {
+        let key = path_key(&display_path(Path::new(path)));
+        let guard = self.lock()?;
+        let repo = guard.state.repos.iter().find(|r| path_key(&r.path) == key);
+        Ok(repo
+            .and_then(|r| r.cached.as_ref())
+            .is_some_and(|c| c.dirty_count > 0))
+    }
+
     /// Adds repositories, creating nested folders for `folder_path` (`"Studio / VR"`)
     /// when needed and skipping repositories already present.
     ///

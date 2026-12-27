@@ -45,6 +45,8 @@ const NOTICE_MS = 6000;
 export class RepoSession {
   opened = $state.raw<Opened | null>(null);
   status = $state.raw<Status | null>(null);
+  /** The repo just opened and its files aren't read yet: `status` only names the branch. */
+  reading = $state(false);
   merging = $state.raw<MergeState | null>(null);
   rebasing = $state.raw<RebaseState | null>(null);
   sequencer = $state.raw<SequencerState | null>(null);
@@ -95,6 +97,8 @@ export class RepoSession {
   readonly writing = $derived(this.#pending > 0);
   /** A write or a pull, which moves the branch and its files too: nothing else that writes may start. */
   readonly busy = $derived(this.writing || this.#networks.some((n) => n.op === "pull"));
+  /** The first read of the files failed, and nothing reads them now. */
+  readonly unread = $derived(this.reading && !this.loading && !this.refreshing && !this.busy);
   readonly id = $derived(this.opened?.id ?? null);
   readonly root = $derived(this.opened?.root ?? "");
   readonly branchName = $derived.by(() => {
@@ -165,12 +169,15 @@ export class RepoSession {
     this.#hooks.before?.(next, state);
     this.opened = next;
     this.status = state.status;
+    this.reading = state.statusPending;
     this.merging = state.merge;
     this.rebasing = state.rebase;
     this.sequencer = state.sequencer;
     this.lastAction = state.undo;
     this.nextRedo = state.redo;
-    this.revision++;
+    if (!state.statusPending) {
+      this.revision++;
+    }
     if (refsMoved) {
       this.refsRevision++;
     }
@@ -192,6 +199,7 @@ export class RepoSession {
     const state: RepoState = {
       read: this.#shownRead,
       status: this.status,
+      statusPending: this.reading,
       merge: this.merging,
       rebase: this.rebasing,
       sequencer: this.sequencer,
@@ -463,6 +471,7 @@ export class RepoSession {
     }
   }
 
+  /** Opens the repo at `path` and shows its history, then reads its files. */
   async load(path: string, onfail?: (error: Failure) => void) {
     this.loading = true;
     this.error = null;
@@ -496,7 +505,16 @@ export class RepoSession {
         this.loading = false;
       }
     }
+    await this.readFiles();
   }
+
+  /** Reads the files of a repo that opened without them. */
+  readFiles = async () => {
+    if (this.reading && this.opened) {
+      this.error = null;
+      await this.outsideChange(this.opened.id);
+    }
+  };
 
   destroy() {
     this.#destroyed = true;

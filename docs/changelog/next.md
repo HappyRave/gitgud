@@ -43,6 +43,7 @@ A preview's controls are in its bar instead of floating over the picture, and wh
 - A file you save while gitgud is staging no longer goes missing from the list.
 - You can stage and commit while LFS files download for your scenes.
 - LFS files are recognised with git's own rules, and found in a custom LFS folder.
+- A repository opens on its history at once and reads your changes right after. At launch, last session's other tabs open in the background, one at a time.
 - Big repositories open faster, line counts update faster after a change, and long history plans are predicted faster.
 - A Unity project in a subfolder no longer keeps gitgud refreshing.
 - Shallow clones (made with `git clone --depth`) now open, and show more history once you fetch it.

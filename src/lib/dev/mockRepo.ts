@@ -39,6 +39,7 @@ export function mockRepoHandlers(ctx: MockContext) {
       return {
         read: 0,
         status: ctx.status,
+        statusPending: false,
         merge: ctx.merge,
         rebase: ctx.rebaseState,
         sequencer: null,

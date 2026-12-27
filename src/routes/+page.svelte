@@ -278,6 +278,7 @@
               onopenother={() => library.add()}
               onstatuschange={(dirty) => tabs.setDirty(tab.path, dirty)}
               onopenfail={(error) => library.openFailed(tab.path, error)}
+              onsettled={() => tabs.settled(tab.path)}
               onopensettings={(section) => {
                 settingsSection = section ?? null;
                 panel = "settings";

@@ -62,6 +62,7 @@
     onopenother,
     onstatuschange,
     onopenfail,
+    onsettled,
     onopensettings,
   }: {
     path: string;
@@ -71,6 +72,8 @@
     onopenother: () => void;
     onstatuschange?: (dirtyCount: number) => void;
     onopenfail?: (error: Failure) => void;
+    /** The repo is open and its files were read. */
+    onsettled?: () => void;
     /** `section`: the id of the one to show. */
     onopensettings?: (section?: string) => void;
   } = $props();
@@ -176,7 +179,9 @@
       : session.rebuilding
         ? session.rebuilding
         : session.refreshing
-          ? "Refreshing repository…"
+          ? session.reading
+            ? "Reading changes…"
+            : "Refreshing repository…"
           : (session.activeActivity ?? session.working),
   );
   /** A stopped merge, rebase step or cherry-pick: the conflict view replaces graph and inspector. */
@@ -251,14 +256,17 @@
   });
 
   function afterShow(_next: Opened, state: RepoState) {
-    if (extras.extrasRevision === 0 && active) {
-      // The visible tab's first read: the side panes load at once, not after the settle delay.
+    // The first read: the side panes load at once, not after the settle delay, and before a tab
+    // opened behind the shown one is looked at.
+    if (extras.extrasRevision === 0) {
       extras.extrasRevision = session.revision;
     }
-    if (extras.extrasRefsRevision === 0 && active) {
+    if (extras.extrasRefsRevision === 0) {
       extras.extrasRefsRevision = session.refsRevision;
     }
-    onstatuschange?.(state.status.entries.length);
+    if (!state.statusPending) {
+      onstatuschange?.(state.status.entries.length);
+    }
   }
 
   export function getPaletteContext(): { repoId: number; repoName: string; actions: PaletteRepoActions } | null {
@@ -289,8 +297,17 @@
     }
   });
 
-  onMount(() => void session.load(path, onopenfail));
-  onDestroy(() => session.destroy());
+  let gone = false;
+  onMount(async () => {
+    await session.load(path, onopenfail);
+    if (!gone) {
+      onsettled?.();
+    }
+  });
+  onDestroy(() => {
+    gone = true;
+    session.destroy();
+  });
 </script>
 
 <svelte:window onkeydown={commands.handleKeydown} />
@@ -329,7 +346,7 @@
       <div class="switchbar" role="tablist" aria-label="Pane" transition:slide={{ duration: slideMs(), easing: foldEase }}>
         <button role="tab" class="ghost" class:on={nav.shownPane === "history"} aria-selected={nav.shownPane === "history"} onclick={() => (nav.shownPane = "history")}>History</button>
         <button role="tab" class="ghost" class:on={nav.shownPane === "inspector"} aria-selected={nav.shownPane === "inspector"} onclick={() => (nav.shownPane = "inspector")}>
-          {#if planning}Plan{:else if nav.detail}Details{:else if nav.inspector === "oplog"}Op log{:else}Changes <span class="n">{status.entries.length}</span>{/if}
+          {#if planning}Plan{:else if nav.detail}Details{:else if nav.inspector === "oplog"}Op log{:else}Changes{#if !session.reading} <span class="n">{status.entries.length}</span>{/if}{/if}
         </button>
       </div>
     {/if}
@@ -504,7 +521,7 @@
     {@render errorBanner()}
     <div class="start empty">
       {#if session.loading}
-        <b>Opening…</b>
+        <b class="late">Opening…</b>
       {:else}
         <b>gitgud</b>
         <span>Open a repository to see its history and changes.</span>

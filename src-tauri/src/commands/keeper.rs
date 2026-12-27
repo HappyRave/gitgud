@@ -37,20 +37,30 @@ pub(crate) fn start<R: Runtime>(app: &AppHandle<R>, id: u32, root: &Path) -> Res
 
 // `set_repo_shown` isn't async, so tab show/hide runs in the order the tabs sent them.
 
-/// Shows or hides repo `id`'s tab: shown tabs run background work, hidden ones rest.
+/// Shows or hides repo `id`'s tab: shown tabs run background work, hidden ones rest. The
+/// first time it shows counts as opening it in the Library.
 #[tauri::command]
-pub fn set_repo_shown(
-    session: State<'_, Session>,
+pub fn set_repo_shown<R: Runtime>(
+    app: AppHandle<R>,
     id: u32,
     shown: bool,
     lfs_prefetch: Option<bool>,
 ) -> Result<(), Error> {
-    if shown {
-        session.show(id, lfs_prefetch.unwrap_or(false))
-    } else {
+    let session = app.state::<Session>();
+    if !shown {
         session.hide(id);
-        Ok(())
+        return Ok(());
     }
+    if session.show(id, lfs_prefetch.unwrap_or(false))? {
+        let root = session.get(id)?.repo.root().to_string_lossy().into_owned();
+        let app = app.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            if let Err(e) = app.state::<LibraryStore>().touch_repo(&root) {
+                eprintln!("gitgud: cannot update library last_opened: {e}");
+            }
+        });
+    }
+    Ok(())
 }
 
 #[tauri::command]

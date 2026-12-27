@@ -122,6 +122,11 @@ export class Library {
   };
 
   openFailed(path: string, error: Failure) {
+    if (!this.tabs.isActive(path)) {
+      console.error(`open ${path} behind the shown tab:`, error);
+      this.tabs.unload(path);
+      return;
+    }
     this.error = error;
     this.tabs.drop(path);
   }

@@ -100,14 +100,19 @@ pub enum ProposalOp {
     },
 }
 
+/// Opens a repo without waiting for its files: `refresh_repo` reads them.
 #[tauri::command]
 pub async fn open_repo<R: Runtime>(app: AppHandle<R>, path: String) -> Result<Opened, Error> {
     crate::blocking(app, move |app| {
         let session = app.state::<Session>();
-        let library = app.state::<LibraryStore>();
+        // A Library that can't be read says so in its own view.
+        let wip = app
+            .state::<LibraryStore>()
+            .was_dirty(&path)
+            .unwrap_or(false);
         let change_app = app.clone();
         let count = Arc::new(Coalesced::default());
-        let opened = session.open_watched(&path, move |id| {
+        let opened = session.open_tab(&path, wip, move |id| {
             if !count.ask() {
                 return;
             }
@@ -125,9 +130,6 @@ pub async fn open_repo<R: Runtime>(app: AppHandle<R>, path: String) -> Result<Op
                 });
             });
         })?;
-        if let Err(e) = library.touch_repo(opened.root.to_string_lossy().as_ref()) {
-            eprintln!("gitgud: cannot update library last_opened: {e}");
-        }
         if let Err(e) = super::keeper::start(app, opened.id, &opened.root) {
             let _ = session.close(opened.id);
             return Err(e);

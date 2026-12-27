@@ -6,6 +6,35 @@ import { cutLabels } from "./text.ts";
 
 const WAIT = { timeout: 10_000 };
 
+test("restored tabs open behind the shown one, ready before they are clicked", async (t) => {
+  const repos = ["alpha", "beta"].map((name) => new TestRepo().write("a.txt", "a\n").commitAll(`${name} init`));
+  t.after(() => repos.forEach((r) => r.remove()));
+  repos[1].write("a.txt", "changed\n");
+
+  const app = await launchApp();
+  t.after(() => app.close());
+  const { page } = app;
+  await page.getByRole("region", { name: "Repositories" }).waitFor(WAIT);
+  await page.evaluate(
+    async (openPaths) => {
+      const invoke = (window as unknown as { __TAURI_INTERNALS__: { invoke: (c: string, a: unknown) => Promise<unknown> } })
+        .__TAURI_INTERNALS__.invoke;
+      await invoke("library_save_tabs", { tabs: { openPaths, activePath: openPaths[0] } });
+    },
+    repos.map((r) => r.path),
+  );
+  await page.reload();
+  await page.getByText("alpha init", { exact: true }).waitFor(WAIT);
+
+  // The hidden tab's own pane lists its change, though nothing showed the tab yet.
+  const hidden = page.locator(".view[hidden]").getByRole("group", { name: "Working copy pane", includeHidden: true });
+  await hidden.getByText("a.txt").first().waitFor({ state: "attached", ...WAIT });
+
+  await page.getByRole("tab").nth(2).click();
+  await page.getByRole("listbox", { name: "Commits" }).getByText("beta init", { exact: true }).waitFor({ timeout: 1000 });
+  await page.getByRole("group", { name: "Working copy pane" }).getByText("a.txt").first().waitFor({ timeout: 1000 });
+});
+
 test("library folder, repo add/filter/open tab, command palette, shortcut sheet, and settings", async (t) => {
   const alpha = new TestRepo();
   const beta = new TestRepo();

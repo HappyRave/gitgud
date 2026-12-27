@@ -103,7 +103,7 @@ fn specta_builder<R: Runtime>() -> tauri_specta::Builder<R> {
             commands::repo::file_diff::<R>,
             commands::repo::worktree_mutate::<R>,
             commands::repo::refresh_repo::<R>,
-            commands::keeper::set_repo_shown,
+            commands::keeper::set_repo_shown::<R>,
             commands::keeper::refresh_locks,
             commands::repo::set_graph_order::<R>,
             commands::repo::commit::<R>,

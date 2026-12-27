@@ -81,6 +81,46 @@ describe("OpenTabs", () => {
     expect(save).not.toHaveBeenCalled();
   });
 
+  describe("restored tabs behind the shown one", () => {
+    /** a, b, c and d restored with b shown, as the page mounts it. */
+    function restored() {
+      const { tabs } = opened();
+      tabs.restore({ openPaths: ["C:/a", "C:/b", "C:/c", "C:/d"], activePath: "C:/b" });
+      tabs.mounted.add("c:/b");
+      return tabs;
+    }
+
+    it("open one at a time, once the shown one is read", () => {
+      const tabs = restored();
+      expect([...tabs.mounted]).toEqual(["c:/b"]);
+      tabs.settled("C:/b");
+      expect([...tabs.mounted]).toEqual(["c:/b", "c:/a"]);
+      tabs.settled("C:/b");
+      expect(tabs.mounted.size).toBe(2);
+      tabs.settled("C:/a");
+      tabs.settled("C:/c");
+      tabs.settled("C:/d");
+      expect([...tabs.mounted]).toEqual(["c:/b", "c:/a", "c:/c", "c:/d"]);
+    });
+
+    it("skip those shown or closed meanwhile", () => {
+      const tabs = restored();
+      tabs.close("C:/a");
+      tabs.mounted.add("c:/c");
+      tabs.settled("C:/b");
+      expect([...tabs.mounted]).toEqual(["c:/b", "c:/c", "c:/d"]);
+    });
+
+    it("go on when the one opening is closed or can't open", () => {
+      const tabs = restored();
+      tabs.close("C:/b");
+      expect([...tabs.mounted]).toEqual(["c:/a"]);
+      tabs.unload("C:/a");
+      expect([...tabs.mounted]).toEqual(["c:/c"]);
+      expect(tabs.has("C:/a")).toBe(true);
+    });
+  });
+
   it("makes no new list when the change count stays the same", () => {
     const { tabs } = opened("C:/a");
     tabs.setDirty("C:/a", 2);

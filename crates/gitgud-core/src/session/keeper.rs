@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
+use super::upkeep::{prune_disk_cache, warm_guid_index};
 use super::{Opened, Session, lock, opened};
 use crate::jobs::{JobKind, JobSpec};
 use crate::lfs::{self, LfsLock};
@@ -422,12 +423,19 @@ impl Session {
         })
     }
 
-    /// Repo `id` is the one on screen: its keeper works, the others' rest.
+    /// Repo `id` is the one on screen: its keeper works, the others' rest. Answers whether
+    /// this is the first time since it opened.
     ///
     /// # Errors
     /// [`Error::UnknownRepo`].
-    pub fn show(&self, id: u32, lfs_prefetch: bool) -> Result<(), Error> {
-        let slot = self.get(id)?.slot;
+    pub fn show(&self, id: u32, lfs_prefetch: bool) -> Result<bool, Error> {
+        let open = self.get(id)?;
+        let first = !open.slot.shown.swap(true, Ordering::SeqCst);
+        if first {
+            warm_guid_index(&self.jobs, &open.repo);
+            prune_disk_cache(&self.jobs, &open.repo);
+        }
+        let slot = open.slot;
         let before = lock(&self.shown).replace(Shown { id, lfs_prefetch });
         if let Some(before) = before
             && before.id != id
@@ -436,7 +444,7 @@ impl Session {
             open.slot.wake(Wake::Shown);
         }
         slot.wake(Wake::Shown);
-        Ok(())
+        Ok(first)
     }
 
     /// Repo `id` left the screen; nothing when another one took its place already.
@@ -661,13 +669,14 @@ mod tests {
 
         let (session, id, news) = kept(&mine, Duration::from_millis(50));
         assert!(news.recv_timeout(QUIET).is_err(), "nothing while hidden");
+        let version = session.get(id).unwrap().graph_version;
         session.show(id, false).unwrap();
 
         let moved = wait(&news, |n| match n {
             News::Refs { opened } => Some(opened),
             _ => None,
         });
-        assert_eq!(moved.graph_version, 1);
+        assert_eq!(moved.graph_version, version + 1);
         let fresh = wait(&news, |n| match n {
             News::Overlap { fresh, .. } if !fresh.is_empty() => Some(fresh),
             _ => None,

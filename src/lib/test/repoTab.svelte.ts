@@ -55,6 +55,7 @@ export function fakeRepoTab(parts: FakeTabParts = {}): { tab: FakeTab; context: 
         root: "C:/r",
         midway: false,
         status: null,
+        reading: false,
         branchName: "",
         rebasing: null,
         merging: null,

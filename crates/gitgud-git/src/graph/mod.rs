@@ -133,19 +133,7 @@ impl Graph {
     /// # Errors
     /// [`Error::Read`] when the history can't be read.
     pub fn build(repo: &Repo, wip: bool, order: GraphOrder) -> Result<Self, Error> {
-        Self::build_when(repo, order, || Ok(wip))
-    }
-
-    /// As [`Graph::build`], asking `wip` only once the history is walked.
-    ///
-    /// # Errors
-    /// As [`Graph::build`], and `wip`'s.
-    pub fn build_when(
-        repo: &Repo,
-        order: GraphOrder,
-        wip: impl FnOnce() -> Result<bool, Error>,
-    ) -> Result<Self, Error> {
-        let topology = Topology::walk_when(repo, order, wip)?;
+        let topology = Topology::walk(repo, wip, order)?;
         let layout = Arc::new(Layout::build(&topology));
         Ok(Self {
             topology,

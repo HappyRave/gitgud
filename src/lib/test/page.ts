@@ -263,6 +263,7 @@ export function app(extra: Handlers & StateParts = {}) {
     return {
       read: 0,
       status: await parts.repo_status(),
+      statusPending: false,
       merge: await parts.merge_state(),
       rebase: await parts.rebase_state(),
       sequencer: await parts.sequencer_state(),

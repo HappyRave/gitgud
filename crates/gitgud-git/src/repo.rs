@@ -173,7 +173,11 @@ impl Repo {
         ))
     }
 
-    fn head(&self) -> Result<Head, Error> {
+    /// What HEAD points at.
+    ///
+    /// # Errors
+    /// [`Error::Read`] when HEAD can't be read.
+    pub fn head(&self) -> Result<Head, Error> {
         let repo = self.gix();
         let head = repo.head().map_err(read_err)?;
         Ok(match head.detach_repo() {

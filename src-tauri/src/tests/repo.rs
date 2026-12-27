@@ -71,11 +71,53 @@ fn open_repo_returns_id_root_and_row_count() {
 }
 
 #[test]
+fn open_repo_guesses_the_working_copy_row_and_counts_as_opened_once_shown() {
+    let ipc = Ipc::new();
+    let repo = history();
+    repo.write("a.txt", "dirty");
+    let library = ipc.app.state::<LibraryStore>();
+    let path = repo.path().to_string_lossy().into_owned();
+    ipc.call(
+        "library_mutate",
+        json!({ "op": { "kind": "addRepos", "entries": [{ "path": path, "folderPath": null, "name": null }] } }),
+    )
+    .unwrap();
+    let last_opened = || library.snapshot().unwrap().state.repos[0].last_opened;
+    let open_repo = || {
+        ipc.call("open_repo", json!({ "path": repo.path() }))
+            .unwrap()
+    };
+
+    let unknown = open_repo();
+    assert_eq!(unknown["rows"], 2);
+    assert_eq!(unknown["state"]["statusPending"], true);
+    assert_eq!(unknown["state"]["status"]["head"]["name"], "main");
+
+    library.refresh_summaries(&[path]).unwrap();
+    let guessed = open_repo();
+    assert_eq!(guessed["rows"], 3, "it had changes last time");
+    assert_eq!(last_opened(), None, "opened behind the shown tab");
+
+    ipc.call(
+        "set_repo_shown",
+        json!({ "id": guessed["id"], "shown": true, "lfsPrefetch": false }),
+    )
+    .unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while last_opened().is_none() {
+        assert!(std::time::Instant::now() < deadline, "never recorded");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
+#[test]
 fn stage_unstage_and_commit_return_the_refreshed_repo() {
     let ipc = Ipc::new();
     let repo = history();
     repo.write("a.txt", "changed").write("new file.txt", "n");
-    let id = open(&ipc, &repo)["id"].clone();
+    let opened = open(&ipc, &repo);
+    let id = opened["id"].clone();
+    let version = opened["graphVersion"].as_u64().unwrap();
     let status =
         || ipc.call("repo_state", json!({ "id": id })).unwrap()["status"]["entries"].clone();
 
@@ -85,7 +127,10 @@ fn stage_unstage_and_commit_return_the_refreshed_repo() {
             json!({ "id": id, "action": { "kind": "stage", "paths": ["a.txt", "new file.txt"] } }),
         )
         .unwrap();
-    assert_eq!(staged["graphVersion"], 0, "staging leaves history alone");
+    assert_eq!(
+        staged["graphVersion"], version,
+        "staging leaves history alone"
+    );
     assert_eq!(status()[1]["index"], "added");
 
     ipc.call(
@@ -98,7 +143,7 @@ fn stage_unstage_and_commit_return_the_refreshed_repo() {
     let committed = ipc
         .call("commit", json!({ "id": id, "message": "via ipc" }))
         .unwrap();
-    assert_eq!(committed["graphVersion"], 1);
+    assert_eq!(committed["graphVersion"], version + 1);
     assert_eq!(
         committed["rows"], 4,
         "3 commits + the WIP row for new file.txt"

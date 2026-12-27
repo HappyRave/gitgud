@@ -16,8 +16,12 @@ export class OpenTabs {
   /** `null` when the Library is shown. */
   activePath = $state<string | null>(null);
   readonly keys = $derived(new Set(this.list.map((t) => pathKey(t.path))));
-  /** Tabs shown at least once: their views stay mounted while hidden. */
+  /** Tabs whose repo is open or opening: their views stay mounted while hidden. */
   readonly mounted = new SvelteSet<string>();
+  /** Restored tabs still to open behind the shown one. */
+  #waiting: string[] = [];
+  /** The restored tab opening now; the next one waits for it. */
+  #opening: string | null = null;
   /** Shown before the last one opened; a repo that can't open goes back to it. */
   #previous: string | null = null;
   readonly #repos: () => LibraryRepo[];
@@ -91,6 +95,26 @@ export class OpenTabs {
   restore(saved: OpenTabState) {
     this.list = saved.openPaths.map((path) => this.#info(path));
     this.activePath = saved.activePath !== null && this.has(saved.activePath) ? saved.activePath : (this.list[0]?.path ?? null);
+    this.#opening = this.activePath;
+    this.#waiting = saved.openPaths.filter((path) => !this.isActive(path));
+  }
+
+  /** The repo of a tab is open and read: after a restored one, the next opens behind the shown tab. */
+  settled(path: string) {
+    if (this.#opening === null || !samePath(this.#opening, path)) {
+      return;
+    }
+    this.#opening = this.#waiting.find((p) => this.has(p) && !this.mounted.has(pathKey(p))) ?? null;
+    if (this.#opening !== null) {
+      this.#waiting = this.#waiting.slice(this.#waiting.indexOf(this.#opening) + 1);
+      this.mounted.add(pathKey(this.#opening));
+    }
+  }
+
+  /** The repo of a hidden tab can't open: showing the tab tries again. */
+  unload(path: string) {
+    this.mounted.delete(pathKey(path));
+    this.settled(path);
   }
 
   setDirty(path: string, dirtyCount: number) {
@@ -110,6 +134,7 @@ export class OpenTabs {
   #remove(path: string) {
     this.mounted.delete(pathKey(path));
     this.list = this.list.filter((t) => !samePath(t.path, path));
+    this.settled(path);
   }
 
   #info(path: string): RepoTabInfo {

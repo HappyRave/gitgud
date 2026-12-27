@@ -340,7 +340,16 @@
       oncompare={compareFiles}
     />
   {/snippet}
-  {#if clean}
+  {#if session.reading}
+    <div class="unread">
+      {#if session.unread}
+        <b>The changes couldn't be read</b>
+        <button type="button" onclick={session.readFiles}>Try again</button>
+      {:else}
+        <span class="ab late">Reading changes…</span>
+      {/if}
+    </div>
+  {:else if clean}
     <CleanPanel
       head={status.head}
       current={extras.currentBranch}
@@ -466,6 +475,14 @@
     flex: 0 1 var(--h);
     min-height: 60px;
     overflow: hidden;
+  }
+  .unread {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
   }
   .diffbox {
     flex: 1 1 0;

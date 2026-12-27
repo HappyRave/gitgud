@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::Instant;
@@ -36,6 +37,10 @@ pub(super) struct RepoSlot {
     pub root_key: PathBuf,
     pub folder: Arc<Folder>,
     pub status: Mutex<Option<CachedStatus>>,
+    /// One status read at a time: whoever asks meanwhile takes what it kept.
+    pub reading_status: Mutex<()>,
+    /// The repo was on screen since it opened.
+    pub shown: AtomicBool,
     /// `None` for a repo opened without watching it.
     pub watcher: Mutex<Option<RepoWatcher>>,
     pub scenes: Mutex<Option<UnityScenesWatcher>>,

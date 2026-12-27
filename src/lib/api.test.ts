@@ -41,6 +41,7 @@ describe("repo commands", () => {
       repo_state: () => ({
         read: 1,
         status: { root: "C:/r", head: { kind: "branch", name: "main" }, entries: [] },
+        statusPending: false,
         merge: null,
         rebase: null,
         sequencer: null,

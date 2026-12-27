@@ -1576,6 +1576,8 @@ export type RepoState = {
 	/**  When the read began, in the session's order: an answer with a lower one is out of date. */
 	read: number,
 	status: Status,
+	/**  The files aren't read yet: `status` only names the branch. */
+	statusPending: boolean,
 	merge: MergeState | null,
 	rebase: RebaseState | null,
 	sequencer: SequencerState | null,

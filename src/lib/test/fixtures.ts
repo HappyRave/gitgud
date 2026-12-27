@@ -28,6 +28,7 @@ export const mkOpened = (over: Partial<Opened> = {}): Opened => ({
 export const repoState = (over: Partial<RepoState> = {}): RepoState => ({
   read: 0,
   status: { root: "C:/work/repo", head: { kind: "branch", name: "main" }, entries: [] },
+  statusPending: false,
   merge: null,
   rebase: null,
   sequencer: null,

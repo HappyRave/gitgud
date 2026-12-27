@@ -370,18 +370,6 @@ impl Topology {
     /// # Errors
     /// [`Error::Read`] when refs or commits can't be read.
     pub fn walk(repo: &Repo, wip: bool, order: GraphOrder) -> Result<Self, Error> {
-        Self::walk_when(repo, order, || Ok(wip))
-    }
-
-    /// As [`Topology::walk`], asking `wip` only once the history is walked.
-    ///
-    /// # Errors
-    /// As [`Topology::walk`], and `wip`'s.
-    pub fn walk_when(
-        repo: &Repo,
-        order: GraphOrder,
-        wip: impl FnOnce() -> Result<bool, Error>,
-    ) -> Result<Self, Error> {
         let stash_list = repo.stashes()?;
         let active_proposals = crate::proposals::active_proposal_refs(repo)?;
         let repo = repo.gix();
@@ -435,7 +423,6 @@ impl Topology {
             .collect();
         history.maximal_tips = compute_maximal_tips(&history);
         let commit_labels = build_commit_labels(labels_by_id, &history.index_of);
-        let wip = wip()?;
         history.wip_parent = head
             .filter(|_| wip)
             .and_then(|h| history.index_of.get(&h).copied());

@@ -205,6 +205,54 @@ describe("RepoSession", () => {
     expect(session.loading).toBe(false);
   });
 
+  describe("a repo that opens before its files are read", () => {
+    const opening = () => mkOpened({ state: { ...state("main", null, 1), statusPending: true } });
+    const changed = () => {
+      const read = state("main", null, 2);
+      read.status.entries = [{ path: "a.txt", kind: "tracked", index: null, worktree: "modified" }];
+      return mkOpened({ state: read });
+    };
+
+    it("shows its history and branch, then its changes", async () => {
+      const refresh = deferred<Opened>();
+      mockCommands({ open_repo: opening, refresh_repo: () => refresh.promise });
+      const session = new RepoSession();
+      const loading = session.load("C:/work/repo");
+      await vi.waitFor(() => expect(session.refreshing).toBe(true));
+
+      expect(session).toMatchObject({ loading: false, reading: true, unread: false, branchName: "main", refsRevision: 1 });
+      expect(session.revision, "nothing that follows the files reads yet").toBe(0);
+
+      refresh.resolve(changed());
+      await loading;
+      expect(session).toMatchObject({ reading: false, unread: false, refsRevision: 1, revision: 1 });
+      expect(session.status?.entries).toHaveLength(1);
+    });
+
+    it("says so when its files can't be read, and reads them on another try", async () => {
+      let fails = true;
+      mockCommands({
+        open_repo: opening,
+        refresh_repo: () => {
+          if (fails) {
+            throw "index file corrupt";
+          }
+          return changed();
+        },
+      });
+      const session = new RepoSession();
+      const onfail = vi.fn();
+      await session.load("C:/work/repo", onfail);
+      expect(session).toMatchObject({ unread: true, error: new Failure("index file corrupt") });
+      expect(onfail, "the history stays").not.toHaveBeenCalled();
+
+      fails = false;
+      await session.readFiles();
+      expect(session).toMatchObject({ unread: false, error: null });
+      expect(session.status?.entries).toHaveLength(1);
+    });
+  });
+
   it("closes a repo whose open finishes after the tab is gone", async () => {
     const open = deferred<Opened>();
     const calls = mockCommands({ open_repo: () => open.promise, close_repo: () => null });

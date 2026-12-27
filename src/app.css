@@ -452,6 +452,15 @@ button.pri > .ripple {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Words for a wait: a short one ends before they show, so they don't flash. */
+.late {
+  animation: late 0s 300ms both;
+}
+@keyframes late {
+  from {
+    visibility: hidden;
+  }
+}
 :where(.muted) {
   color: var(--muted);
 }
