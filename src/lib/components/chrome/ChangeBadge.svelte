@@ -12,6 +12,7 @@
   .badge {
     font: 600 10.5px var(--mono);
     width: 14px;
+    padding: 0;
     text-align: center;
     flex: none;
   }
