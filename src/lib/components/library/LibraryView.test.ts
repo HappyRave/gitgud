@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { LibrarySnapshot } from "$lib/api";
 import { Library } from "$lib/library/library.svelte";
 import { mockCommands } from "$lib/test/ipc";
+import { vitalsSample } from "$lib/test/vitals";
 import LibraryView from "./LibraryView.svelte";
 
 const GIT = Promise.resolve({ path: "C:/git/git.exe", version: "2.56.1", source: "system" as const });
@@ -74,7 +75,7 @@ const SNAP: LibrarySnapshot = {
 
 function setup(snap = SNAP) {
   const calls = mockCommands({
-    app_stats: () => ({ cpu: 3, appBytes: 120e6, viewBytes: 290e6, gitBytes: 0 }),
+    vitals: () => ({ samples: [vitalsSample({ cpu: 3, appBytes: 120e6, viewBytes: 290e6 })], traffic: [] }),
     repo_caches: ({ roots }) => roots.map((root) => ({ root, previewBytes: 0, previewModels: 0, previewTextures: 0, previewGeometry: 0, unityBytes: 0, metaFiles: 0 })),
     library_mutate: ({ op }) => {
       if (op.kind === "createFolder") {

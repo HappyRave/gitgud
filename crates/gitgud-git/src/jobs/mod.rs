@@ -599,6 +599,11 @@ impl JobHandle {
         lock(&self.cell.record).job.state
     }
 
+    pub(crate) fn kind_and_root(&self) -> (JobKind, Option<String>) {
+        let r = lock(&self.cell.record);
+        (r.job.kind, r.job.root.clone())
+    }
+
     /// Why the job is about to end cancelled: shown as its error.
     pub fn note(&self, reason: String) {
         lock(&self.cell.record).job.error = Some(reason);

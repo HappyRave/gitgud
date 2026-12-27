@@ -99,13 +99,40 @@ fn launching_refuses_paths_outside_the_repo_and_reports_the_tools() {
 }
 
 #[test]
-fn app_stats_and_repo_caches_answer_over_ipc() {
+fn vitals_answer_over_ipc_with_only_what_is_new() {
     let ipc = Ipc::new();
-    ipc.call("app_stats", json!({})).unwrap();
-    let stats = ipc.call("app_stats", json!({})).unwrap();
-    assert!(stats["appBytes"].as_u64().unwrap() > 0, "{stats}");
-    assert!(stats["cpu"].as_f64().unwrap() <= 100.0);
+    let news = ipc.call("vitals", json!({ "since": 0 })).unwrap();
+    let sample = &news["samples"][0];
+    assert!(sample["appBytes"].as_u64().unwrap() > 0, "{news}");
+    assert!(sample["cpu"].as_f64().unwrap() <= 100.0);
+    assert!(news["traffic"].is_array(), "{news}");
 
+    let far = sample["at"].as_u64().unwrap() + 3_600_000;
+    let later = ipc.call("vitals", json!({ "since": far })).unwrap();
+    assert_eq!(later["samples"], json!([]));
+}
+
+#[test]
+fn composition_and_disk_space_answer_over_ipc() {
+    let ipc = Ipc::new();
+    let repo = TestRepo::init();
+    repo.write("main.rs", "fn main() {}")
+        .write(".gitignore", "target/\n")
+        .commit_all("init");
+    repo.write("target/out.bin", "0123456789");
+    let id = open(&ipc, &repo)["id"].clone();
+    let made_of = ipc.call("repo_composition", json!({ "id": id })).unwrap();
+    assert_eq!(
+        made_of["code"],
+        json!([{ "name": "Rust", "bytes": 12, "files": 1 }])
+    );
+    let disk = ipc.call("repo_disk_space", json!({ "id": id })).unwrap();
+    assert_eq!(disk["ignored"], json!([{ "path": "target", "bytes": 10 }]));
+}
+
+#[test]
+fn repo_caches_answer_over_ipc() {
+    let ipc = Ipc::new();
     let (open_repo, closed) = (history(), history());
     open(&ipc, &open_repo);
     let roots = json!([open_repo.path(), closed.path(), "Z:/gone"]);
@@ -125,19 +152,6 @@ fn app_stats_and_repo_caches_answer_over_ipc() {
         .call("clear_repo_caches", json!({ "root": "Z:/gone" }))
         .unwrap_err();
     assert!(!err.to_string().is_empty());
-}
-
-#[test]
-fn app_stats_runs_off_worker_and_recovers_from_poisoned_monitor() {
-    let ipc = Ipc::new();
-    let monitor = ipc.app.state::<commands::tools::Monitor>();
-    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let _guard = monitor.0.lock().unwrap();
-        panic!("intentional monitor poison");
-    }));
-
-    let stats = ipc.call("app_stats", json!({})).unwrap();
-    assert!(stats["appBytes"].as_u64().unwrap() > 0, "{stats}");
 }
 
 #[test]

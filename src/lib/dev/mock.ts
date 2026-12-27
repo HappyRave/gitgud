@@ -6,6 +6,7 @@ import { mockMergeHandlers } from "./mockMerge";
 import { mockRepoHandlers } from "./mockRepo";
 import { mockSettingsHandlers } from "./mockSettings";
 import { mockViewerHandlers } from "./mockViewers";
+import { mockVitalsHandlers } from "./mockVitals";
 
 /**
  * Dev-only fake backend so the UI can be looked at in a plain browser:
@@ -22,6 +23,7 @@ export function installMock(scenario: string) {
     ...mockLibraryHandlers(ctx),
     ...mockSettingsHandlers(ctx),
     ...mockViewerHandlers(),
+    ...mockVitalsHandlers(ctx),
     "plugin:dialog|open": () => null,
     "plugin:window|set_title": () => null,
     "plugin:window|is_maximized": () => false,

@@ -4,6 +4,8 @@ import { jobCenter } from "$lib/jobs/center.svelte";
 import { commitDetail, endLiveJobs, mkOpened } from "$lib/test/fixtures";
 import { mockCommands } from "$lib/test/ipc";
 import { SETTINGS } from "$lib/test/settings";
+import { vitalsSample } from "$lib/test/vitals";
+import { vitalsFeed } from "$lib/vitals/feed.svelte";
 // The page loads these on demand: compiled here, they don't count in the time of the test that opens one.
 import "$lib/components/compare/CompareView.svelte";
 import "$lib/components/repo/RepoConflictPane.svelte";
@@ -73,6 +75,7 @@ export interface StateParts {
 export function resetPageTestState() {
   endLiveJobs();
   jobCenter.forget();
+  vitalsFeed.forget();
 }
 
 /**
@@ -91,7 +94,8 @@ export function app(extra: Handlers & StateParts = {}) {
     plan_preview_end: () => null,
     unity_asset_info: () => ({ binary: false, classId: null, size: 0, objects: 0 }),
     git_info: () => GIT,
-    app_stats: () => ({ cpu: 3, appBytes: 120e6, viewBytes: 290e6, gitBytes: 0 }),
+    vitals: () => ({ samples: [vitalsSample({ cpu: 3, appBytes: 120e6, viewBytes: 290e6, gitBytes: 0 })], traffic: [] }),
+    repo_composition: () => ({ code: [], kinds: [], lfsFiles: 0, missing: 0 }),
     repo_caches: ({ roots }) => roots.map((root) => ({ root, previewBytes: 0, previewModels: 0, previewTextures: 0, previewGeometry: 0, unityBytes: 0, metaFiles: 0 })),
     launch_path: () => null,
     jobs_list: () => [],

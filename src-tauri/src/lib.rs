@@ -188,7 +188,9 @@ fn specta_builder<R: Runtime>() -> tauri_specta::Builder<R> {
             commands::repo::write_commit_graph::<R>,
             commands::tools::cache_stats::<R>,
             commands::tools::clear_cache::<R>,
-            commands::tools::app_stats::<R>,
+            commands::tools::vitals::<R>,
+            commands::tools::repo_composition::<R>,
+            commands::tools::repo_disk_space::<R>,
             commands::tools::repo_caches::<R>,
             commands::tools::clear_repo_caches::<R>,
             commands::tools::repo_config_health::<R>,
@@ -255,7 +257,7 @@ fn app_with_library<R: Runtime>(builder: Builder<R>, library: Option<LibraryStor
         .manage(commands::library::ActiveClone::default())
         .manage(commands::library::ActiveFetchMany::default())
         .manage(commands::library::TabsDue::default())
-        .manage(commands::tools::Monitor::default())
+        .manage(gitgud_core::vitals::Vitals::default())
         .manage(commands::tools::ToolsCache::default())
         .manage(updater::PendingUpdate::default())
         .register_asynchronous_uri_scheme_protocol("gitgud", move |ctx, request, responder| {
@@ -315,6 +317,7 @@ pub fn run() {
                 std::fs::create_dir_all(parent)?;
             }
             let jobs_path = library_path.with_file_name("jobs.json");
+            gitgud_core::traffic::traffic().keep(library_path.with_file_name("traffic.json"));
             app.manage(LibraryStore::open(library_path));
             app.state::<Session>().jobs().keep_history(jobs_path);
             commands::jobs::forward(app.handle());
@@ -358,6 +361,7 @@ fn show_window<R: Runtime>(app: &AppHandle<R>) {
 
 pub(crate) fn before_exit<R: Runtime>(app: &AppHandle<R>) {
     commands::library::flush_library(app);
+    gitgud_core::traffic::traffic().save();
     gitgud_core::open_copies::clean_open_copies();
 }
 

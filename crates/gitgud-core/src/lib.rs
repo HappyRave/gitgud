@@ -9,14 +9,16 @@ pub mod launch;
 pub mod library;
 pub mod session;
 pub mod ssh;
+pub mod vitals;
 
 #[cfg(any(test, feature = "test-util"))]
 pub use gitgud_git::testing;
 pub use gitgud_git::{
-    agent_setup, blame, branches, change_stats, cli, compare, config, diff, failure, git,
-    git_choice, graph, history, ignore, jobs, lfs, merge, oplog, ops, overlap, paths, progress,
-    proposals, rebase, reflog, remote, remote_url, remotes, repo, repo_state, reversions,
-    sequencer, snapshot, stacks, stash, sync, tags, task, watch, worktree, worktrees,
+    agent_setup, blame, branches, change_stats, cli, compare, composition, config, diff,
+    disk_space, failure, git, git_choice, graph, history, ignore, jobs, lfs, merge, oplog, ops,
+    overlap, paths, progress, proposals, rebase, reflog, remote, remote_url, remotes, repo,
+    repo_state, reversions, sequencer, snapshot, stacks, stash, sync, tags, task, traffic, watch,
+    worktree, worktrees,
 };
 pub use gitgud_media::{audio, disk_cache, font, image, open_copies, preview, video};
 pub use gitgud_unity::{

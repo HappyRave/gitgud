@@ -58,6 +58,8 @@ pub(super) struct RepoSlot {
     pub warming: Newest,
     /// Find in history's file paths.
     pub finding: Newest,
+    /// The walk over the ignored folders.
+    pub measuring: Newest,
     /// The last follow check, by [`crate::partial_lfs::follow_key`].
     pub lfs_follow: Mutex<Option<(String, FollowCheck)>>,
     lfs_fetches: Mutex<HashMap<String, Arc<Mutex<()>>>>,
@@ -149,6 +151,7 @@ impl RepoSlot {
         self.follow_plan.stop();
         self.warming.stop();
         self.finding.stop();
+        self.measuring.stop();
     }
 }
 

@@ -13,13 +13,16 @@ import { call } from "./client";
 export type {
   AgentTarget,
   AiProviderStatus,
-  AppStats,
   CacheKind,
   CacheStats,
   ChannelHead,
   ChannelHeads,
+  Composition,
+  CompositionShare,
   ConfigFix,
   ConfigRow,
+  DiskFolder,
+  DiskSpace,
   Editor,
   GitChoice,
   GitInfo,
@@ -29,18 +32,21 @@ export type {
   HostKey,
   HostRepos,
   IdentityConfig,
+  KindTraffic,
   LatestGit,
   LaunchTarget,
   LaunchTools,
   LfsCacheStats,
   Login as HostLogin,
   Host as RepoHost,
+  Moved,
   RemoteCheck,
   RemoteInfo,
   RemoteOp,
   RemoteRepo,
   RepoCache,
   RepoConfigHealth,
+  RepoTraffic,
   SshConfigOp,
   SshHost,
   SshKey,
@@ -52,6 +58,8 @@ export type {
   TimingSample,
   UpdateChannel,
   UpdateInfo,
+  VitalsNews,
+  VitalsSample,
 } from "./bindings";
 
 export const configGetIdentity = (id: number | null = null) => call("config_get_identity", { id });
@@ -82,7 +90,11 @@ export const sshTrustHost = (target: SshTarget, lines: string[]) =>
 export const sshUseKey = (host: string, key: string) =>
   call("ssh_configure", { op: { kind: "useKey", host, key } });
 export const sshGenerate = (name: string, comment: string) => call("ssh_generate", { name, comment });
-export const appStats = () => call("app_stats");
+/** gitgud's load since the sample taken at `since` (Unix ms; 0 for the last hour), and what it moved. */
+export const vitals = (since: number) => call("vitals", { since });
+export const repoComposition = (id: number) => call("repo_composition", { id });
+/** Walks the ignored folders: seconds on big ones. */
+export const repoDiskSpace = (id: number) => call("repo_disk_space", { id });
 export const repoCaches = (roots: string[]) => call("repo_caches", { roots });
 export const clearRepoCaches = (root: string) => call("clear_repo_caches", { root });
 export const hasCommitGraph = (id: number) => call("has_commit_graph", { id });

@@ -31,18 +31,6 @@ export type AiProviderStatus = {
 	configuredEnvKey: boolean,
 };
 
-/**  gitgud's CPU and memory, its whole process tree counted. */
-export type AppStats = {
-	/**  Share of the whole machine, 0–100 (100 = every core busy). */
-	cpu: number,
-	/**  Private working set of gitgud's own process (working set where unavailable). */
-	appBytes: number,
-	/**  Private working set of the WebView2 processes drawing the window (working set where unavailable). */
-	viewBytes: number,
-	/**  Private working set of everything else gitgud started: git and its helpers (working set where unavailable). */
-	gitBytes: number,
-};
-
 export type AssetKind = "clip" | "material";
 
 /**  What the audio viewer shows about one version of a sound file. */
@@ -292,6 +280,26 @@ export type Comparison = {
 	files: FileChange[],
 };
 
+/**  What a repo is made of at HEAD, by weight. */
+export type Composition = {
+	/**
+	 *  Programming and markup languages by GitHub's rule, biggest first: docs, other people's
+	 *  code, generated files and data are left out.
+	 */
+	code: CompositionShare[],
+	/**  Every file by what it is, biggest first, LFS files at their real size. */
+	kinds: CompositionShare[],
+	lfsFiles: number,
+	/**  Files of a partial clone that aren't downloaded, so left out. */
+	missing: number,
+};
+
+export type CompositionShare = {
+	name: string,
+	bytes: number,
+	files: number,
+};
+
 export type ConfigFix = { kind: "clean"; setBitbucketAccess?: boolean | null } | { kind: "optimize"; manyFiles?: boolean | null; fsmonitor?: boolean | null };
 
 /**  One config key as the system and the embedded git see it outside any repository. */
@@ -367,6 +375,24 @@ export type DataTables = {
 };
 
 export type DiffTarget = { kind: "commit"; commit: string } | { kind: "worktree"; side: Side } | { kind: "stash"; index: number } | { kind: "compare"; from: Point; to: Point } | { kind: "proposal"; proposalId: string };
+
+export type DiskFolder = {
+	/**  From the repo's root. */
+	path: string,
+	bytes: number,
+};
+
+/**  What a repo's folder holds on this disk beside the files git follows. */
+export type DiskSpace = {
+	/**  Folders git ignores (`Library`, `target`…), biggest first. */
+	ignored: DiskFolder[],
+	/**  Ignored files outside those folders. */
+	looseBytes: number,
+	/**  Git's own data, LFS objects included. */
+	gitBytes: number,
+	/**  Folders that couldn't be read, so aren't counted. */
+	unread: number,
+};
 
 /**  How many commits only HEAD has, and how many only the other side has. */
 export type Distance = {
@@ -715,6 +741,11 @@ export type Job = {
 	queuedAt: number,
 	startedAt: number | null,
 	endedAt: number | null,
+};
+
+export type KindTraffic = {
+	kind: JobKind,
+	moved: Moved,
 };
 
 /**
@@ -1095,6 +1126,12 @@ export type ModelScene = {
 	missing: string[],
 	/**  Clips the prefab's Animators can play. */
 	clips: SceneClip[],
+};
+
+/**  Bytes that came in and went out. */
+export type Moved = {
+	down: number,
+	up: number,
 };
 
 /**  What the repo's view shows of the keeper's work. */
@@ -1611,6 +1648,16 @@ export type RepoSummary = {
 	host: HostKind,
 	isUnity: boolean,
 	checkedAt: number,
+};
+
+/**  What gitgud moved for one repo (`root` is `None` for gitgud's own updates). */
+export type RepoTraffic = {
+	root: string | null,
+	today: Moved,
+	/**  The last [`KEEP_DAYS`] days, today included. */
+	month: Moved,
+	/**  The kind of job that moved the most today. */
+	most: KindTraffic | null,
 };
 
 /**  How `git reset` moves HEAD, the index and the working tree. */
@@ -2163,6 +2210,26 @@ export type VideoInfo = {
 	audioCodec: string | null,
 };
 
+export type VitalsNews = {
+	samples: VitalsSample[],
+	/**  What gitgud moved per repo, today and this month. */
+	traffic: RepoTraffic[],
+};
+
+/**  gitgud's load at one moment. */
+export type VitalsSample = {
+	/**  Unix milliseconds. */
+	at: number,
+	/**  Share of the whole machine since the sample before, 0–100. */
+	cpu: number,
+	appBytes: number,
+	viewBytes: number,
+	gitBytes: number,
+	/**  Bytes per second since the sample before. */
+	down: number,
+	up: number,
+};
+
 /**  One side's images for [`Session::warm_textures`]. */
 export type WarmSide = {
 	version: Version,
@@ -2286,7 +2353,9 @@ export interface BackendCommands {
   write_commit_graph: { args: { id: number }; result: null };
   cache_stats: { args: { id: number }; result: CacheStats };
   clear_cache: { args: { id: number; kind: CacheKind }; result: CacheStats };
-  app_stats: { args: Record<string, never>; result: AppStats };
+  vitals: { args: { since: number }; result: VitalsNews };
+  repo_composition: { args: { id: number }; result: Composition };
+  repo_disk_space: { args: { id: number }; result: DiskSpace };
   repo_caches: { args: { roots: string[] }; result: RepoCache[] };
   clear_repo_caches: { args: { root: string }; result: RepoCache };
   repo_config_health: { args: { id: number }; result: RepoConfigHealth };

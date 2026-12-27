@@ -15,6 +15,7 @@
   let {
     repoId,
     root,
+    head = null,
     busy,
     working,
     notice,
@@ -26,6 +27,8 @@
   }: {
     repoId: number | null;
     root: string | null;
+    /** Changes when HEAD may have moved. */
+    head?: string | null;
     /** Work that isn't a job: opening, re-sorting or refreshing the repo. */
     busy: boolean;
     working: string;
@@ -47,7 +50,7 @@
 </script>
 
 <div class="slot">
-<!-- Too narrow, it first drops the radar's branches, then the fetch time, the upstream's name, the app stats, the rest of that line. -->
+<!-- Too narrow, it first drops the radar's branches, then the fetch time, the upstream's name, the app stats, the rest of that line. The stats drop their own pieces on the way. -->
 <footer class="strip" class:idle class:failed-only={failedOnly}>
   {#if jobs.value}
     <JobIndicator view={jobs.value} />
@@ -83,7 +86,7 @@
       <span role="alert" class="bad">{err}</span>
     {/await}
     {#if root}
-      <AppStatsBar repos={[{ root, name: repoName(root) }]} {onopensettings} />
+      <AppStatsBar repos={[{ root, name: repoName(root) }]} {repoId} {head} {onopensettings} />
     {/if}
   {/if}
 </footer>
@@ -132,6 +135,8 @@
     text-overflow: ellipsis;
   }
   .strip .muted {
+    /* Gives way before the radar does. */
+    flex-shrink: 1000;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -144,7 +149,9 @@
     white-space: pre;
   }
   .radar {
-    flex: none;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
     font: 600 10.5px var(--mono);
     padding: 1px 7px;
     border-radius: 9px;
@@ -182,7 +189,7 @@
       visibility: hidden;
     }
   }
-  @container (max-width: 540px) {
+  @container (max-width: 420px) {
     .strip > :global(.stats) {
       width: 0;
       margin-left: -14px;

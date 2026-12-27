@@ -30,8 +30,9 @@ describe("StatusStrip jobs", () => {
     vi.useFakeTimers();
     mockCommands({
       jobs_dismiss: () => null,
-      app_stats: () => ({ cpu: 0, appBytes: 0, viewBytes: 0, gitBytes: 0 }),
+      vitals: () => ({ samples: [], traffic: [] }),
       repo_caches: () => [],
+      repo_composition: () => ({ code: [{ name: "Rust", bytes: 10, files: 1 }], kinds: [{ name: "Code", bytes: 10, files: 1 }], lfsFiles: 0, missing: 0 }),
     });
   });
   afterEach(async () => {
@@ -114,6 +115,12 @@ describe("StatusStrip jobs", () => {
     expect(screen.getByTitle("Up to date with origin/main · fetched 2 min ago")).toBeInTheDocument();
     await fireEvent.click(ind);
     expect(jobCenter.open).toBe(true);
+  });
+
+  it("shows the open repo's languages with the stats", async () => {
+    strip();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(screen.getByRole("button", { name: "Rust 100%" })).toBeInTheDocument();
   });
 
   it("hides the job indicator while the tab is inactive", async () => {

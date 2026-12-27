@@ -1,24 +1,38 @@
 <script lang="ts">
-  import { onMount } from "svelte";
-  import { PREVIEW_CACHE_MAX_BYTES, clearRepoCaches, repoCaches, type RepoCache } from "$lib/api";
-  import { HISTORY, cpuLevel, statsFeed, tracePoints } from "$lib/appStats.svelte";
+  import { PREVIEW_CACHE_MAX_BYTES } from "$lib/api";
+  import { RepoComposition } from "$lib/composition/composition.svelte";
+  import { languageSlices } from "$lib/composition/shares";
   import { dismissOnOutside } from "$lib/dismiss";
+  import { grouped, menuPosition, menuUnder, type MenuItem, type OpenMenu } from "$lib/menu";
+  import { prefs, setStat, STAT_NAMES, type StatName } from "$lib/prefs.svelte";
   import { getRepoProgress } from "$lib/repo/activity";
   import { formatBytes } from "$lib/text";
-  import { modelCache } from "$lib/model/cache";
-  import Icon from "./Icon.svelte";
-  import LoadingBar from "./LoadingBar.svelte";
+  import { Caches } from "$lib/vitals/caches.svelte";
+  import { vitalsFeed } from "$lib/vitals/feed.svelte";
+  import { cpuLevel, lines, memoryOf, peak, speedTop, within, type Read } from "$lib/vitals/series";
+  import { sumMoved, totalTraffic, trafficOf } from "$lib/vitals/traffic";
+  import CompositionCard from "./CompositionCard.svelte";
+  import ContextMenu from "./ContextMenu.svelte";
+  import LanguageBar from "./LanguageBar.svelte";
+  import StatTrace from "./StatTrace.svelte";
+  import VitalsPanel from "./VitalsPanel.svelte";
 
   type Repo = { root: string; name: string };
   let {
     repos,
     all = false,
+    repoId = null,
+    head = null,
     tucked = false,
     onopensettings,
     onactivity,
   }: {
     repos: Repo[];
     all?: boolean;
+    /** The open repo whose languages show; none on the Library. */
+    repoId?: number | null;
+    /** Changes when HEAD may have moved. */
+    head?: string | null;
     /** Folded away: the bar around it ran short. */
     tucked?: boolean;
     onopensettings?: () => void;
@@ -26,365 +40,404 @@
   } = $props();
   const fallbackActivity = getRepoProgress().activity;
 
-  const TRACE_W = 40;
-  const TRACE_H = 12;
-  const uid = $props.id();
-  const gradId = `cpu-${uid}`;
+  const MB = 1024 * 1024;
+  const COLUMNS = 20;
+  /** The strip's traces: the last 20 samples, and 5 minutes for memory, which moves slowly. */
+  const TRACE_MS = 38_000;
+  const MEMORY_TRACE_MS = 5 * 60_000;
+  const NAME: Record<StatName, string> = { lang: "Languages", cpu: "CPU", ram: "Memory", net: "Network", cache: "Caches" };
+  const DRAWING: Record<StatName, string> = { lang: "Colour bar", cpu: "Graph", ram: "Graph", net: "Graph", cache: "Fill level" };
 
-  let caches = $state<RepoCache[] | null>(null);
-  let memBytes = $state(0);
-  let cacheError = $state<string | null>(null);
-  let open = $state(false);
-  let clearing = $state<string | null>(null);
-  let freed = $state<number | null>(null);
+  let open = $state<StatName | null>(null);
+  let menu = $state<OpenMenu | null>(null);
+  let pop = $state<HTMLElement | null>(null);
+  let opener: HTMLElement | null = null;
 
-  // Callers pass a fresh array on every render: keyed on the joined roots, the cache read and its
-  // timer only restart when the repos really change.
-  const rootsKey = $derived(repos.map((r) => r.root).join("\n"));
-  const roots = $derived(rootsKey ? rootsKey.split("\n") : []);
-  const diskOf = (c: RepoCache) => c.previewBytes + c.unityBytes;
-  const disk = $derived((caches ?? []).reduce((n, c) => n + diskOf(c), 0));
-  const total = $derived(disk + memBytes);
-  const ranked = $derived([...(caches ?? [])].sort((a, b) => diskOf(b) - diskOf(a)));
-  const nameOf = (root: string) => repos.find((r) => r.root === root)?.name ?? root;
-
-  const cpu = $derived(statsFeed.latest?.cpu ?? 0);
-  const ram = $derived(statsFeed.latest ? statsFeed.latest.appBytes + statsFeed.latest.viewBytes + statsFeed.latest.gitBytes : 0);
-  const ramSplit = $derived(
-    statsFeed.latest
-      ? `app ${formatBytes(statsFeed.latest.appBytes)} · view ${formatBytes(statsFeed.latest.viewBytes)} · git ${formatBytes(statsFeed.latest.gitBytes)}`
-      : "",
+  const caches = new Caches(
+    () => repos.map((r) => r.root),
+    (label, run) => (onactivity ?? fallbackActivity)(label, run),
   );
-  const points = $derived(tracePoints(statsFeed.history, TRACE_W, TRACE_H));
-  const firstX = $derived(TRACE_W - (statsFeed.history.length - 1) * (TRACE_W / (HISTORY - 1)));
+  const composition = new RepoComposition(
+    () => (all || prefs.stats.lang === "hidden" ? null : repoId),
+    () => head,
+  );
 
-  let cacheSeq = 0;
+  const offered = $derived(STAT_NAMES.filter((name) => name !== "lang" || !all));
+  const shows = $derived((name: StatName) => offered.includes(name) && prefs.stats[name] !== "hidden");
+  const traced = $derived((name: StatName) => prefs.stats[name] === "trace");
 
-  async function loadCaches() {
-    const mine = ++cacheSeq;
-    try {
-      const next = await repoCaches(roots);
-      if (mine === cacheSeq) {
-        caches = next;
-        memBytes = modelCache.stats().bytes;
-        cacheError = null;
-      }
-    } catch (e) {
-      if (mine === cacheSeq) {
-        cacheError = String(e);
-      }
-    }
+  const made = $derived(composition.value);
+  const topLanguage = $derived(made?.code.length ? languageSlices(made.code)[0] : null);
+  const langShown = $derived(shows("lang") && (!!composition.error || !!made?.kinds.length || !!made?.missing));
+
+  const latest = $derived(vitalsFeed.latest);
+  const cpu = $derived(latest?.cpu ?? 0);
+  const memory = $derived(latest ? memoryOf(latest) : 0);
+  const memorySplit = $derived(
+    latest ? `app ${formatBytes(latest.appBytes)} · window ${formatBytes(latest.viewBytes)} · git ${formatBytes(latest.gitBytes)}` : "",
+  );
+  const uploads = $derived(!!latest && latest.up > latest.down);
+  const speed = $derived(latest ? Math.max(latest.up, latest.down) : 0);
+  const today = $derived(sumMoved((all ? totalTraffic(vitalsFeed.traffic) : trafficOf(vitalsFeed.traffic, repos[0]?.root ?? "")).today));
+
+  function trace(read: Read, ms: number) {
+    const to = latest?.at ?? 0;
+    const span = { from: to - ms, to };
+    return { lines: lines(vitalsFeed.samples, read, span, COLUMNS), peak: peak(within(vitalsFeed.samples, span), read) };
   }
+  const cpuTrace = $derived(trace((s) => s.cpu, TRACE_MS));
+  const memoryTrace = $derived(trace(memoryOf, MEMORY_TRACE_MS));
+  const netTrace = $derived(trace((s) => (uploads ? s.up : s.down), TRACE_MS));
 
+  const fill = $derived(Math.min(1, caches.total / PREVIEW_CACHE_MAX_BYTES));
+  const drumTop = $derived(13 - fill * 9.5);
+
+  const nothing = $derived(!langShown && !offered.some((name) => name !== "lang" && shows(name)));
+  const watching = $derived(shows("cpu") || shows("ram") || shows("net") || (open !== null && open !== "lang"));
   $effect(() => {
-    void roots;
-    void loadCaches();
-    return () => {
-      cacheSeq++;
-    };
+    if (watching) {
+      return vitalsFeed.subscribe();
+    }
   });
 
-  onMount(() => statsFeed.subscribe());
-
-  function toggle() {
-    open = !open;
-    freed = null;
-    if (open) {
-      void loadCaches();
+  function toggle(name: StatName, event: MouseEvent) {
+    opener = event.currentTarget as HTMLElement;
+    const vitalsWereOpen = open !== null && open !== "lang";
+    open = open === name ? null : name;
+    if (open !== null && open !== "lang" && !vitalsWereOpen) {
+      caches.freed = null;
+      void caches.load();
     }
   }
 
-  async function clear(which: string[], withMemory: boolean, key: string) {
-    const before = (caches ?? []).filter((c) => which.includes(c.root)).reduce((n, c) => n + diskOf(c), 0);
-    const mem = withMemory ? memBytes : 0;
-    clearing = key;
-    freed = null;
-    const track = onactivity ?? fallbackActivity;
-    try {
-      await track("Clearing caches…", async () => {
-        for (const root of which) {
-          await clearRepoCaches(root);
-        }
-      });
-      if (withMemory) {
-        modelCache.clear();
-      }
-      freed = before + mem;
-    } catch (e) {
-      cacheError = String(e);
-    } finally {
-      clearing = null;
-      await loadCaches();
+  function close() {
+    if (pop?.contains(document.activeElement)) {
+      opener?.focus();
     }
+    open = null;
+  }
+
+  function menuItems(on: StatName | null): MenuItem[] {
+    const drawing: MenuItem[] =
+      on && shows(on)
+        ? [{ label: DRAWING[on], checked: traced(on), run: () => setStat(on, traced(on) ? "plain" : "trace") }]
+        : [];
+    const which = offered.map((name) => ({
+      label: NAME[name],
+      checked: prefs.stats[name] !== "hidden",
+      run: () => toggleShown(name),
+    }));
+    return grouped(drawing, which);
+  }
+
+  function toggleShown(name: StatName) {
+    setStat(name, prefs.stats[name] === "hidden" ? "trace" : "hidden");
+    if (open === name) {
+      close();
+    }
+  }
+
+  function onmenu(event: MouseEvent) {
+    event.preventDefault();
+    const on = ((event.target as Element).closest<HTMLElement>("[data-stat]")?.dataset.stat ?? null) as StatName | null;
+    menu = { ...menuPosition(event), title: on ? NAME[on] : "Stats shown", items: menuItems(on) };
   }
 </script>
 
-<div class="stats tuck" class:tucked data-testid="app-stats">
-  {#if statsFeed.latest}
-    <span class="stat" title="gitgud's CPU over the last 40 s, as a share of the whole machine">
-      <span class="k">CPU</span>
-      <svg class="trace" width={TRACE_W} height={TRACE_H} viewBox="0 0 {TRACE_W} {TRACE_H}" aria-hidden="true">
-        <defs>
-          <linearGradient id={gradId} gradientUnits="userSpaceOnUse" x1="0" y1={TRACE_H} x2="0" y2="0">
-            <stop offset="0" stop-color="var(--l2)" />
-            <stop offset=".5" stop-color="var(--l2)" />
-            <stop offset=".5" stop-color="var(--l4)" />
-            <stop offset=".86" stop-color="var(--l4)" />
-            <stop offset=".86" stop-color="var(--l1)" />
-          </linearGradient>
-        </defs>
-        <path d="M0,{TRACE_H - 0.5}H{TRACE_W}" stroke="var(--line)" />
-        {#if statsFeed.history.length > 1}
-          <polygon points="{firstX},{TRACE_H} {points} {TRACE_W},{TRACE_H}" fill="url(#{gradId})" opacity=".2" />
-          <polyline points={points} fill="none" stroke="url(#{gradId})" stroke-width="1.3" stroke-linejoin="round" />
-        {/if}
-      </svg>
-      <span class="v {cpuLevel(cpu)}">{Math.round(cpu)}%</span>
-    </span>
-    <span class="stat" title={ramSplit}><span class="k">RAM</span><span class="v">{formatBytes(ram)}</span></span>
-  {:else if statsFeed.error}
-    <span class="bad" role="alert" title={statsFeed.error}>CPU / RAM unavailable</span>
-  {/if}
+{#snippet arrows(down: boolean, up: boolean)}
+  <svg class="glyph" width="11" height="12" viewBox="0 0 11 12" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M3 1.5v8.5M1 8l2 2 2-2" stroke={down ? "var(--c-blue)" : "currentColor"} />
+    <path d="M8 10.5V2M6 4l2-2 2 2" stroke={up ? "var(--c-pink)" : "currentColor"} />
+  </svg>
+{/snippet}
 
-  <span class="cachewrap" {@attach dismissOnOutside(() => (open = false), { active: () => open, stopEscape: true })}>
-    <button
-      type="button"
-      class="cache"
-      class:on={open}
-      aria-haspopup="dialog"
-      aria-expanded={open}
-      title={all ? "gitgud's caches in every repo" : "gitgud's caches for this repo"}
-      onclick={toggle}
-    >
-      <svg class="drum" width="11" height="11" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5">
-        <ellipse cx="8" cy="3.5" rx="5.5" ry="2" />
-        <path d="M2.5 3.5v9c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2v-9" />
-        <path d="M2.5 8c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2" />
-      </svg>
-      {#if all}<span class="k">ALL REPOS</span>{/if}
-      <span class="v" class:dim={total === 0}>{caches ? formatBytes(total) : "…"}</span>
-    </button>
-
-    {#if open}
-      <div class="pop" role="dialog" aria-label="gitgud's caches">
-        {#if all}
-          <h4>gitgud's caches <span class="sub">{repos.length} {repos.length === 1 ? "repo" : "repos"} · {formatBytes(disk)}</span></h4>
-          <div class="rows">
-            {#each ranked.slice(0, 5) as c (c.root)}
-              <span class="cut" title={c.root}>{nameOf(c.root)}</span>
-              <b>{formatBytes(diskOf(c))}</b>
-              <button
-                type="button"
-                class="mini xxs"
-                disabled={diskOf(c) === 0 || clearing !== null}
-                aria-label="Clear {nameOf(c.root)}"
-                onclick={() => clear([c.root], false, c.root)}>{clearing === c.root ? "…" : "Clear"}</button
-              >
-            {/each}
-            {#if ranked.length > 5}
-              {@const rest = ranked.slice(5)}
-              <span class="muted">{rest.length} more</span><b class="muted">{formatBytes(rest.reduce((n, c) => n + diskOf(c), 0))}</b><span></span>
-            {/if}
-            <span>Loaded in memory</span><b>{formatBytes(memBytes)}</b><span></span>
-          </div>
+<div
+  class="stats tuck"
+  class:tucked
+  role="group"
+  aria-label="Stats"
+  data-testid="app-stats"
+  {@attach dismissOnOutside(close, { active: () => open !== null && menu === null, stopEscape: true })}
+>
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="pieces" oncontextmenu={onmenu}>
+    {#if langShown}
+      <button
+        type="button"
+        class="bare g lang tuck"
+        class:on={open === "lang"}
+        data-stat="lang"
+        aria-haspopup="dialog"
+        aria-expanded={open === "lang"}
+        title="What this repo is made of"
+        onclick={(e) => toggle("lang", e)}
+      >
+        {#if composition.error && !made}
+          <span class="unread">Languages unread</span>
+        {:else if !topLanguage || !made}
+          Files
+        {:else if traced("lang")}
+          <LanguageBar code={made.code} text />
         {:else}
-          {@const c = caches?.[0]}
-          <h4>gitgud's caches <span class="sub">{repos[0]?.name}</span></h4>
-          <div class="rows">
-            <span>3D previews on disk</span><b>{formatBytes(c?.previewBytes ?? 0)}</b>
-            <span class="n">{(c?.previewModels ?? 0).toLocaleString("en")} models · {(c?.previewTextures ?? 0).toLocaleString("en")} textures</span>
-            <span>Unity references</span><b>{formatBytes(c?.unityBytes ?? 0)}</b>
-            <span class="n">GUID index{c?.metaFiles ? `, ${c.metaFiles.toLocaleString("en")} .meta files` : ""}</span>
-            <span>Loaded in memory</span><b>{formatBytes(memBytes)}</b>
-            <span class="n">models and materials kept for the 3D viewers</span>
-          </div>
-          {@const share = Math.min(1, (c?.previewBytes ?? 0) / PREVIEW_CACHE_MAX_BYTES)}
-          <div class="cap" aria-hidden="true"><i style:width="{share * 100}%"></i></div>
-          <div class="capl"><span>3D previews: {formatBytes(c?.previewBytes ?? 0)} of the 1 GB cap</span><span>{Math.round(share * 100)}%</span></div>
+          <span>{topLanguage.name} <span class="n">{Math.round(topLanguage.percent)}%</span></span>
         {/if}
-        {#if cacheError}<p class="err" role="alert">{cacheError}</p>{/if}
-        <div class="act">
-          {#if clearing}
-            <span class="hint"><LoadingBar label="Clearing…" /></span>
-          {:else if freed !== null}
-            <span class="hint ok"><Icon name="check" /> Freed {formatBytes(freed)}</span>
-          {:else}
-            <span class="hint">{all ? "Clears gitgud's own caches in every repo." : "Rebuilt when needed; the next big scene opens slower."}</span>
-          {/if}
-          <button
-            type="button"
-            class="bad"
-            disabled={total === 0 || clearing !== null}
-            onclick={() => clear(roots, true, all ? "all" : "repo")}
-          >
-            {total === 0 ? "Clear" : `${all ? "Clear all" : "Clear"} ${formatBytes(total)}`}
-          </button>
-        </div>
-        <div class="keep">
-          Not touched: LFS objects and git's commit&#8209;graph.
-          {#if onopensettings}<button type="button" class="link" onclick={() => { open = false; onopensettings(); }}>More in Settings</button>{/if}
-        </div>
-      </div>
+      </button>
     {/if}
-  </span>
+
+    {#if vitalsFeed.error && (shows("cpu") || shows("ram") || shows("net"))}
+      <span class="unread" role="alert" title={vitalsFeed.error}>CPU / RAM / network unavailable</span>
+    {:else if latest}
+      {#if shows("cpu")}
+        <button
+          type="button"
+          class="bare g"
+          class:on={open === "cpu"}
+          data-stat="cpu"
+          aria-haspopup="dialog"
+          aria-expanded={open === "cpu"}
+          title="gitgud's CPU, as a share of the whole machine"
+          onclick={(e) => toggle("cpu", e)}
+        >
+          <span class="k">CPU</span>
+          {#if traced("cpu")}<span class="trace tuck"><StatTrace lines={cpuTrace.lines} max={100} live={cpu > 20} /></span>{/if}
+          <span class="n w-cpu {cpuLevel(cpu)}">{Math.round(cpu)}%</span>
+        </button>
+      {/if}
+      {#if shows("ram")}
+        <button
+          type="button"
+          class="bare g ram tuck"
+          class:on={open === "ram"}
+          data-stat="ram"
+          aria-haspopup="dialog"
+          aria-expanded={open === "ram"}
+          title={memorySplit}
+          onclick={(e) => toggle("ram", e)}
+        >
+          <span class="k">RAM</span>
+          {#if traced("ram")}
+            <span class="trace tuck"><StatTrace lines={memoryTrace.lines} max={Math.max(700 * MB, memoryTrace.peak * 1.15)} color="var(--c-violet)" /></span>
+          {/if}
+          <span class="n w-ram">{formatBytes(memory)}</span>
+        </button>
+      {/if}
+      {#if shows("net")}
+        <button
+          type="button"
+          class="bare g net"
+          class:plain={!traced("net")}
+          class:on={open === "net"}
+          data-stat="net"
+          aria-haspopup="dialog"
+          aria-expanded={open === "net"}
+          title="What gitgud downloads and uploads"
+          onclick={(e) => toggle("net", e)}
+        >
+          {@render arrows(latest.down > 0, latest.up > 0)}
+          {#if speed > 0}
+            {#if traced("net")}
+              <span class="trace tuck">
+                <StatTrace lines={netTrace.lines} max={speedTop(netTrace.peak * 1.1)} color={uploads ? "var(--c-pink)" : "var(--c-blue)"} live />
+              </span>
+            {/if}
+            <span class="n">{formatBytes(speed)}/s</span>
+          {:else}
+            <span class="n dim">{formatBytes(today)} today</span>
+          {/if}
+        </button>
+      {/if}
+    {/if}
+
+    {#if shows("cache")}
+      <button
+        type="button"
+        class="bare g cache tuck"
+        class:on={open === "cache"}
+        data-stat="cache"
+        aria-haspopup="dialog"
+        aria-expanded={open === "cache"}
+        title={all ? "gitgud's caches in every repo" : "gitgud's caches for this repo"}
+        onclick={(e) => toggle("cache", e)}
+      >
+        <svg class="glyph" width="12" height="13" viewBox="0 0 16 17" aria-hidden="true">
+          {#if traced("cache") && !all}
+            <path
+              d="M2.5 {drumTop}V13c0 1.2 2.5 2.2 5.5 2.2s5.5-1 5.5-2.2V{drumTop}z"
+              fill={fill > 0.9 ? "var(--l4)" : "var(--l0)"}
+              opacity=".6"
+            />
+          {/if}
+          <g fill="none" stroke="currentColor" stroke-width="1.4">
+            <ellipse cx="8" cy="3.5" rx="5.5" ry="2" />
+            <path d="M2.5 3.5V13c0 1.2 2.5 2.2 5.5 2.2s5.5-1 5.5-2.2V3.5" />
+          </g>
+        </svg>
+        <span class="n w-ram" class:dim={caches.total === 0}>{caches.list ? formatBytes(caches.total) : "…"}</span>
+      </button>
+    {/if}
+
+    {#if nothing}
+      <button
+        type="button"
+        class="bare g"
+        aria-haspopup="menu"
+        aria-label="Choose stats"
+        title="Choose stats"
+        onclick={(e) => (menu = { ...menuUnder(e), title: "Stats shown", items: menuItems(null) })}
+      >
+        <svg class="glyph" width="13" height="11" viewBox="0 0 13 11" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+          <path d="M1 6.5H3.5L5 2L7.5 9L9 5.5H12" />
+        </svg>
+      </button>
+    {/if}
+  </div>
+
+  {#if open === "lang" && repoId !== null}
+    <div class="pop made" role="dialog" aria-label="What {repos[0]?.name} is made of" bind:this={pop}>
+      <CompositionCard name={repos[0]?.name ?? ""} {repoId} {composition} />
+    </div>
+  {:else if open !== null && open !== "lang"}
+    <div class="pop" role="dialog" aria-label="Vitals" bind:this={pop}>
+      <VitalsPanel focus={open} {repos} {all} {caches} onopensettings={onopensettings && (() => { close(); onopensettings(); })} />
+    </div>
+  {/if}
 </div>
 
+{#if menu}
+  <div class="menu"><ContextMenu {...menu} up onclose={() => (menu = null)} /></div>
+{/if}
+
 <style>
-  .stats {
+  .stats,
+  .pieces {
     display: flex;
     align-items: center;
-    gap: 14px;
     flex: none;
   }
-  .stat {
+  .stats {
+    margin-right: -6px;
+  }
+  .pieces {
+    gap: 2px;
+  }
+  .g {
     display: inline-flex;
     align-items: center;
+    flex: none;
     gap: 5px;
+    height: 20px;
+    padding: 0 6px;
+    border-radius: 4px;
+    color: var(--muted);
+    font: 11.5px var(--body);
+    cursor: default;
+  }
+  .g:hover,
+  .g.on {
+    background: var(--hover);
   }
   .k {
     font: 600 10px var(--mono);
     letter-spacing: 0.04em;
-    color: var(--muted);
   }
-  .v {
+  .n {
+    display: inline-block;
     font: 11.5px var(--mono);
     color: var(--fg);
     font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
-  .v.dim {
+  .n.dim {
     color: var(--muted);
   }
-  .v.hot {
+  .n.hot {
     color: var(--l4);
   }
-  .v.burn {
+  .n.burn {
     color: var(--l1);
   }
-  .trace,
-  .drum {
+  /* Fixed widths: a number that grows a digit moves nothing beside it. */
+  .w-cpu {
+    width: 4ch;
+    text-align: right;
+  }
+  .w-ram {
+    width: 7ch;
+    text-align: right;
+  }
+  .net {
+    width: 124px;
+  }
+  .net.plain {
+    width: 112px;
+  }
+  .glyph {
     display: block;
     flex: none;
   }
-  .bad {
+  .unread {
     color: var(--bad-ink);
-  }
-  .cachewrap {
-    position: relative;
-    display: inline-flex;
-  }
-  .cache {
-    border: 0;
-    background: transparent;
-    font: inherit;
-    height: auto;
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    padding: 1px 6px;
-    margin: 0 -6px;
-    border-radius: 4px;
-    color: var(--muted);
-    cursor: default;
-  }
-  .cache:hover,
-  .cache.on {
-    background: var(--hover);
   }
   .pop {
     position: fixed;
     right: 8px;
     bottom: 30px;
     z-index: var(--z-toast);
-    width: 300px;
-    display: grid;
-    gap: 8px;
-    padding: 10px 12px;
+    box-sizing: border-box;
+    width: 364px;
+    max-width: calc(100vw - 16px);
+    max-height: calc(100vh - 80px);
+    overflow-y: auto;
+    padding: 11px 12px;
     background: var(--panel);
     border: 1px solid var(--line);
     border-radius: 8px;
     box-shadow: var(--shadow-pop);
     color: var(--fg);
-    font: 12px var(--body);
+    font: 12px/1.4 var(--body);
     white-space: normal;
   }
-  h4 {
-    margin: 0;
-    font: 600 12px var(--body);
-    display: flex;
-    align-items: baseline;
-    gap: 6px;
+  .pop.made {
+    width: 346px;
   }
-  .sub {
-    font: 11.5px var(--mono);
-    font-weight: 400;
-    color: var(--muted);
+  .menu {
+    display: contents;
+    color: var(--fg);
+    font-size: 12.5px;
   }
-  .rows {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 3px 10px;
-    align-items: baseline;
+  @container (max-width: 860px) {
+    .ram > .trace,
+    .lang > :global(.top) {
+      width: 0;
+      margin-left: -5px;
+      overflow: hidden;
+      opacity: 0;
+      visibility: hidden;
+    }
   }
-  .pop:has(.mini) .rows {
-    grid-template-columns: minmax(0, 1fr) auto auto;
+  @container (max-width: 700px) {
+    .trace {
+      width: 0;
+      margin-left: -5px;
+      opacity: 0;
+      visibility: hidden;
+    }
+    .lang {
+      width: 0;
+      padding-inline: 0;
+      margin-left: -2px;
+      opacity: 0;
+      visibility: hidden;
+    }
   }
-  .rows b {
-    font: 600 11.5px var(--mono);
-    text-align: right;
-    font-variant-numeric: tabular-nums;
-  }
-  .rows .n {
-    grid-column: 1 / -1;
-    margin-top: -3px;
-    color: var(--muted);
-    font-size: 11px;
-  }
-  .muted {
-    color: var(--muted);
-  }
-  .cap {
-    height: 5px;
-    border-radius: 3px;
-    background: var(--line);
-    overflow: hidden;
-  }
-  .cap i {
-    display: block;
-    height: 100%;
-    background: var(--l0);
-  }
-  .capl {
-    display: flex;
-    justify-content: space-between;
-    margin-top: -4px;
-    font: 10.5px var(--mono);
-    color: var(--muted);
-  }
-  .act {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-  .hint {
-    flex: 1;
-    color: var(--muted);
-    font-size: 11px;
-  }
-  .hint.ok {
-    color: var(--l2);
-  }
-  .err {
-    margin: 0;
-    color: var(--bad-ink);
-    font-size: 11px;
-  }
-  .keep {
-    border-top: 1px solid var(--line);
-    padding-top: 7px;
-    color: var(--muted);
-    font-size: 11px;
-  }
-  .keep .link {
-    font: 600 12px var(--body);
+  @container (max-width: 560px) {
+    .ram,
+    .cache {
+      width: 0;
+      padding-inline: 0;
+      margin-left: -2px;
+      opacity: 0;
+      visibility: hidden;
+    }
   }
 </style>

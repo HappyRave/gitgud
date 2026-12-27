@@ -28,6 +28,14 @@ Every row now has a right-click menu. Menus name the branch or file once, group 
 
 A preview's controls are in its bar instead of floating over the picture, and what changed is next to the file's name. One button makes it wide, then full window.
 
+### A livelier stats corner
+
+CPU, memory, network and caches each have a small graph at the bottom right. Click one for the last hour, what your repo downloaded and uploaded today and over 30 days, and what gitgud was doing at each spike. Right-click to choose which stats show.
+
+### What your repo is made of
+
+The colour bar beside the stats shows your repo's languages. Click it for the full split, by code or by every kind of file, and to measure what ignored folders take on your disk.
+
 ### Also new
 
 - A file's history shows what each version changed.

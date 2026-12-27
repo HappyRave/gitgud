@@ -26,3 +26,24 @@ test("start page shows gitgud's own CPU, RAM and caches", async () => {
   mkdirSync(SHOTS, { recursive: true });
   await app.page.screenshot({ path: join(SHOTS, "start.png") });
 });
+
+test("a stat opens the Vitals panel, and a right-click chooses what shows", async () => {
+  const stats = app.page.getByTestId("app-stats");
+  const ram = stats.getByRole("button", { name: /RAM/ });
+  await stats.getByRole("button", { name: /CPU/ }).click();
+  const panel = app.page.getByRole("dialog", { name: "Vitals" });
+  await panel.getByText("Moved today in every repo").waitFor();
+  const box = await panel.boundingBox();
+  const bar = await stats.boundingBox();
+  assert.ok(box && bar && box.y > 0 && box.y + box.height <= bar.y, "the panel sits above the strip");
+  await app.page.screenshot({ path: join(SHOTS, "vitals.png") });
+  await app.page.keyboard.press("Escape");
+  await panel.waitFor({ state: "detached" });
+
+  await ram.click({ button: "right" });
+  await app.page.getByRole("menuitemcheckbox", { name: "Memory" }).click();
+  await ram.waitFor({ state: "detached" });
+  await stats.getByRole("button", { name: /CPU/ }).click({ button: "right" });
+  await app.page.getByRole("menuitemcheckbox", { name: "Memory" }).click();
+  await ram.waitFor();
+});

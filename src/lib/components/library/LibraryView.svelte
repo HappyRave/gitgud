@@ -383,6 +383,7 @@
   {#if active && jobCenter.open}
     <JobsDrawer />
   {/if}
+  <div class="slot">
   <footer class="strip">
     {#if !jobs.value}
       <JobsButton />
@@ -407,6 +408,7 @@
       <AppStatsBar repos={repos.map((r) => ({ root: r.path, name: r.name }))} all tucked={narrow} onactivity={library.activity} />
     {/if}
   </footer>
+  </div>
 </main>
 
 {#if menu}
@@ -518,6 +520,12 @@
     background: var(--bg);
     border-bottom: 1px solid var(--line);
     font-size: 11.5px;
+  }
+  .slot {
+    position: relative;
+    flex: none;
+    z-index: var(--z-strip);
+    container-type: inline-size;
   }
   .strip {
     display: flex;

@@ -1,7 +1,9 @@
+use gitgud_core::jobs::JobKind;
 use gitgud_core::remote::{PullOutcome, PullStrategy, PushSpec};
 use gitgud_core::repo::Error;
 use gitgud_core::session::Session;
 use gitgud_core::testing::{TestRepo, rev};
+use gitgud_core::traffic::traffic;
 
 fn with_remote() -> (TestRepo, tempfile::TempDir, TestRepo) {
     let local = TestRepo::init();
@@ -128,6 +130,29 @@ fn a_push_names_the_files_it_could_not_unlock() {
     assert_eq!(pushed.opened.state, None, "a push only moves refs");
     let info = session.get(id).unwrap().repo.push_info(None).unwrap();
     assert_eq!(info.ahead, 0);
+}
+
+#[test]
+fn a_push_counts_what_it_sent_for_its_repo() {
+    let (local, _origin, _other) = with_remote();
+    local.write("b.txt", "2\n").commit_all("two");
+    let session = Session::default();
+    let id = session.open(local.path()).unwrap().id;
+    session.push(id, to_origin("main"), &[]).unwrap();
+
+    let folder = local.path().file_name().unwrap().to_str().unwrap();
+    let repos = traffic().repos();
+    let mine: Vec<_> = repos
+        .iter()
+        .filter(|r| r.root.as_ref().is_some_and(|root| root.contains(folder)))
+        .collect();
+    assert_eq!(mine.len(), 1, "{repos:?}");
+    assert!(mine[0].today.up > 0, "{mine:?}");
+    assert_eq!(
+        mine[0].most.as_ref().map(|m| m.kind),
+        Some(JobKind::Push),
+        "{mine:?}"
+    );
 }
 
 #[test]

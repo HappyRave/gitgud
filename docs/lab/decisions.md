@@ -3,6 +3,32 @@
 Verdicts from the lab rounds (`docs/lab/index.html`), newest first. Each entry: date, Max's words in
 quotes, what came with it, and what isn't applied yet. Feeds the decision log in `docs/spec.md`.
 
+## R23 · The stats corner, upgraded (2026-12-27)
+
+Round: `docs/lab/vitals.html`. Brief (Max): "I like the little stat window in the bottom right
+corner. Id' like it to have more features, history, refreshed ui, snazz it up. Also I'd like to add
+network data, and repo composition (percentage of each language used, a bit like github)". Verdict
+(Max, 2026-12-27): "all your picks, go".
+
+- **Decided, A Vitals:** each stat is a button with a small trace, and all of them open one panel:
+  CPU, memory and network over the last 2 min, 15 min or 1 h, then what moved today, then the caches.
+- **Decided, L2 Code | Files:** a language bar first in the strip opens the composition card. Code
+  follows GitHub's rule (docs, vendored and generated files left out); Files weighs everything, LFS
+  files at their real size.
+- **Decided, sampling:** every 2 s while the window shows, every 10 s while it is minimized. This
+  changes R8, which paused it.
+- **Decided, history:** the last hour in memory only; network totals per repo and day on disk for
+  30 days (`traffic.json`).
+- **Decided, colours:** our own per language, not GitHub's.
+- **Decided, extras:** E1 cause marks under the charts, E2 network totals, E3 choose your stats
+  (right-click the corner), E4 disk space of ignored folders, measured on demand.
+- **Not chosen:** B Pulse, C Flight recorder, D Repo page, L1, L3, L4, E5 to E8.
+- **Built (2026-12-27):** as decided, except that opening a 3D scene leaves no mark under the charts
+  and the network stat doesn't say "offline", as gitgud has no signal for either. Claude's calls: the
+  panel opens on 15 min, and the card names the top three languages, then Other.
+- **Known limit:** git gives no byte count for small fetches (under about 100 objects), so totals
+  read slightly low.
+
 ## R22 · Release and Dev channels (2026-12-14)
 
 Round: `docs/lab/channels.html`. Plan: `docs/channels.md`. Brief (Max): "a release channel and a
@@ -773,7 +799,7 @@ can be clicked to show a little context window with a clear button". Round: `doc
      biggest repos, each with its own Clear, plus Clear all.
   5. **Clear** also drops the viewers' in-memory model cache.
 - **Came with it, not discussed separately:** the git version and path leave the strip (Settings ›
-  Git has them); sampled every 2 s, paused while the window is hidden; Clear never touches LFS
+  Git has them); sampled every 2 s, paused while the window is hidden (R23 changed this); Clear never touches LFS
   objects or git's commit-graph, and has no confirm since everything it removes rebuilds.
 - **Built (2026-11-26):** as decided. The popover's "Settings › Caches" link opens Settings (at the
   top) and reads "More in Settings"; the Library tab's popover has no such link.

@@ -43,7 +43,6 @@ export interface MockContext {
   graphVersion: number;
   commitGraphBuilt: boolean;
   gitChoice: GitChoice;
-  mockTick: number;
   keeping: ReturnType<typeof setTimeout> | undefined;
   kept: boolean;
   stashed: boolean;
@@ -463,7 +462,6 @@ export function createMockContext(scenario: string): MockContext {
     graphVersion: 0,
     commitGraphBuilt: false,
     gitChoice: { mode: "auto" },
-    mockTick: 0,
     keeping: undefined,
     kept: false,
     stashed: false,

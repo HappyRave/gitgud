@@ -1,0 +1,691 @@
+<!doctype html>
+<html lang="en" class="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gitgud lab · R23 Stats corner</title>
+<style>
+:root {
+  --bg: #f7f8fa; --panel: #ffffff; --line: #e3e6ec; --fg: #1b2330; --muted: #687386; --sel: #e4edfb; --hover: #f0f2f6;
+  --bad-ink: #a32f17; --add-ink: #1d6b3f;
+  --l0: #0072b2; --l1: #d55e00; --l2: #009e73; --l3: #cc79a7; --l4: #e69f00; --on-l0: #fff;
+  --accent: #e0561f; --pick: #efe6ff; --pick-ink: #5b2fa6; --open: #fff1d6; --open-ink: #8a5a00;
+  --c-blue: #257de0; --c-orange: #f47230; --c-violet: #6a4ce2; --c-aqua: #00b894; --c-yellow: #f2a600; --c-pink: #ee7fac; --c-rest: #a9b1be;
+  --shadow-pop: 0 8px 28px rgb(0 0 0 / .18);
+  --body: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --display: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --mono: "Cascadia Mono", Consolas, "Courier New", monospace;
+  --dn: var(--c-blue); --up: var(--c-pink); --ram: var(--c-violet);
+}
+:root.dark {
+  --bg: #14181f; --panel: #1a1f28; --line: #2a313c; --fg: #dde2ea; --muted: #8b95a5; --sel: #22324b; --hover: #20262f;
+  --bad-ink: #ff9d80; --add-ink: #7fd9a6;
+  --l0: #56b4e9; --l1: #ff8c42; --l2: #2fd3a0; --l3: #e59bc8; --l4: #f0c040; --on-l0: #0b1622;
+  --accent: #ff7a45; --pick: #2c2141; --pick-ink: #cdb4ff; --open: #3a2d12; --open-ink: #f5c86a;
+  --c-blue: #338ced; --c-orange: #e76624; --c-violet: #9887ef; --c-aqua: #00a888; --c-yellow: #d28e05; --c-pink: #e24d8b; --c-rest: #5b6575;
+  --shadow-pop: 0 8px 28px rgb(0 0 0 / .45); color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.55 var(--body); }
+.wrap { max-width: 1120px; margin: 0 auto; padding: 28px 16px 80px; }
+h1 { font-size: 30px; line-height: 1.1; margin: 4px 0 10px; }
+h2.part { font-size: 22px; margin: 44px 0 4px; padding-top: 18px; border-top: 2px solid var(--line); }
+h3 { font: 700 16px var(--mono); color: var(--accent); margin: 0; }
+p { margin: 0; max-width: 88ch; }
+code { font: 13px var(--mono); }
+.eyebrow { font: 600 11.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.tag { display: inline-block; font: 600 11px var(--mono); padding: 2px 7px; border-radius: 4px; white-space: nowrap; }
+.t-pick { background: var(--pick); color: var(--pick-ink); }
+.t-prop { background: var(--open); color: var(--open-ink); }
+.t-ph { background: var(--line); color: var(--muted); }
+.t-real { background: color-mix(in srgb, var(--l2) 20%, transparent); color: var(--add-ink); }
+.brief { display: grid; gap: 8px; font-size: 14px; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; margin: 14px 0 6px; }
+.note { color: var(--muted); font-size: 13.5px; max-width: 92ch; }
+ul.facts { margin: 8px 0 0; padding-left: 20px; display: grid; gap: 5px; font-size: 14px; max-width: 96ch; }
+ol.q { margin: 10px 0 0; padding-left: 22px; display: grid; gap: 9px; font-size: 14.5px; max-width: 96ch; }
+.ctl { position: sticky; top: 0; z-index: 30; display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; padding: 8px 12px; margin: 14px 0 6px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; font-size: 13px; }
+.ctl .grp { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+button.b { font: 12.5px var(--body); padding: 2px 9px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); border-radius: 5px; cursor: pointer; }
+button.b.on { background: var(--sel); border-color: var(--l0); font-weight: 600; }
+.v { padding: 24px 0 8px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; scroll-margin-top: 48px; }
+.v + .v { border-top: 1px solid var(--line); margin-top: 20px; }
+.v .head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.pc { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 24px; font-size: 13.5px; }
+.pc div::before { content: "+"; font: 700 13px var(--mono); color: var(--l2); margin-right: 7px; }
+.pc div.c::before { content: "−"; color: var(--l1); }
+
+/* ---- a slice of the app window, 1:1 ---- */
+.win { position: relative; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--bg); font: 12.5px/1.4 var(--body); display: flex; flex-direction: column; max-width: 100%; }
+.back { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 300px; opacity: .55; overflow: hidden; }
+.back .rows { padding: 6px 0; }
+.back .r { height: 24px; display: flex; align-items: center; gap: 10px; padding: 0 12px 0 34px; position: relative; }
+.back .r::before { content: ""; position: absolute; left: 14px; top: 0; bottom: 0; width: 2px; background: var(--l0); opacity: .6; }
+.back .r::after { content: ""; position: absolute; left: 11px; width: 8px; height: 8px; border-radius: 50%; background: var(--l0); }
+.back .r i { height: 7px; border-radius: 4px; background: var(--line); }
+.back .insp { border-left: 1px solid var(--line); background: var(--panel); padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+.back .insp i { height: 7px; border-radius: 4px; background: var(--line); }
+.strip { position: relative; flex: none; display: flex; align-items: center; gap: 14px; height: 24px; padding: 0 10px; background: var(--panel); border-top: 1px solid var(--line);
+  color: var(--muted); font: 11.5px var(--body); white-space: nowrap; container-type: inline-size; }
+.strip .left { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; display: flex; gap: 8px; align-items: center; }
+.strip .left .bar { flex: none; width: 90px; height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.strip .left .bar i { display: block; height: 100%; background: var(--l0); }
+.strip .left b { font-weight: 400; color: var(--fg); overflow: hidden; text-overflow: ellipsis; }
+.cl { display: flex; align-items: center; gap: 2px; flex: none; }
+.g { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 6px; border-radius: 4px; color: var(--muted); cursor: pointer; font: 11.5px var(--body); }
+.g:hover, .g.on { background: var(--hover); }
+.g:focus-visible { outline: 2px solid var(--l0); outline-offset: -1px; }
+.g.plain { cursor: default; } .g.plain:hover { background: none; }
+.k { font: 600 10px var(--mono); letter-spacing: .04em; color: var(--muted); }
+.n { white-space: nowrap; font: 11.5px var(--mono); color: var(--fg); font-variant-numeric: tabular-nums; display: inline-block; text-align: right; }
+.n.dim { color: var(--muted); }
+.n.hot { color: var(--l4); } .n.burn { color: var(--l1); }
+:root:not(.dark) .n.hot { color: #8a5300; }
+svg { display: block; flex: none; }
+.w-cpu { width: 4ch; } .w-ram { width: 7ch; } .w-net { text-align: left; } .g-net { width: 124px; } .g-net[data-p=netPlain] { width: 112px; } .w-cache { width: 7ch; }
+.lb { display: flex; gap: 1.5px; width: 52px; height: 6px; border-radius: 3px; overflow: hidden; flex: none; }
+.lb i { display: block; height: 100%; }
+.zoomrow { display: grid; gap: 4px; overflow: hidden; }
+.zoom { zoom: 1.8; width: max-content; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; height: 24px; display: flex; align-items: center; padding: 0 6px; position: relative; overflow: hidden; }
+@container (max-width: 860px) { .tr-ram, .t-lang { display: none; } }
+@container (max-width: 700px) { .tr-cpu, .tr-net, .g-lang { display: none; } }
+@container (max-width: 560px) { .g-ram, .g-cache { display: none; } }
+
+/* ---- panels ---- */
+.pop { position: absolute; right: 8px; bottom: 30px; z-index: 5; display: grid; gap: 9px; padding: 11px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+  box-shadow: var(--shadow-pop); color: var(--fg); font: 12px/1.4 var(--body); max-width: calc(100% - 16px); }
+.pop.still { position: static; max-width: 100%; }
+.ph { display: flex; align-items: center; gap: 8px; }
+.ph b { font: 600 13px var(--display); }
+.ph .sub { font: 11px var(--mono); color: var(--muted); }
+.ph .sp { flex: 1; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 5px; overflow: hidden; }
+.seg button { all: unset; cursor: pointer; padding: 0 8px; font: 11px/19px var(--body); color: var(--muted); border-left: 1px solid var(--line); }
+.seg button:first-child { border-left: 0; }
+.seg button.on { background: var(--sel); color: var(--fg); font-weight: 600; }
+.seg button:focus-visible { outline: 2px solid var(--l0); outline-offset: -2px; }
+.row { display: grid; gap: 2px; border-radius: 5px; padding: 3px 5px 4px; margin: 0 -5px; }
+.row.on { background: var(--hover); }
+.row .t { display: flex; align-items: baseline; gap: 8px; }
+.row .t .nm { font-weight: 600; }
+.row .t .d { color: var(--muted); font-size: 11px; }
+.row .t .val { margin-left: auto; font: 600 12px var(--mono); font-variant-numeric: tabular-nums; }
+.key { display: inline-block; width: 9px; height: 3px; border-radius: 2px; vertical-align: 3px; margin-right: 4px; }
+.sw { width: 9px; height: 9px; border-radius: 2.5px; flex: none; display: inline-block; }
+.ch { cursor: crosshair; touch-action: none; }
+.ev { position: relative; height: 16px; }
+.when { font: 11px var(--mono); color: var(--muted); display: flex; gap: 8px; }
+.when span:last-child { margin-left: auto; }
+.hr { height: 1px; background: var(--line); margin: 0 -12px; }
+.btn { font: 600 11.5px var(--body); color: var(--fg); background: var(--hover); border: 1px solid var(--line); border-radius: 5px; height: 22px; padding: 0 9px; cursor: pointer; }
+.btn.bad { color: var(--bad-ink); }
+.meter { height: 5px; border-radius: 3px; background: var(--line); overflow: hidden; } .meter i { display: block; height: 100%; background: var(--l0); border-radius: 3px; }
+.kv { display: grid; grid-template-columns: 1fr auto; gap: 3px 10px; }
+.kv b { font: 600 11.5px var(--mono); text-align: right; }
+.kv .m { color: var(--muted); }
+
+.drawer { flex: none; border-top: 1px solid var(--line); background: var(--panel); padding: 7px 12px 8px; font-size: 12px; display: grid; gap: 4px; }
+.lane { display: grid; grid-template-columns: 118px minmax(0, 1fr); gap: 10px; align-items: center; }
+.lane .lbl { display: grid; line-height: 1.3; }
+.lane .lbl b { font-weight: 600; }
+.lane .lbl span { font: 11px var(--mono); color: var(--muted); white-space: nowrap; }
+.lane svg { width: 100%; }
+
+/* ---- composition ---- */
+.big { display: flex; gap: 2px; height: 10px; border-radius: 5px; overflow: hidden; }
+.big i { display: block; height: 100%; min-width: 3px; }
+.legend { display: grid; gap: 1px; }
+.legend .li { display: grid; grid-template-columns: 14px 1fr auto 6.5ch; gap: 6px; align-items: center; padding: 2px 5px; margin: 0 -5px; border-radius: 4px; }
+.legend .li:hover { background: var(--hover); }
+.legend .li .z { font: 11px var(--mono); color: var(--muted); }
+.legend .li b { font: 600 11.5px var(--mono); text-align: right; }
+.faint { color: var(--muted); font-size: 11px; }
+.gal { display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start; }
+.gal > figure { margin: 0; display: grid; gap: 6px; }
+figcaption { font: 12px var(--mono); color: var(--muted); }
+
+/* ---- D page ---- */
+.page { flex: 1; padding: 14px; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 10px; align-content: start; }
+.tile { border: 1px solid var(--line); border-radius: 7px; background: var(--panel); padding: 10px 12px; display: grid; gap: 8px; align-content: start; font-size: 12px; min-width: 0; }
+.tile h4 { margin: 0; font: 600 12.5px var(--display); display: flex; gap: 8px; align-items: baseline; }
+.tile h4 span { font: 11px var(--mono); color: var(--muted); font-weight: 400; margin-left: auto; }
+.hb { display: grid; grid-template-columns: minmax(0, 1fr) 90px 5.5ch; gap: 8px; align-items: center; }
+.hb .p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 11.5px var(--mono); }
+.hb .m i { display: block; height: 8px; border-radius: 0 4px 4px 0; background: var(--c-blue); }
+.hb b { font: 600 11.5px var(--mono); text-align: right; }
+
+table.ex { border-collapse: collapse; font-size: 13.5px; width: 100%; margin-top: 10px; }
+table.ex td, table.ex th { text-align: left; padding: 7px 10px 7px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+table.ex th { font: 600 11px var(--mono); color: var(--muted); }
+table.ex td:first-child { font: 700 13px var(--mono); color: var(--accent); white-space: nowrap; }
+table.ex td:nth-child(2) { font-weight: 600; white-space: nowrap; }
+#tip { position: fixed; z-index: 90; pointer-events: none; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; box-shadow: var(--shadow-pop); padding: 5px 9px; font: 12px var(--body); }
+#tip b { font: 600 12px var(--mono); }
+@keyframes pulse { 0% { opacity: .5; r: 2; } 100% { opacity: 0; r: 6; } }
+.halo { animation: pulse 1.4s ease-out infinite; }
+@media (prefers-reduced-motion: reduce) { .halo { animation: none; opacity: 0; } }
+@media (max-width: 760px) { .pc { grid-template-columns: 1fr; } .page > .tile { grid-column: 1 / -1 !important; } .back { grid-template-columns: 1fr; } .back .insp { display: none; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="eyebrow">gitgud lab · round R23 · 2026-12-27 · decided: every Claude's pick ("all your picks, go")</div>
+  <h1>The stats corner, upgraded</h1>
+  <div class="brief">
+    <div><b>Brief (Max):</b> "I like the little stat window in the bottom right corner. I'd like it to have more features, history, refreshed ui,
+      snazz it up. Also I'd like to add network data, and repo composition (percentage of each language used, a bit like github)."</div>
+    <div><span class="tag t-prop">proposal</span> Everything here is a proposal. Kept from R8 as decided: the CPU trace and its amber / orange steps,
+      whole-machine CPU, RAM of the whole process tree, and the cache Clear.</div>
+    <div>Four paths (<b>A–D</b>) for the corner, four ways to show composition (<b>L1–L4</b>), then a menu of extras (<b>E1–E8</b>). They mix.</div>
+  </div>
+
+  <div class="ctl">
+    <span class="tag t-ph">simulated load</span>
+    <div class="grp" id="scen" role="group" aria-label="What gitgud is doing"></div>
+    <div class="grp" id="wid" role="group" aria-label="Window width"></div>
+    <div class="grp"><button class="b" id="theme">Light theme</button><button class="b" id="pause">Pause</button></div>
+  </div>
+  <p class="note">Every strip and panel below is live and driven by these buttons. Hover the charts, click the stats. Time runs at double speed. BoatAttack's numbers are invented;
+    blocks marked <span class="tag t-real">real</span> are measured on gitgud's own repo.</p>
+
+  <h2 class="part">What can be measured</h2>
+  <ul class="facts">
+    <li><b>Network: what gitgud moves, not the whole PC.</b> Git prints bytes and speed on each transfer ("295 MiB | 30.8 MiB/s"); gitgud reads that line today and drops
+      both. LFS bytes are already tracked. Windows' own per-connection byte counters need administrator rights, so they are out.</li>
+    <li><b>One hole:</b> git prints no bytes when a fetch brings fewer than about 100 objects (tested). Most background fetches are that small, so a day's total reads slightly low.</li>
+    <li><b>Languages are cheap:</b> listing every file with its size took 0.11 s here (1,420 files) and 0.12 s on Rover (3,665 files). Read once per commit, then cached.</li>
+    <li><b>Language history is cheap too:</b> gitgud's 32 working days took 0.9 s in total, and an old commit never changes, so it is only ever read once.</li>
+    <li><b>LFS needs one more step:</b> git stores a small pointer for each LFS file, so the real sizes come from reading the pointers.</li>
+    <li><b>Stats history has gaps:</b> sampling pauses while the window is hidden (R8). See question 3.</li>
+  </ul>
+
+  <h2 class="part">Four paths</h2>
+
+  <section class="v" id="A">
+    <div class="head"><h3>A · Vitals</h3><span class="tag t-pick">Claude's pick</span></div>
+    <p>The corner you like, grown up. Every stat gets a small trace and becomes a button. They all open one panel: CPU, memory and network over the same time axis,
+      with marks under it for what gitgud was doing. The language bar sits first and opens the composition card.</p>
+    <div class="win" style="height:500px" data-win="A"></div>
+    <div class="zoomrow"><span class="eyebrow">Zoomed in</span><div class="zoom" data-zoom="A"></div></div>
+    <div class="pc"><div>Each stat stays exactly where you look for it now</div><div>The marks say why it spiked, not only that it did</div>
+      <div class="c">More than twice as wide as today's corner (538 px against 237), so it folds earlier; try 760 and 600 px</div><div class="c">Cache clearing sits at the bottom of a bigger panel</div></div>
+  </section>
+
+  <section class="v" id="B">
+    <div class="head"><h3>B · Pulse</h3><span class="tag t-prop">proposal</span></div>
+    <p>One instrument instead of four. CPU rises above the line, network hangs below it, and the number beside it shows whatever matters now: speed during a transfer,
+      CPU when it runs hot, memory the rest of the time. The strip's top edge becomes the repo's language bar, across the whole window.</p>
+    <div class="win" style="height:350px" data-win="B"></div>
+    <div class="zoomrow"><span class="eyebrow">Zoomed in</span><div class="zoom" data-zoom="B"></div></div>
+    <div class="pc"><div>The most striking, and no wider than today</div><div>Folds last: it is one piece</div>
+      <div class="c">You can't read RAM while a transfer runs without opening it</div><div class="c">A number that changes meaning needs a second look; R8 asked for "100% clear"</div></div>
+  </section>
+
+  <section class="v" id="C">
+    <div class="head"><h3>C · Flight recorder</h3><span class="tag t-prop">proposal</span></div>
+    <p>The corner only gains a network stat. A click opens a <b>Timeline</b> view in the Jobs drawer that already exists: every job as a block, with CPU, memory (split app / window / git)
+      and network drawn under it. It is the browser dev tools' performance tab, for gitgud.</p>
+    <div class="win" style="height:400px" data-win="C"></div>
+    <div class="pc"><div>Best answer to "why was it slow at 14:02?"</div><div>Reuses the Jobs drawer and its history</div>
+      <div class="c">More a diagnosis tool than a fun corner</div><div class="c">Takes a third of the window's height while open</div></div>
+  </section>
+
+  <section class="v" id="D">
+    <div class="head"><h3>D · Repo page</h3><span class="tag t-prop">proposal</span><span class="tag t-real">real: gitgud, 27 Dec</span></div>
+    <p>The corner gains the network stat and the top language. That language opens a full <b>Stats tab</b>: languages, how they grew, what the repo weighs, commits per day, the files that
+      change most, and what fills the disk.</p>
+    <div class="win" data-win="D"></div>
+    <div class="pc"><div>Room for composition to be more than a bar</div><div>Something to show off, and useful on a repo you don't know</div>
+      <div class="c">Doesn't add any CPU or memory history</div><div class="c">The largest build of the four, for a page opened now and then</div></div>
+  </section>
+
+  <h2 class="part">Repo composition</h2>
+  <p class="note">GitHub's rule: count bytes of programming and markup files, and skip docs, vendored and generated files. It leaves out data files such as YAML and JSON, so on a Unity repo it sees
+    the scripts and shaders but none of the scenes, prefabs or textures.</p>
+
+  <section class="v">
+    <div class="head"><h3>L1 · Languages</h3><span class="tag t-prop">proposal</span></div>
+    <p>GitHub's bar and list, with its counting rule. Familiar, small, done.</p>
+    <div class="gal" id="L1"></div>
+  </section>
+  <section class="v">
+    <div class="head"><h3>L2 · Code | Files</h3><span class="tag t-pick">Claude's pick</span></div>
+    <p>L1 plus one switch. <b>Code</b> is GitHub's view. <b>Files</b> counts everything by weight, LFS at its real size, grouped the way a game repo is made: textures, models, audio, scenes.
+      In the example, code is 0.1 % of the weight, which L1 alone would never tell you. Click the switch.</p>
+    <div class="gal" id="L2"></div>
+  </section>
+  <section class="v">
+    <div class="head"><h3>L3 · Weight map</h3><span class="tag t-prop">proposal</span></div>
+    <p>Every folder as a tile, sized by weight, coloured by kind. Finds the 400 MB folder nobody remembers adding. Not a percentage view; it would go beside L2, or in D.</p>
+    <div class="gal" id="L3"></div>
+  </section>
+  <section class="v">
+    <div class="head"><h3>L4 · Over time</h3><span class="tag t-prop">proposal</span><span class="tag t-real">real: gitgud</span></div>
+    <p>How the languages grew, one point per working day. Hover for the day's numbers.</p>
+    <div class="gal" id="L4"></div>
+  </section>
+  <section class="v">
+    <div class="head"><h3>Edge cases</h3></div>
+    <div class="gal" id="Ledge"></div>
+  </section>
+
+  <h2 class="part">Extras</h2>
+  <p class="note">Each one can be added to any path. "Size" compares them with each other.</p>
+  <table class="ex"><thead><tr><th></th><th>Extra</th><th>What you get</th><th>Size</th><th></th></tr></thead><tbody id="ex"></tbody></table>
+
+  <h2 class="part">Open questions</h2>
+  <ol class="q">
+    <li>Which path: A, B, C or D? <span class="tag t-pick">Claude's pick: A</span> It covers all four things you asked for and keeps the corner readable. C's Timeline and D's page can follow later, since they'd use the same data.</li>
+    <li>Which composition view: L1, L2, L3 or L4? <span class="tag t-pick">Claude's pick: L2</span> Percentages like GitHub's, and still useful on a Unity repo.</li>
+    <li>Keep sampling while the window is hidden? <span class="tag t-pick">Claude's pick: yes, every 10 s</span> Otherwise a long download you left running leaves a hole. This changes R8, which pauses it.</li>
+    <li>How long is history kept? <span class="tag t-pick">Claude's pick: 1 hour, 30 days</span> CPU, memory and speed keep their last hour, gone when gitgud closes. Network totals are saved per repo and per day, for 30 days.</li>
+    <li>Language colours: GitHub's or our own? <span class="tag t-pick">Claude's pick: our own</span> GitHub's ShaderLab is <code>#222c37</code>, close to invisible on our dark panel (<code>#1a1f28</code>).</li>
+    <li>Which extras? <span class="tag t-pick">Claude's pick: E1, E2, E3 and E4</span></li>
+  </ol>
+</div>
+<div id="tip" hidden></div>
+
+<script>
+/* ---------------------------------------------------------------- data */
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const MB = 1, GB = 1024;
+const fmt = (mb) => (mb >= GB ? `${(mb / GB).toFixed(1)} GB` : mb >= 10 ? `${Math.round(mb)} MB` : mb >= 1 ? `${mb.toFixed(1)} MB` : mb > 0 ? `${Math.max(1, Math.round(mb * 1024))} KB` : "0 B");
+const C = (n) => `var(--c-${n})`;
+
+const BOAT = { name: "BoatAttack", code: [["C#", "violet", 2.71], ["ShaderLab", "aqua", 0.57], ["HLSL", "yellow", 0.37], ["Other", "rest", 0.15]],
+  codeNote: "412 files · docs, packages and generated files left out",
+  files: [["Textures", "blue", 1761], ["Models", "orange", 625], ["Audio", "violet", 317], ["Scenes and prefabs", "aqua", 174], ["Code", "yellow", 3.8], ["Other", "rest", 88]],
+  filesNote: "6,204 files · LFS files at their real size" };
+/* measured 2026-12-27 on dev at 8c085a2; docs/, spikes/, patches/, lock files and bindings.ts left out of code */
+const GITGUD = { name: "gitgud", code: [["Rust", "orange", 2.941], ["TypeScript", "blue", 2.022], ["Svelte", "pink", 0.918], ["Other", "rest", 0.037]],
+  codeNote: "881 files · docs, lock files and generated files left out",
+  files: [["Images", "blue", 21.34], ["Code", "yellow", 6.007], ["Lab and research pages", "violet", 3.802], ["Docs", "aqua", 0.359], ["Other", "rest", 0.427]],
+  filesNote: "1,420 files · no LFS in this repo" };
+const GROW = [["11-21",29545,19153,3867,684],["11-22",923728,481153,407317,6669],["11-23",1020610,538692,478874,17343],["11-24",1314985,756290,623466,17343],["11-25",1428979,869243,647190,121286],["11-26",1720830,1003291,739567,130868],["11-27",1848817,1033153,754931,130868],["11-30",1908206,1170274,747972,133396],["12-01",1965131,1211156,772856,133784],["12-02",1965606,1242705,796624,133894],["12-03",1972491,1303828,847048,134643],["12-04",2001095,1309007,848661,134643],["12-05",2052996,1352796,866614,134643],["12-06",2340014,1406396,899313,152043],["12-07",2449807,1525573,892407,154900],["12-08",2452189,1536948,892972,154900],["12-09",2541636,1630396,930412,156103],["12-10",2547877,1690864,932567,159354],["12-11",2551027,1773100,940110,162633],["12-14",2589562,1919674,1007658,152142],["12-15",2609077,2014406,1043940,151767],["12-16",2750646,2043952,1045483,151767],["12-17",2843225,1921882,1033821,34971],["12-18",2858624,1933659,1038380,36284],["12-21",2872459,1938426,1038380,36284],["12-22",2860694,1964311,1016792,36130],["12-23",3023049,2010129,1025345,36680],["12-24",3024224,2010129,1025345,36680],["12-25",3048645,2013024,1025381,36680],["12-26",3078522,2111570,961472,38869],["12-27",3084331,2120505,962363,39049]];
+const COMMITS = {"12-27":5,"12-26":8,"12-25":5,"12-24":1,"12-23":4,"12-22":9,"12-21":1,"12-18":7,"12-17":25,"12-16":13,"12-15":52,"12-14":54,"12-11":19,"12-10":6,"12-09":10,"12-08":3,"12-07":13,"12-06":11,"12-05":8,"12-04":3,"12-03":5,"12-02":16,"12-01":21,"11-30":21,"11-27":54,"11-26":16,"11-25":29,"11-24":21,"11-23":13,"11-22":13,"11-21":8};
+const CHURN = [["src-tauri/src/lib.rs", 99], ["routes/page.test.ts", 90], ["core/src/session.rs", 78], ["lib/dev/mock.ts", 73], ["RepoView.svelte", 72], ["lib/api.ts", 69]];
+
+/* ---------------------------------------------------------------- simulated load: one sample per 2 s, one hour kept */
+const H = 1800;
+let seed = 7;
+const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+const S = { cpu: [], app: [], view: [], git: [], dn: [], up: [] };
+let events = [];
+let clock = 0;
+let view3d = 238, cache = 425, today = { dn: 0, up: 0, lfs: 0 };
+const MODES = {
+  idle: () => ({ cpu: 0.4 + rnd() * 2, git: 0, dn: 0, up: 0 }),
+  lfs: () => ({ cpu: 7 + rnd() * 8, git: 46 + rnd() * 10, dn: 8 + rnd() * 6, up: 0.04 }),
+  push: () => ({ cpu: 4 + rnd() * 5, git: 38 + rnd() * 6, dn: 0.02, up: 3.5 + rnd() * 2.5 }),
+  scene: () => ({ cpu: 62 + rnd() * 32, git: 0, dn: 0, up: 0, grow: true }),
+  merge: () => ({ cpu: 38 + rnd() * 20, git: 60, dn: 0, up: 0 }),
+};
+function sample(mode) {
+  const s = MODES[mode]();
+  view3d = s.grow ? Math.min(1480, view3d + 130) : Math.max(238, view3d - (view3d - 238) * 0.02);
+  const v = { cpu: s.cpu, app: 121 + rnd() * 3, view: view3d + rnd() * 4, git: s.git, dn: s.dn, up: s.up };
+  for (const k in S) { S[k].push(v[k]); if (S[k].length > H) S[k].shift(); }
+  today.dn += s.dn * 2; today.up += s.up * 2;
+  if (mode === "lfs") today.lfs += s.dn * 2;
+  if (s.grow) cache = Math.min(960, cache + 6);
+  clock++;
+}
+const PAST = [[1650, 6, "scene", "Open repo"], [1230, 9, "scene", "3D: Main.unity"], [840, 118, "lfs", "LFS download"], [360, 5, "lfs", "Pull"], [150, 8, "merge", "Smart Merge"], [48, 4, "push", "Push"]];
+for (let i = 0; i < H; i++) {
+  const ago = H - i, e = PAST.find(([a, n]) => ago <= a && ago > a - n);
+  sample(e ? e[2] : "idle");
+}
+events = PAST.map(([a, n, m, t]) => ({ at: H - a, len: n, mode: m, t }));
+cache = 425;
+
+let scen = "idle", hover = null, range = 1800, paused = false;
+const SCEN = [["idle", "Idle"], ["lfs", "LFS download"], ["push", "Push"], ["scene", "Opening a 3D scene"], ["offline", "Offline"], ["library", "Library tab"]];
+const EVN = { lfs: "LFS download", push: "Push", scene: "3D: Island.unity" };
+let lfsDone = 0;
+function setScen(s) {
+  const last = events.at(-1);
+  if (last?.live) last.live = false;
+  scen = s; lfsDone = 0;
+  if (EVN[s]) range = 60;
+  if (EVN[s]) events.push({ at: clock, len: 1, mode: s, t: EVN[s], live: true });
+  buttons(); draw();
+}
+function tick() {
+  if (paused) return;
+  const last = events.at(-1);
+  if (last?.live) last.len++;
+  if (scen === "lfs" || scen === "push") lfsDone = (lfsDone + 1.6) % 100;
+  sample(MODES[scen] ? scen : "idle");
+  draw();
+}
+const at = (k, back = 0) => S[k][S[k].length - 1 - back] ?? 0;
+const ram = (back = 0) => at("app", back) + at("view", back) + at("git", back);
+
+/* ---------------------------------------------------------------- drawing */
+/** The last n samples in `cols` columns, each its bucket's peak so a short spike survives a long range. */
+function cols(k, n, c) {
+  const a = Array.isArray(k) ? S[k[0]].map((_, i) => k.reduce((t, x) => t + S[x][i], 0)) : S[k];
+  const src = a.slice(-n), out = [];
+  for (let i = 0; i < c; i++) out.push(Math.max(...src.slice(Math.floor((i * src.length) / c), Math.max(Math.floor((i * src.length) / c) + 1, Math.floor(((i + 1) * src.length) / c)))));
+  return out;
+}
+const poly = (v, w, h, max, top = 1) => v.map((y, i) => `${((i * w) / (v.length - 1)).toFixed(1)},${(h - 0.5 - (Math.min(max, y) / max) * (h - top - 1)).toFixed(1)}`).join(" ");
+let gid = 0;
+function heat(h) {
+  const id = `h${gid++ % 400}`;
+  return [id, `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="0" y1="${h}" x2="0" y2="0"><stop offset=".5" stop-color="var(--l2)"/><stop offset=".5" stop-color="var(--l4)"/><stop offset=".85" stop-color="var(--l4)"/><stop offset=".85" stop-color="var(--l1)"/></linearGradient>`];
+}
+function trace(v, max, color, { w = 34, h = 13, live = false } = {}) {
+  let defs = "", stroke = color;
+  if (color === "heat") { const [id, g] = heat(h); defs = g; stroke = `url(#${id})`; }
+  const p = poly(v, w - 3, h, max, 2), [ex, ey] = p.split(" ").at(-1).split(",");
+  const dot = color === "heat" ? "var(--l2)" : color;
+  return `<svg width="${w}" height="${h}" aria-hidden="true"><defs>${defs}</defs><path d="M0,${h - 0.5}H${w - 3}" stroke="var(--line)"/>
+    <polygon points="0,${h} ${p} ${w - 3},${h}" fill="${stroke}" opacity=".22"/><polyline points="${p}" fill="none" stroke="${stroke}" stroke-width="1.3" stroke-linejoin="round"/>
+    ${live ? `<circle class="halo" cx="${ex}" cy="${ey}" r="2" fill="${dot}"/>` : ""}<circle cx="${ex}" cy="${ey}" r="1.6" fill="${dot}"/></svg>`;
+}
+const nice = (m) => [1, 2, 5, 10, 20, 50, 100].find((x) => x >= m) ?? 200;
+function chart(series, w, h, max, unit) {
+  let defs = "", body = "";
+  for (const [k, color] of series) {
+    const v = cols(k, range, Math.min(range, Math.round(w / 3)));
+    let c = color;
+    if (color === "heat") { const [id, g] = heat(h); defs += g; c = `url(#${id})`; }
+    const p = poly(v, w, h, max, 2);
+    body += `<polygon points="0,${h} ${p} ${w},${h}" fill="${c}" opacity=".14"/><polyline points="${p}" fill="none" stroke="${c}" stroke-width="1.6" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`;
+  }
+  const x = hover === null ? "" : `<path d="M${(hover * w).toFixed(1)},0V${h}" stroke="var(--fg)" opacity=".55" vector-effect="non-scaling-stroke"/>`;
+  return `<svg class="ch" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" preserveAspectRatio="none"><defs>${defs}</defs>
+    <path d="M0,1.5H${w}M0,${h / 2}H${w}M0,${h - 0.5}H${w}" stroke="var(--line)" vector-effect="non-scaling-stroke"/>${body}${series.length > 1 ? `<path d="M0,${h - 0.5}H${w}" stroke="var(--line)" stroke-width="3" vector-effect="non-scaling-stroke"/>` : ""}${x}</svg>`;
+}
+const back = () => (hover === null ? 0 : Math.min(range - 1, Math.round((1 - hover) * (range - 1))));
+const ago = (b) => { const s = b * 2; return s === 0 ? "now" : s < 60 ? `${s} s ago` : `${Math.floor(s / 60)} min ${s % 60 ? `${s % 60} s ` : ""}ago`; };
+const RANGES = [[60, "2 min"], [450, "15 min"], [1800, "1 h"]];
+const evCol = { scene: "var(--l4)", lfs: "var(--dn)", push: "var(--up)", merge: "var(--l2)" };
+function evs() {
+  const from = clock - range;
+  return events.map((e) => ({ ...e, a: Math.max(0, (e.at - from) / range), b: Math.min(1, (e.at + e.len - from) / range) })).filter((e) => e.b > 0);
+}
+const evAt = () => { const i = clock - back(); return events.findLast((e) => i >= e.at && i <= e.at + e.len + 1); };
+function evLane(w, h) {
+  return `<svg class="ch" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><path d="M0,${h / 2}H${w}" stroke="var(--line)"/>${evs().map((e) => {
+    const x = e.a * w, ww = Math.max(5, (e.b - e.a) * w);
+    return `<rect x="${Math.min(x, w - ww)}" y="2" width="${ww}" height="${h - 4}" rx="2.5" fill="${evCol[e.mode]}"/>`; }).join("")}</svg>`;
+}
+
+const drum = () => {
+  const f = Math.min(1, cache / 1024), y = 13 - f * 9.5;
+  return `<svg width="12" height="13" viewBox="0 0 16 17" aria-hidden="true"><path d="M2.5 ${y}V13c0 1.2 2.5 2.2 5.5 2.2s5.5-1 5.5-2.2V${y}z" fill="${f > 0.9 ? "var(--l4)" : "var(--l0)"}" opacity=".6"/>
+    <g fill="none" stroke="currentColor" stroke-width="1.4"><ellipse cx="8" cy="3.5" rx="5.5" ry="2"/><path d="M2.5 3.5V13c0 1.2 2.5 2.2 5.5 2.2s5.5-1 5.5-2.2V3.5"/></g></svg>`;
+};
+const arrows = (d, u) => `<svg width="11" height="12" viewBox="0 0 11 12" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  <path d="M3 1.5v8.5M1 8l2 2 2-2" stroke="${d ? "var(--dn)" : "currentColor"}"/><path d="M8 10.5V2M6 4l2-2 2 2" stroke="${u ? "var(--up)" : "currentColor"}"/></svg>`;
+const pct = (l) => { const t = l.reduce((n, x) => n + x[2], 0); return l.map(([n, c, v]) => [n, c, v, (v / t) * 100]); };
+const p1 = (x) => (x > 0 && x < 0.1 ? "<0.1" : x.toFixed(1));
+const bar = (l, cls) => `<span class="${cls}">${pct(l).map(([n, c, , p]) => `<i style="flex:${p} 0 0;background:${C(c)}" data-tip="${n}|${p1(p)} %"></i>`).join("")}</span>`;
+
+/* right-hand cluster pieces, redrawn each tick inside stable buttons */
+const isLib = () => scen === "library", off = () => scen === "offline";
+const P = {
+  lang: () => (isLib() ? null : `${bar(BOAT.code, "lb")}<span class="t-lang">C# <span class="n">71%</span></span>`),
+  cpu: () => { const v = at("cpu"); return `<span class="k">CPU</span><span class="tr-cpu">${trace(S.cpu.slice(-20), 100, "heat", { live: v > 20 })}</span><span class="n w-cpu ${v > 85 ? "burn" : v > 50 ? "hot" : ""}">${Math.round(v)}%</span>`; },
+  ram: () => `<span class="k">RAM</span><span class="tr-ram">${trace(cols(["app", "view", "git"], 150, 20), Math.max(700, ram() * 1.15), "var(--ram)")}</span><span class="n w-ram">${fmt(ram())}</span>`,
+  ramPlain: () => `<span class="k">RAM</span><span class="n">${fmt(ram())}</span>`,
+  net: () => netPiece(true), netPlain: () => netPiece(false),
+  cache: () => `${drum()}<span class="n w-cache">${isLib() ? "6.2 GB" : fmt(cache)}</span>`,
+  topLang: () => (isLib() ? null : `<span class="sw" style="background:${C("orange")}"></span>Rust <span class="n">50%</span>`),
+  pulse: () => pulsePiece(),
+};
+function netPiece(tr) {
+  const d = at("dn"), u = at("up"), dn = d > 0.05, up = u > 0.05, live = dn || up;
+  const col = up && u > d ? "up" : "dn", v = up && u > d ? u : d;
+  if (off()) return `${arrows(0, 0)}<span class="n w-net dim">offline</span>`;
+  return `${arrows(dn, up)}${tr && live ? `<span class="tr-net">${trace(S[col].slice(-20), nice(Math.max(...S[col].slice(-20)) * 1.1), `var(--${col})`, { live: true })}</span>` : ""}
+    <span class="n w-net${live ? "" : " dim"}">${live ? `${v.toFixed(1)} MB/s` : `${fmt(today.dn + today.up)} today`}</span>`;
+}
+function pulseSvg(w, h, n) {
+  const mid = Math.round(h * 0.55), c = cols("cpu", n, 40), m = nice(Math.max(1, ...S.dn.slice(-n), ...S.up.slice(-n)));
+  const [id, g] = heat(mid), p = poly(c, w, mid, 100, 1), bw = w / 40;
+  const d = cols("dn", n, 40), u = cols("up", n, 40), low = h - mid - 1;
+  const x = hover === null || w < 200 ? "" : `<path d="M${hover * w},0V${h}" stroke="var(--fg)" opacity=".55"/>`;
+  return `<svg class="${w > 200 ? "ch" : ""}" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><defs>${g}</defs><polygon points="0,${mid} ${p} ${w},${mid}" fill="url(#${id})" opacity=".25"/>
+    <polyline points="${p}" fill="none" stroke="url(#${id})" stroke-width="1.4" stroke-linejoin="round"/><path d="M0,${mid + 0.5}H${w}" stroke="var(--line)"/>
+    ${d.map((v, i) => { const s = Math.max(v, u[i]), hh = (s / m) * low; return s > 0.05 ? `<rect x="${i * bw + 0.5}" y="${mid + 1.5}" width="${Math.max(1.5, bw - 1)}" height="${Math.max(1, hh)}" fill="var(--${u[i] > v ? "up" : "dn"})"/>` : ""; }).join("")}${x}</svg>`;
+}
+function headline() {
+  const c = at("cpu"), d = at("dn"), u = at("up");
+  if (off()) return ["NET", "offline", ""];
+  if (Math.max(d, u) > 0.05) return [u > d ? "UP" : "DOWN", `${Math.max(d, u).toFixed(1)} MB/s`, ""];
+  if (c > 50) return ["CPU", `${Math.round(c)}%`, c > 85 ? "burn" : "hot"];
+  return ["RAM", fmt(ram()), ""];
+}
+function pulsePiece() { const [k, v, c] = headline(); return `${pulseSvg(112, 19, 60)}<span class="k" style="width:4ch;text-align:right">${k}</span><span class="n ${c}" style="width:9ch;text-align:left">${v}</span>`; }
+
+/* ---------------------------------------------------------------- windows */
+const CLUSTER = {
+  A: [["lang", "lang", "Languages"], ["cpu", "cpu", "CPU"], ["ram", "ram", "Memory"], ["net", "net", "Network"], ["cache", "cache", "Caches"]],
+  B: [["pulse", "pulse", "Vitals"]],
+  C: [["cpu", "tl", "CPU"], ["ramPlain", "tl", "Memory"], ["netPlain", "tl", "Network"], ["cache", "cache", "Caches"]],
+  D: [["cpu", null, "CPU"], ["ramPlain", null, "Memory"], ["netPlain", null, "Network"], ["cache", null, "Caches"], ["topLang", "page", "Languages"]],
+};
+const openIn = { A: "cpu", B: "pulse", C: "tl", D: "page" };
+const cluster = (w) => `<div class="cl">${CLUSTER[w].map(([p, o, t]) => `<button class="g g-${p.replace("Plain", "")}${o ? "" : " plain"}" data-p="${p}" data-o="${o ?? ""}" data-w="${w}" aria-label="${t}"></button>`).join("")}</div>`;
+const rowsBack = `<div class="back" aria-hidden="true"><div class="rows">${Array.from({ length: 24 }, (_, i) => `<div class="r"><i style="width:${120 + ((i * 73) % 230)}px"></i><i style="width:52px;margin-left:auto"></i></div>`).join("")}</div>
+  <div class="insp">${Array.from({ length: 13 }, (_, i) => `<i style="width:${90 + ((i * 47) % 150)}px"></i>`).join("")}</div></div>`;
+const segRange = `<span class="seg" role="group" aria-label="Range">${RANGES.map(([n, t]) => `<button data-range="${n}">${t}</button>`).join("")}</span>`;
+const chartRow = (id, name) => `<div class="row" data-row="${id}"><div class="t"><span class="nm">${name}</span><span class="d" data-x="${id}-d"></span><span class="val" data-x="${id}-v"></span></div><div data-x="${id}-c"></div></div>`;
+
+const POP = {
+  A: `<div class="pop" data-pop="vitals" style="width:364px"><div class="ph"><b>Vitals</b><span class="sp"></span>${segRange}</div>
+      <div>${chartRow("cpu", "CPU")}${chartRow("ram", "Memory")}${chartRow("net", "Network")}
+      <div class="row"><div data-x="ev"></div><div class="when"><span data-x="when"></span><span data-x="evname"></span></div></div></div>
+      <div class="hr"></div>
+      <div class="kv"><span data-x="today-l"></span><b data-x="today-v"></b><span class="m">Most of it: LFS download</span><b class="m" data-x="biggest"></b></div>
+      <div class="hr"></div>
+      <div class="row" data-row="cache"><div class="t" style="align-items:center"><span class="nm">Caches</span><span class="d" data-x="cache-d"></span><button class="btn bad" data-clear style="margin-left:auto"></button></div><div class="meter" style="margin-top:4px"><i data-x="cache-m"></i></div></div></div>
+    <div class="pop" data-pop="lang" style="width:320px">${compo(BOAT, "code", true)}</div>`,
+  B: `<div class="pop" data-pop="pulse" style="width:300px"><div class="ph"><b data-x="hd" style="font:600 20px var(--display)"></b><span class="sub" data-x="hdk"></span><span class="sp"></span>${segRange}</div>
+      <div data-x="bigpulse"></div><div class="when"><span data-x="when"></span><span data-x="evname"></span></div>
+      <div class="kv"><span>CPU</span><b data-x="cpu-v"></b><span>Memory</span><b data-x="ram-v"></b><span><i class="key" style="background:var(--dn)"></i>Down <span class="m">/</span> <i class="key" style="background:var(--up)"></i>up</span><b data-x="net-v"></b><span>Moved today</span><b data-x="today-v"></b></div>
+      <div class="ph"><span>Caches</span><span class="sp"></span><button class="btn bad" data-clear></button></div></div>`,
+  C: "", D: "",
+};
+const DRAWER = `<div class="drawer" data-pop="tl"><div class="ph"><span class="seg"><button data-noop>Jobs</button><button class="on" data-noop>Timeline</button></span><span class="when"><span data-x="when"></span><span data-x="evname"></span></span><span class="sp"></span>${segRange}</div>
+  <div class="lane"><div class="lbl"><b>Jobs</b></div><div data-x="jobs"></div></div>
+  <div class="lane"><div class="lbl"><b>CPU</b><span data-x="cpu-v"></span></div><div data-x="cpu-w"></div></div>
+  <div class="lane"><div class="lbl"><b>Memory</b><span data-x="ram-v"></span></div><div data-x="ram-w"></div></div>
+  <div class="lane"><div class="lbl"><b>Network</b><span data-x="net-v"></span></div><div data-x="net-w"></div></div>
+  <div class="lane"><div></div><div class="faint" style="display:flex;gap:12px"><span><i class="key" style="background:var(--c-violet)"></i>app</span><span><i class="key" style="background:var(--c-aqua)"></i>window</span><span><i class="key" style="background:var(--c-yellow)"></i>git</span><span><i class="key" style="background:var(--dn)"></i>down</span><span><i class="key" style="background:var(--up)"></i>up</span></div></div></div>`;
+
+function compo(r, mode, sw) {
+  const l = pct(mode === "code" ? r.code : r.files), top = l.reduce((n, x) => n + x[2], 0);
+  return `<div class="ph"><b>${r.name}</b><span class="sub">${fmt(top)}</span><span class="sp"></span>${sw ? `<span class="seg" data-compo="${r.name}"><button data-m="code" class="${mode === "code" ? "on" : ""}">Code</button><button data-m="files" class="${mode === "files" ? "on" : ""}">Files</button></span>` : ""}</div>
+    ${bar(mode === "code" ? r.code : r.files, "big")}
+    <div class="legend">${l.map(([n, c, v, p]) => `<div class="li"><span class="sw" style="background:${C(c)}"></span><span>${n}</span><span class="z">${fmt(v)}</span><b>${p1(p)} %</b></div>`).join("")}</div>
+    <div class="faint">${mode === "code" ? r.codeNote : r.filesNote}</div>`;
+}
+
+/* D's page */
+const DAYS = (() => { const o = []; for (let d = new Date(Date.UTC(2026, 10, 21)); d <= new Date(Date.UTC(2026, 11, 27)); d.setUTCDate(d.getUTCDate() + 1)) o.push(d.toISOString().slice(5, 10)); return o; })();
+const MON = { 11: "Nov", 12: "Dec" }, day = (d) => `${+d.slice(3)} ${MON[+d.slice(0, 2)]}`;
+const GCOL = ["orange", "blue", "pink", "rest"], GNAME = ["Rust", "TypeScript", "Svelte", "Other"];
+function grow(w, h) {
+  const n = DAYS.length - 1, max = 6.5e6, x = (d) => (DAYS.indexOf(d) / n) * (w - 34), y = (v) => h - 18 - (v / max) * (h - 26);
+  let out = "", base = GROW.map(() => 0);
+  for (let s = 0; s < 4; s++) {
+    const top = GROW.map((g, i) => base[i] + g[s + 1]);
+    out += `<polygon points="${GROW.map((g, i) => `${x(g[0])},${y(top[i])}`).join(" ")} ${GROW.map((g, i) => `${x(g[0])},${y(base[i])}`).reverse().join(" ")}" fill="${C(GCOL[s])}" stroke="var(--panel)" stroke-width="1.5"/>`;
+    base = top;
+  }
+  const grid = [0, 2, 4, 6].map((m) => `<path d="M0,${y(m * 1048576)}H${w - 34}" stroke="var(--line)"/><text x="${w - 30}" y="${y(m * 1048576) + 4}" font-size="10.5" fill="var(--muted)">${m} MB</text>`).join("");
+  const ticks = ["11-21", "12-01", "12-11", "12-21"].map((d) => `<text x="${x(d)}" y="${h - 4}" font-size="10.5" fill="var(--muted)">${day(d)}</text>`).join("");
+  return `<svg class="grow" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" style="max-width:100%;height:auto;cursor:crosshair">${grid}${out}${ticks}<path class="xh" d="" stroke="var(--fg)" opacity=".6"/></svg>`;
+}
+const growLegend = `<div class="faint" style="display:flex;gap:12px">${GNAME.map((n, i) => `<span><i class="sw" style="background:${C(GCOL[i])};vertical-align:-1px"></i> ${n}</span>`).join("")}</div>`;
+function commits(w, h) {
+  const bw = w / DAYS.length;
+  return `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" style="max-width:100%;height:auto"><path d="M0,${h - 16.5}H${w}" stroke="var(--line)"/>${DAYS.map((d, i) => { const v = COMMITS[d] ?? 0, hh = (v / 54) * (h - 22);
+    return `<g data-tip="${day(d)}|${v} commits"><rect x="${i * bw}" y="0" width="${bw}" height="${h - 16}" fill="transparent"/>${v ? `<path d="M${i * bw + 1},${h - 17}v${-Math.max(1, hh - 2)}q0,-2 2,-2h${bw - 6}q2,0 2,2v${Math.max(1, hh - 2)}z" fill="var(--c-blue)"/>` : ""}</g>`; }).join("")}
+    ${["11-21", "12-01", "12-11", "12-21"].map((d) => `<text x="${DAYS.indexOf(d) * bw}" y="${h - 3}" font-size="10.5" fill="var(--muted)">${day(d)}</text>`).join("")}</svg>`;
+}
+const PAGE = `<div class="page">
+  <div class="tile" style="grid-column:span 4"><h4>Languages <span>${fmt(5.918)}</span></h4>${compo(GITGUD, "code", false).replace(/<div class="ph">.*?<\/div>/, "")}</div>
+  <div class="tile" style="grid-column:span 8"><h4>How they grew <span>21 Nov – 27 Dec</span></h4>${grow(650, 150)}${growLegend}</div>
+  <div class="tile" style="grid-column:span 4"><h4>Tracked files <span>${fmt(31.9)}</span></h4>${compo(GITGUD, "files", false).replace(/<div class="ph">.*?<\/div>/, "")}</div>
+  <div class="tile" style="grid-column:span 4"><h4>Commits per day <span>busiest: 54</span></h4>${commits(310, 118)}<div class="faint">${Object.values(COMMITS).reduce((a, b) => a + b, 0)} commits in ${DAYS.length} days</div></div>
+  <div class="tile" style="grid-column:span 4"><h4>Most changed <span>commits</span></h4>${CHURN.map(([p, n]) => `<div class="hb"><span class="p" title="${p}">${p}</span><span class="m"><i style="width:${n / 0.99}%"></i></span><b>${n}</b></div>`).join("")}</div>
+  <div class="tile" style="grid-column:span 12"><h4>On this disk <span>37.5 GB</span></h4>
+    <div class="kv" style="grid-template-columns:auto auto 1fr;gap:2px 14px"><span>Build output, ignored (<code style="font-size:11.5px">target/</code>)</span><b>37 GB</b><span class="m">safe to delete, the next build makes it again</span>
+    <span>Packages, ignored (<code style="font-size:11.5px">node_modules/</code>)</span><b>344 MB</b><span></span><span>Git's own data (<code style="font-size:11.5px">.git/</code>)</span><b>84 MB</b><span></span><span>Your files</span><b>32 MB</b><span></span></div></div>
+  </div>`;
+
+for (const w of $$("[data-win]")) {
+  const id = w.dataset.win;
+  const edge = id === "B" ? `<div class="edge" style="position:absolute;left:0;right:0;top:-3px;height:3px;display:flex;gap:2px" data-edge>${pct(BOAT.code).map(([n, c, , p]) => `<i style="flex:${p} 0 0;background:${C(c)}" data-tip="${n}|${p1(p)} %"></i>`).join("")}</div>` : "";
+  w.innerHTML = `${id === "D" ? PAGE : rowsBack}${id === "C" ? DRAWER : ""}${POP[id]}<div class="strip">${edge}<div class="left"></div>${cluster(id)}</div>`;
+}
+for (const z of $$("[data-zoom]")) z.innerHTML = cluster(z.dataset.zoom);
+
+/* ---------------------------------------------------------------- composition gallery */
+const fig = (cap, html, w = 320) => `<figure><div class="pop still" style="width:${w}px">${html}</div><figcaption>${cap}</figcaption></figure>`;
+$("#L1").innerHTML = fig("BoatAttack, invented", compo(BOAT, "code", false)) + fig("gitgud, real", compo(GITGUD, "code", false));
+$("#L2").innerHTML = fig("BoatAttack, invented", `<div data-c="BoatAttack" style="display:contents">${compo(BOAT, "files", true)}</div>`) + fig("gitgud, real", `<div data-c="gitgud" style="display:contents">${compo(GITGUD, "files", true)}</div>`);
+const MAP = [["Textures/Environment", "blue", 812], ["Textures/Boats", "blue", 498], ["Lightmaps", "blue", 451], ["Models/Island", "orange", 402], ["Models/Boats", "orange", 223], ["Audio/Music", "violet", 241], ["Audio/SFX", "violet", 76], ["Scenes", "aqua", 128], ["Prefabs", "aqua", 46], ["Other", "rest", 88], ["Scripts", "yellow", 4]];
+/** Slices the list into rows whose tiles stay close to square. */
+function treemap(items, x, y, w, h) {
+  if (!items.length) return [];
+  const total = items.reduce((n, i) => n + i[2], 0), side = Math.min(w, h), k = (w * h) / total;
+  let best = Infinity, n = 1;
+  for (let i = 1; i <= items.length; i++) {
+    const sum = items.slice(0, i).reduce((a, b) => a + b[2], 0) * k, t = sum / side;
+    const worst = Math.max(...items.slice(0, i).map((b) => { const l = (b[2] * k) / t; return Math.max(l / t, t / l); }));
+    if (worst > best) break;
+    best = worst; n = i;
+  }
+  const row = items.slice(0, n), sum = row.reduce((a, b) => a + b[2], 0) * k, t = sum / side, out = [];
+  let o = 0;
+  for (const it of row) { const l = (it[2] * k) / t; out.push(w >= h ? [it, x, y + o, t, l] : [it, x + o, y, l, t]); o += l; }
+  return out.concat(w >= h ? treemap(items.slice(n), x + t, y, w - t, h) : treemap(items.slice(n), x, y + t, w, h - t));
+}
+const inkOn = (c) => (document.documentElement.classList.contains("dark") ? (c === "rest" ? "#fff" : "#10141b") : c === "violet" || c === "blue" ? "#fff" : "#10141b");
+const map = () => `<div class="ph"><b>BoatAttack</b><span class="sub">2.9 GB</span></div><svg width="560" height="250" style="max-width:100%" viewBox="0 0 560 250">${treemap([...MAP].sort((a, b) => b[2] - a[2]), 0, 0, 560, 250).map(([[n, c, v], x, y, w, h]) =>
+  `<g data-tip="${n}|${fmt(v)}"><rect x="${x + 1}" y="${y + 1}" width="${Math.max(1, w - 2)}" height="${Math.max(1, h - 2)}" rx="3" fill="${C(c)}"/>${w > n.length * 6.2 + 12 && h > 34 ? `<text x="${x + 8}" y="${y + 17}" font-size="12" font-weight="600" fill="${inkOn(c)}">${n}</text><text x="${x + 8}" y="${y + 31}" font-size="11" fill="${inkOn(c)}">${fmt(v)}</text>` : ""}</g>`).join("")}</svg>
+  <div class="faint" style="display:flex;gap:12px;flex-wrap:wrap">${BOAT.files.map(([n, c]) => `<span><i class="sw" style="background:${C(c)};vertical-align:-1px"></i> ${n}</span>`).join("")}</div>`;
+const drawMap = () => ($("#L3").innerHTML = fig("BoatAttack, invented", map(), 586));
+drawMap();
+$("#L4").innerHTML = fig("gitgud, real, 21 Nov – 27 Dec", `<div class="ph"><b>gitgud</b><span class="sub">languages by size</span></div>${grow(640, 200)}${growLegend}`, 666);
+const NOCODE = { name: "sound-library", code: [["Nothing", "rest", 1]], files: [["Audio", "violet", 8420], ["Other", "rest", 12]], filesNote: "1,102 files · no code found, so it opens on Files and the switch goes away" };
+const MANY = { name: "tools-mono", code: [["Python", "violet", 4.1], ["C++", "aqua", 2.2], ["Go", "yellow", 1.4], ["Other", "rest", 1.9]], codeNote: "2,310 files · 14 languages: the three biggest, then Other" };
+$("#Ledge").innerHTML = fig("no code at all", compo(NOCODE, "files", false)) + fig("many languages", compo(MANY, "code", false)) +
+  fig("being read, first time only", `<div class="ph"><b>BoatAttack</b><span class="sub">reading 6,204 files…</span></div><span class="big"><i style="flex:1;background:var(--line)"></i></span>`);
+
+$("#ex").innerHTML = [
+  ["E1", "Cause marks", "What gitgud was doing, under every history chart: \"LFS download\", \"3D: Main.unity\". Drawn in A and C.", "small", 1],
+  ["E2", "Network totals", "Down and up per repo, today and over 30 days. Answers \"what ate 2 GB on the hotspot?\"", "medium", 1],
+  ["E3", "Choose your stats", "Right-click the corner to show or hide each stat, and trade a trace for a plain number.", "small", 1],
+  ["E4", "Disk space", "The size of ignored folders: a Unity repo's Library/, gitgud's own target/ (37 GB on this PC). Measured on demand only, since it walks the disk.", "medium", 1],
+  ["E5", "Connection check", "Time to reach the remote, taken from the last fetch, and \"offline\" as soon as one fails.", "small", 0],
+  ["E6", "Copy for a bug report", "One button: version, last hour's peaks, slowest jobs, cache sizes. No paths or repo names.", "small", 0],
+  ["E7", "Language as a filter", "Click C# to see only the changed files, or history, that touch C#.", "large", 0],
+  ["E8", "Slow job hint", "A job that takes three times its usual time says so in the strip.", "medium", 0],
+].map(([a, b, c, d, p]) => `<tr><td>${a}</td><td>${b}</td><td>${c}</td><td>${d}</td><td>${p ? '<span class="tag t-pick">Claude\'s pick</span>' : ""}</td></tr>`).join("");
+
+/* ---------------------------------------------------------------- live update */
+const put = (r, k, v) => $$(`[data-x="${k}"]`, r).forEach((e) => (e.innerHTML = v));
+function draw() {
+  for (const b of $$("[data-p]")) { const h = P[b.dataset.p](); b.hidden = h === null; if (h !== null) b.innerHTML = h; b.classList.toggle("on", !!b.closest(".strip") && openIn[b.dataset.w] === b.dataset.o && !!b.dataset.o && b.dataset.w !== "C"); }
+  $$("[data-edge]").forEach((e) => (e.style.display = isLib() ? "none" : "flex"));
+  const lft = isLib() ? "25 repositories · refreshed for visible rows" : scen === "lfs" ? `<b>↓ LFS download · ${Math.round(lfsDone)}%</b><span class="bar"><i style="width:${lfsDone}%"></i></span>` :
+    scen === "push" ? `<b>↑ Push · ${Math.round(lfsDone)}%</b><span class="bar"><i style="width:${lfsDone}%"></i></span>` : scen === "scene" ? "<b>Opening Island.unity…</b>" : off() ? "● ↑1 against origin/main · last fetch failed, 4 min ago" : "● ↑1 ↓0 against origin/main · fetched 2 min ago";
+  $$(".win .left").forEach((e) => (e.innerHTML = e.closest('[data-win="D"]') && !lft.startsWith("<b") && !isLib() ? "● up to date with origin/dev · fetched 2 min ago" : lft));
+
+  const b = back(), ev = evAt();
+  for (const w of $$("[data-win]")) {
+    const id = w.dataset.win;
+    if (id === "D") continue;
+    const cpu = at("cpu", b), d = at("dn", b), u = at("up", b);
+    put(w, "cpu-v", `${cpu.toFixed(cpu < 10 ? 1 : 0)} %`);
+    put(w, "ram-v", fmt(ram(b)));
+    put(w, "net-v", `↓ ${d > 0.05 ? d.toFixed(1) : 0} ↑ ${u > 0.05 ? u.toFixed(1) : 0} MB/s`);
+    put(w, "when", hover === null ? `now · last ${RANGES.find((r) => r[0] === range)[1]}` : ago(b));
+    put(w, "evname", ev && (hover !== null || ev.live) ? ev.t : hover === null ? "hover to read back" : "");
+    put(w, "today-v", `↓ ${fmt(today.dn)} ↑ ${fmt(today.up)}`);
+    $$("[data-range]", w).forEach((x) => x.classList.toggle("on", +x.dataset.range === range));
+    $$("[data-clear]", w).forEach((x) => { x.textContent = cache > 0 ? `Clear ${fmt(cache)}` : "✓ Cleared"; x.classList.toggle("bad", cache > 0); x.disabled = cache === 0; });
+    const rmax = Math.max(512, Math.ceil((Math.max(...cols(["app", "view", "git"], range, 60)) * 1.1) / 512) * 512), nmax = nice(Math.max(...S.dn.slice(-range), ...S.up.slice(-range), 0.6));
+    if (id === "A") {
+      const W = 338;
+      put(w, "cpu-d", "0–100 %"); put(w, "ram-d", `app ${Math.round(at("app", b))} · window ${Math.round(at("view", b))} · git ${Math.round(at("git", b))}`);
+      put(w, "net-d", `<i class="key" style="background:var(--dn)"></i>down <i class="key" style="background:var(--up);margin-left:6px"></i>up · to ${nmax} MB/s`);
+      put(w, "cpu-c", chart([["cpu", "heat"]], W, 44, 100)); put(w, "ram-c", chart([[["app", "view", "git"], "var(--ram)"]], W, 36, rmax)); put(w, "net-c", chart([["dn", "var(--dn)"], ["up", "var(--up)"]], W, 36, nmax));
+      put(w, "ev", evLane(W, 12)); put(w, "today-l", isLib() ? "Moved today in every repo" : "Moved today in this repo"); put(w, "biggest", fmt(today.lfs));
+      put(w, "cache-d", `${Math.round((cache / 1024) * 100)} % of 1 GB`); $$('[data-x="cache-m"]', w).forEach((e) => (e.style.width = `${(cache / 1024) * 100}%`));
+      const o = openIn.A;
+      $('[data-pop="vitals"]', w).hidden = !o || o === "lang"; $('[data-pop="lang"]', w).hidden = o !== "lang" || isLib();
+      $$("[data-row]", w).forEach((r) => r.classList.toggle("on", r.dataset.row === o));
+    }
+    if (id === "B") { const [k, v] = headline(); put(w, "hd", v); put(w, "hdk", `${k.toLowerCase()} now`); put(w, "bigpulse", pulseSvg(276, 96, range)); $('[data-pop="pulse"]', w).hidden = !openIn.B; }
+    if (id === "C") {
+      $('[data-pop="tl"]', w).hidden = openIn.C !== "tl";
+      const W = Math.max(200, w.clientWidth - 152);
+      put(w, "cpu-w", chart([["cpu", "heat"]], W, 38, 100)); put(w, "net-w", chart([["dn", "var(--dn)"], ["up", "var(--up)"]], W, 38, nmax));
+      put(w, "ram-w", stacked(W, 38, rmax));
+      put(w, "jobs", `<svg class="ch" width="${W}" height="20" viewBox="0 0 ${W} 20"><path d="M0,19.5H${W}" stroke="var(--line)"/>${evs().map((e) => { const x = Math.min(e.a * W, W - 6), ww = Math.max(6, (e.b - e.a) * W), fit = ww > e.t.length * 6 + 10;
+        return `<rect x="${x}" y="1" width="${ww}" height="16" rx="3" fill="${evCol[e.mode]}" opacity="${fit ? .28 : .9}"/>${fit ? `<text x="${x + 6}" y="13" font-size="11" fill="var(--fg)">${e.t}</text>` : ""}`; }).join("")}</svg>`);
+    }
+  }
+}
+function stacked(w, h, max) {
+  const n = Math.min(range, Math.round(w / 3)), ks = [["app", "violet"], ["view", "aqua"], ["git", "yellow"]];
+  let base = Array(n).fill(0), out = "";
+  const y = (v) => h - 0.5 - (v / max) * (h - 3), x = (i) => (i * w) / (n - 1);
+  for (const [k, c] of ks) { const v = cols(k, range, n), top = v.map((a, i) => a + base[i]); const b0 = base;
+    out += `<polygon points="${top.map((t, i) => `${x(i).toFixed(1)},${y(t).toFixed(1)}`).join(" ")} ${b0.map((t, i) => `${x(i).toFixed(1)},${y(t).toFixed(1)}`).reverse().join(" ")}" fill="${C(c)}" opacity=".75"/>`; base = top; }
+  return `<svg class="ch" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${out}<path d="M0,${h - 0.5}H${w}" stroke="var(--line)"/>${hover === null ? "" : `<path d="M${hover * w},0V${h}" stroke="var(--fg)" opacity=".55"/>`}</svg>`;
+}
+
+/* ---------------------------------------------------------------- controls */
+let width = "";
+const WID = [["", "Full width"], ["760px", "760 px"], ["600px", "600 px"]];
+function buttons() {
+  $("#scen").innerHTML = SCEN.map(([k, t]) => `<button class="b${k === scen ? " on" : ""}" data-s="${k}" aria-pressed="${k === scen}">${t}</button>`).join("");
+  $("#wid").innerHTML = WID.map(([k, t]) => `<button class="b${k === width ? " on" : ""}" data-wd="${k}" aria-pressed="${k === width}">${t}</button>`).join("");
+}
+document.addEventListener("click", (e) => {
+  const t = e.target.closest("button");
+  if (!t) return;
+  if (t.dataset.s) setScen(t.dataset.s);
+  else if (t.dataset.wd !== undefined) { width = t.dataset.wd; $$('[data-win]:not([data-win="D"])').forEach((w) => (w.style.width = width)); buttons(); draw(); }
+  else if (t.id === "theme") { const dark = document.documentElement.classList.toggle("dark"); t.textContent = dark ? "Light theme" : "Dark theme"; drawMap(); draw(); }
+  else if (t.id === "pause") { paused = !paused; t.textContent = paused ? "Play" : "Pause"; }
+  else if (t.dataset.range) { range = +t.dataset.range; hover = null; draw(); }
+  else if (t.dataset.clear !== undefined) { cache = 0; draw(); }
+  else if (t.dataset.m) {
+    const seg = t.closest("[data-compo]"), box = seg.closest("[data-c], [data-pop]"), r = seg.dataset.compo === "gitgud" ? GITGUD : BOAT;
+    box.innerHTML = compo(r, t.dataset.m, true);
+  } else if (t.dataset.o && t.closest(".strip") && t.dataset.w !== "D") { const w = t.dataset.w; openIn[w] = openIn[w] === t.dataset.o ? null : t.dataset.o === "cache" && w === "C" ? openIn[w] : t.dataset.o; draw(); }
+});
+const tip = $("#tip");
+document.addEventListener("pointermove", (e) => {
+  const ch = e.target.closest?.(".ch");
+  if (ch) { const r = ch.getBoundingClientRect(); hover = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)); draw(); }
+  else if (hover !== null) { hover = null; draw(); }
+  const g = e.target.closest?.(".grow"), m = e.target.closest?.("[data-tip]");
+  $$(".grow .xh").forEach((p) => p.setAttribute("d", ""));
+  if (g) {
+    const r = g.getBoundingClientRect(), vb = g.viewBox.baseVal, f = Math.min(1, Math.max(0, (((e.clientX - r.left) / r.width) * vb.width) / (vb.width - 34))), i = f * (DAYS.length - 1);
+    const p = GROW.reduce((a, c) => (Math.abs(DAYS.indexOf(c[0]) - i) < Math.abs(DAYS.indexOf(a[0]) - i) ? c : a)), x = (DAYS.indexOf(p[0]) / (DAYS.length - 1)) * (vb.width - 34);
+    $(".xh", g).setAttribute("d", `M${x},4V${vb.height - 18}`);
+    tip.innerHTML = `<div class="faint">${day(p[0])}</div>${GNAME.map((n, k) => `<div><i class="key" style="background:${C(GCOL[k])}"></i><b>${fmt(p[k + 1] / 1048576)}</b> ${n}</div>`).join("")}`;
+  } else if (m) { const [n, v] = m.dataset.tip.split("|"); tip.innerHTML = `<b>${v}</b> ${n}`; }
+  tip.hidden = !g && !m;
+  if (!tip.hidden) { tip.style.left = `${Math.min(innerWidth - tip.offsetWidth - 8, e.clientX + 12)}px`; tip.style.top = `${Math.max(4, e.clientY - tip.offsetHeight - 12)}px`; }
+});
+document.documentElement.addEventListener("pointerleave", () => { hover = null; tip.hidden = true; draw(); });
+buttons();
+draw();
+setInterval(tick, 1000);
+</script>
+</body>
+</html>

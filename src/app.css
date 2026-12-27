@@ -27,6 +27,14 @@
   --l2: #009e73;
   --l3: #cc79a7;
   --l4: #e69f00;
+  /* Chart fills (R23), told apart next to each other in both themes. */
+  --c-blue: #257de0;
+  --c-orange: #f47230;
+  --c-violet: #6a4ce2;
+  --c-aqua: #00b894;
+  --c-yellow: #f2a600;
+  --c-pink: #ee7fac;
+  --c-rest: #a9b1be;
   --on-l0: #fff;
   --on-l1: #fff;
   /* The same in both themes, as the colours under them are light in both. */
@@ -95,6 +103,13 @@
   --l2: #2fd3a0;
   --l3: #e59bc8;
   --l4: #f0c040;
+  --c-blue: #338ced;
+  --c-orange: #e76624;
+  --c-violet: #9887ef;
+  --c-aqua: #00a888;
+  --c-yellow: #d28e05;
+  --c-pink: #e24d8b;
+  --c-rest: #5b6575;
   --on-l0: #0b1622;
   --on-l1: #10141b;
   --pri-bad: #c93b25;

@@ -14,7 +14,7 @@ const LFS_HEADER: &[u8] = b"version https://git-lfs.github.com/spec/v1\n";
 const LFS_HEADER_CRLF: &[u8] = b"version https://git-lfs.github.com/spec/v1\r\n";
 
 /// Blobs above this are never pointer files, so they needn't be read to know.
-const MAX_POINTER_BYTES: u64 = 512;
+pub(crate) const MAX_POINTER_BYTES: u64 = 512;
 
 /// Whether `bytes` start like an LFS pointer file (LF or CRLF line ends): a
 /// cheap test before [`parse_lfs_pointer`].

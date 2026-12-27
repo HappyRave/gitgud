@@ -59,6 +59,13 @@ const KEPT: [name: Name, change: (m: Module) => void, value: unknown, key: strin
   ["graphOrder", (m) => m.setGraphOrderPref("ancestor"), "ancestor", "gitgud.graph.order", "ancestor"],
   ["commitHistory", (m) => m.setCommitHistory("repo"), "repo", "gitgud.commit.historyScope", "repo"],
   ["changesView", (m) => m.setChangesView("tree"), "tree", "gitgud.changes.view", "tree"],
+  [
+    "stats",
+    (m) => m.setStat("ram", "hidden"),
+    { lang: "trace", cpu: "trace", ram: "hidden", net: "trace", cache: "trace" },
+    "gitgud.ui.stats",
+    '{"lang":"trace","cpu":"trace","ram":"hidden","net":"trace","cache":"trace"}',
+  ],
 ];
 
 describe("kept preferences", () => {

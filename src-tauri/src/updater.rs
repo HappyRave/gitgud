@@ -5,6 +5,7 @@ use gitgud_core::jobs::{Job, JobKind, JobSpec};
 use gitgud_core::repo::Error;
 use gitgud_core::session::Session;
 use gitgud_core::sync::lock;
+use gitgud_core::traffic::{Moved, traffic};
 use semver::Version;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, Runtime, State, Url};
@@ -277,6 +278,7 @@ pub async fn update_install<R: Runtime>(
         .download(
             |chunk, total| {
                 downloaded += chunk as u64;
+                traffic().count(None, JobKind::Update, Moved::down(chunk as u64));
                 let step = download_step(downloaded, total);
                 if shown != Some(step) {
                     shown = Some(step);

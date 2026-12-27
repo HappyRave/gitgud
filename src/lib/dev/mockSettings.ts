@@ -138,16 +138,6 @@ export function mockSettingsHandlers(ctx: MockContext) {
       loaded: false,
       publicKey: `ssh-ed25519 AAAAC3Nza ${comment}`,
     }),
-    app_stats: () => {
-      ctx.mockTick += 1;
-      const spike = ctx.mockTick % 25 > 18 ? 55 + ((ctx.mockTick * 37) % 40) : 0;
-      return {
-        cpu: Math.min(100, 1 + ((ctx.mockTick * 7) % 4) + spike),
-        appBytes: 138e6,
-        viewBytes: 296e6 + spike * 4e6,
-        gitBytes: spike ? 24e6 : 0,
-      };
-    },
     repo_caches: ({ roots }) => roots.map((root) => ctx.mockCaches.get(root) ?? mockCache(root, 0.6 + (root.length % 7) / 10)),
     clear_repo_caches: ({ root }) => {
       ctx.mockCaches.set(root, mockCache(root, 0));

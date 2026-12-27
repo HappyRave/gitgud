@@ -537,6 +537,7 @@
   <StatusStrip
     {repoId}
     root={opened?.root ?? null}
+    head={String(session.refsRevision)}
     busy={stripBusy}
     working={stripWorking}
     notice={session.notice}

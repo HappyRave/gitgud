@@ -78,6 +78,25 @@ impl Session {
         Ok(crate::caches::repo_cache(&repo))
     }
 
+    /// See [`Repo::composition`].
+    ///
+    /// # Errors
+    /// [`Error::UnknownRepo`], or as [`Repo::composition`].
+    pub fn composition(&self, id: u32) -> Result<crate::composition::Composition, Error> {
+        self.get(id)?.repo.composition()
+    }
+
+    /// See [`Repo::disk_space`]. Closing the repo or measuring it again stops it.
+    ///
+    /// # Errors
+    /// [`Error::UnknownRepo`], or as [`Repo::disk_space`].
+    pub fn disk_space(&self, id: u32) -> Result<crate::disk_space::DiskSpace, Error> {
+        let open = self.get(id)?;
+        let cancel = Cancel::default();
+        open.slot.measuring.start(&cancel);
+        open.repo.disk_space(&*self.git()?, &cancel)
+    }
+
     /// The open repo at `root`, else a fresh one, without touching the open one's caches.
     fn repo_at(&self, root: &Path) -> Result<Arc<Repo>, Error> {
         Ok(self.lookup_open_or_fresh(root, false)?.0)

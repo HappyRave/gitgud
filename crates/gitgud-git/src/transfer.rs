@@ -84,12 +84,14 @@ impl LfsDownload {
         }
     }
 
-    /// A `GIT_LFS_PROGRESS` line.
-    pub(crate) fn file(&mut self, line: &LfsProgress) {
+    /// A `GIT_LFS_PROGRESS` line. Returns the bytes it downloaded since the file's last one.
+    pub(crate) fn file(&mut self, line: &LfsProgress) -> u64 {
         let seen = self.per_file.entry(line.current_file.clone()).or_default();
         let before = *seen;
         *seen = (*seen).max(line.bytes_done);
+        let more = *seen - before;
         crate::jobs::lfs_file(line, before);
+        if line.state == "download" { more } else { 0 }
     }
 
     /// Whether a byte update is worth sending at `now`.
@@ -142,18 +144,20 @@ pub(crate) struct LfsUpload {
 }
 
 impl LfsUpload {
-    /// Records one `GIT_LFS_PROGRESS` line; returns `true` when it is an `"upload"` line.
-    pub(crate) fn file(&mut self, line: &LfsProgress) -> bool {
+    /// Records one `GIT_LFS_PROGRESS` line. Returns the bytes uploaded since the file's last one,
+    /// `None` when it isn't an `"upload"` line.
+    pub(crate) fn file(&mut self, line: &LfsProgress) -> Option<u64> {
         if line.state != "upload" {
-            return false;
+            return None;
         }
         self.files_done = self.files_done.max(line.files_done);
         self.files_total = self.files_total.max(line.files_total);
         let entry = self.per_file.entry(line.current_file.clone()).or_default();
-        crate::jobs::lfs_file(line, entry.0);
-        entry.0 = entry.0.max(line.bytes_done);
+        let before = entry.0;
+        crate::jobs::lfs_file(line, before);
+        entry.0 = before.max(line.bytes_done);
         entry.1 = entry.1.max(line.bytes_total);
-        true
+        Some(entry.0 - before)
     }
 
     pub(crate) fn due(&self, now: Instant) -> bool {
@@ -238,11 +242,16 @@ mod tests {
     fn lfs_download_sums_bytes_across_files() {
         let t0 = Instant::now();
         let mut d = LfsDownload::new(2, 2_000);
-        d.file(&lfs_line("a.png", 400));
-        d.file(&lfs_line("b.png", 100));
-        d.file(&lfs_line("a.png", 1_000));
+        assert_eq!(d.file(&lfs_line("a.png", 400)), 400);
+        assert_eq!(d.file(&lfs_line("b.png", 100)), 100);
+        assert_eq!(d.file(&lfs_line("a.png", 1_000)), 600);
         // A late, smaller line for a file never moves it back.
-        d.file(&lfs_line("a.png", 900));
+        assert_eq!(d.file(&lfs_line("a.png", 900)), 0);
+        let from_disk = LfsProgress {
+            state: "checkout".into(),
+            ..lfs_line("a.png", 1_000)
+        };
+        assert_eq!(LfsDownload::new(1, 1_000).file(&from_disk), 0);
         d.meter(1, 2);
         let p = d.progress(t0);
         assert_eq!(p.phase, "Downloading LFS files");
@@ -277,28 +286,30 @@ mod tests {
     fn lfs_upload_sums_bytes_across_uploaded_files() {
         let t0 = Instant::now();
         let mut up = LfsUpload::default();
-        assert!(!up.file(&lfs_line("ignored.bin", 100)));
-        assert!(up.file(&LfsProgress {
+        assert_eq!(up.file(&lfs_line("ignored.bin", 100)), None);
+        let more = up.file(&LfsProgress {
             state: "upload".into(),
             files_done: 1,
             files_total: 2,
             bytes_done: 300,
             bytes_total: 1_000,
             current_file: "a.bin".into(),
-        }));
+        });
+        assert_eq!(more, Some(300));
         let mid = up.progress(t0);
         assert_eq!(mid.phase, "Uploading LFS files");
         assert_eq!((mid.done, mid.total, mid.percent), (1, 2, 50));
         assert_eq!(mid.bytes.as_ref().unwrap().total, 0);
 
-        assert!(up.file(&LfsProgress {
+        let more = up.file(&LfsProgress {
             state: "upload".into(),
             files_done: 1,
             files_total: 2,
             bytes_done: 700,
             bytes_total: 1_000,
             current_file: "b.bin".into(),
-        }));
+        });
+        assert_eq!(more, Some(700));
         let with_total = up.progress(t0 + Duration::from_millis(300));
         assert_eq!(with_total.percent, 50);
         assert_eq!(with_total.bytes.as_ref().unwrap().done, 1_000);

@@ -3,17 +3,17 @@ use std::sync::{Arc, Mutex};
 
 use gitgud_core::agent_setup::AgentTarget;
 use gitgud_core::ai::{AiProviderStatus, detect_ai_providers};
-use gitgud_core::app_stats::{AppStats, ProcessMonitor};
 use gitgud_core::caches::{CacheStats, RepoCache};
+use gitgud_core::composition::Composition;
 use gitgud_core::config::RepoConfigHealth;
+use gitgud_core::disk_space::DiskSpace;
 use gitgud_core::launch::{self, Editor, Finder, LaunchTools, Terminal};
 use gitgud_core::repo::Error;
 use gitgud_core::session::{Session, TimingSample};
 use gitgud_core::sync::lock;
+use gitgud_core::traffic::{RepoTraffic, traffic};
+use gitgud_core::vitals::{Vitals, VitalsSample};
 use tauri::{AppHandle, Manager, Runtime, State};
-
-#[derive(Default)]
-pub struct Monitor(pub(crate) Mutex<Option<ProcessMonitor>>);
 
 /// Cached machine-level terminal/editor discovery (`Finder::system`), refreshed on demand by `launch_tools`.
 #[derive(Default)]
@@ -96,18 +96,37 @@ pub async fn recent_timings(session: State<'_, Session>) -> Result<Vec<TimingSam
     Ok(session.recent_timings())
 }
 
+#[derive(Debug, serde::Serialize, specta::Type)]
+pub struct VitalsNews {
+    pub samples: Vec<VitalsSample>,
+    /// What gitgud moved per repo, today and this month.
+    pub traffic: Vec<RepoTraffic>,
+}
+
+/// gitgud's load since the sample taken at `since` (Unix milliseconds), 0 for the whole last
+/// hour. The first call starts the sampling.
 #[tauri::command]
-pub async fn app_stats<R: Runtime>(app: AppHandle<R>) -> Result<AppStats, Error> {
-    crate::blocking(app, |app| {
-        let monitor = app.state::<Monitor>();
-        let mut slot = lock(&monitor.0);
-        if slot.is_none() {
-            *slot = Some(ProcessMonitor::new(std::process::id()).map_err(Error::Read)?);
-        }
-        Ok(slot.as_mut().expect("set above").sample())
+pub async fn vitals<R: Runtime>(app: AppHandle<R>, since: u64) -> Result<VitalsNews, Error> {
+    crate::blocking(app, move |app| {
+        let vitals = app.state::<Vitals>();
+        let handle = app.clone();
+        vitals
+            .record(move || {
+                handle
+                    .get_webview_window("main")
+                    .is_some_and(|w| !w.is_minimized().unwrap_or(false))
+            })
+            .map_err(Error::Read)?;
+        Ok(VitalsNews {
+            samples: vitals.since(since),
+            traffic: traffic().repos(),
+        })
     })
     .await
 }
+
+session_cmd!(repo_composition(id: u32) -> Composition => |s| s.composition(id));
+session_cmd!(repo_disk_space(id: u32) -> DiskSpace => |s| s.disk_space(id));
 
 #[tauri::command]
 pub async fn launch_tools<R: Runtime>(app: AppHandle<R>) -> Result<LaunchTools, Error> {

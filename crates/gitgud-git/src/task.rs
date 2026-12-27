@@ -10,6 +10,7 @@ use crate::jobs::LogKind;
 pub use crate::progress::{ByteProgress, Cancel, Progress};
 use crate::progress::{LfsTail, TempProgressFile};
 use crate::repo::{Error, read_err};
+use crate::traffic::{Moved, TransferMeter, count_command};
 use crate::transfer::{LfsDownload, LfsUpload};
 
 /// How often a running task checks whether it was cancelled.
@@ -91,8 +92,9 @@ impl GitCli {
             let mut u = upload.borrow_mut();
             let prev_done = u.files_done;
             let mut saw_upload = false;
-            for line in &lines {
-                saw_upload |= u.file(line);
+            for more in lines.iter().filter_map(|line| u.file(line)) {
+                saw_upload = true;
+                count_command(Some(cwd), Moved::up(more));
             }
             let now = Instant::now();
             if saw_upload && (u.files_done > prev_done || u.due(now)) {
@@ -157,6 +159,7 @@ pub(crate) fn run_lfs_download(
 ) -> Result<(), Error> {
     let download = RefCell::new(download);
     on_progress(download.borrow_mut().progress(Instant::now()));
+    let dir = cmd.get_current_dir().map(Path::to_path_buf);
     let file = TempProgressFile::create()?;
     // git-lfs draws its meter only on a terminal otherwise.
     cmd.env("GIT_LFS_FORCE_PROGRESS", "1")
@@ -172,7 +175,7 @@ pub(crate) fn run_lfs_download(
         let lines = tail.poll_all();
         let mut d = download.borrow_mut();
         for line in &lines {
-            d.file(line);
+            count_command(dir.as_deref(), Moved::down(d.file(line)));
         }
         let now = Instant::now();
         if !lines.is_empty() && d.due(now) {
@@ -239,6 +242,8 @@ pub(crate) fn run_meter(
     if cancel.is_cancelled() {
         return Err(Error::Cancelled);
     }
+    let dir = cmd.get_current_dir().map(Path::to_path_buf);
+    let mut transfer = TransferMeter::default();
     let mut tree = ProcessTree::spawn(&mut cmd).map_err(|e| command_error(args, e.to_string()))?;
     let stdout: Box<dyn Read + Send> = match tree.child.stdout.take() {
         Some(pipe) => Box::new(pipe),
@@ -262,6 +267,9 @@ pub(crate) fn run_meter(
     let mut handle_line =
         |line: String, on_progress: &mut dyn FnMut(Progress)| match parse_progress(&line) {
             Some(p) => {
+                if let Some(more) = transfer.line(&line) {
+                    count_command(dir.as_deref(), more);
+                }
                 // A meter rewrites its line: the log keeps only the finished one.
                 if line.trim_end().ends_with("done.") {
                     crate::jobs::log(LogKind::Out, || line.trim().to_owned());

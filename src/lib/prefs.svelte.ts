@@ -34,6 +34,12 @@ export type Density = "standard" | "compact";
 export type ThemeMode = "system" | "light" | "dark";
 export type ModelShading = "textured" | "changes";
 
+export type StatName = "lang" | "cpu" | "ram" | "net" | "cache";
+/** `plain` is the number without its trace or bar. */
+export type StatMode = "trace" | "plain" | "hidden";
+export const STAT_NAMES: readonly StatName[] = ["lang", "cpu", "ram", "net", "cache"];
+const STAT_MODES: readonly StatMode[] = ["trace", "plain", "hidden"];
+
 export interface PaneSizes {
   sidebarWidth: number | null;
   inspectorWidth: number | null;
@@ -197,6 +203,15 @@ const STORED = {
   commitHistory: choice("gitgud.commit.historyScope", COMMIT_HISTORIES, "global"),
   /** The working copy's view, for every repo (R20, Max 2026-12-09: List | Tree | Ticks). */
   changesView: choice("gitgud.changes.view", CHANGES_VIEWS, "list"),
+  /** How each stat of the strip's corner shows (R23 E3). */
+  stats: json(
+    "gitgud.ui.stats",
+    (saved) =>
+      Object.fromEntries(STAT_NAMES.map((name) => [name, STAT_MODES.find((m) => m === saved[name]) ?? "trace"])) as Record<
+        StatName,
+        StatMode
+      >,
+  ),
 };
 
 type Prefs = { [K in keyof typeof STORED]: ReturnType<(typeof STORED)[K]["read"]> };
@@ -216,6 +231,7 @@ function set<K extends keyof Prefs>(name: K, value: Prefs[K]) {
   save(name);
 }
 
+export const setStat = (name: StatName, mode: StatMode) => set("stats", { ...prefs.stats, [name]: mode });
 export const setChangesView = (view: ChangesView) => set("changesView", view);
 export const setCommitHistory = (scope: CommitHistory) => set("commitHistory", scope);
 export const setGraphOrderPref = (order: GraphOrder) => set("graphOrder", order);
