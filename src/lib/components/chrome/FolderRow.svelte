@@ -63,6 +63,8 @@
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+    padding-block: 4px;
+    margin-block: -4px;
   }
   .dcount {
     flex: none;

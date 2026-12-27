@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { launchApp } from "./app.ts";
 import { TestRepo } from "./repo.ts";
+import { cutLabels } from "./text.ts";
 
 const SHOTS = join(import.meta.dirname, "out");
 
@@ -33,6 +34,21 @@ test("opens GITGUD_OPEN and lists its working copy", async (t) => {
 
   mkdirSync(SHOTS, { recursive: true });
   await page.screenshot({ path: join(SHOTS, "status.png") });
+});
+
+test("folder names in the tree show their whole letters", async (t) => {
+  const repo = new TestRepo();
+  t.after(() => repo.remove());
+  repo.write("Packages/Display/gypsy.txt", "a\n").commitAll("init");
+  repo.write("Packages/Display/gypsy.txt", "b\n");
+
+  const app = await launchApp({ GITGUD_OPEN: repo.path });
+  t.after(() => app.close());
+  const { page } = app;
+
+  await page.getByRole("radio", { name: "Tree", exact: true }).click({ timeout: 10_000 });
+  await page.locator(".dirrow", { hasText: "Packages/Display" }).waitFor({ timeout: 10_000 });
+  assert.deepEqual(await cutLabels(page), []);
 });
 
 test("explains a folder that is not a repository", async (t) => {
