@@ -187,7 +187,7 @@
     --lfs-always: var(--l2);
     --lfs-kept: var(--l4);
     --lfs-shapes: var(--l3);
-    --lfs-cloud: var(--hover);
+    --lfs-cloud: color-mix(in srgb, var(--muted) 25%, var(--panel));
     display: grid;
     gap: 12px;
     min-width: 0;
