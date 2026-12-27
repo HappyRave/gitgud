@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How gitgud is built</title>
+<style>
+:root {
+  --bg: #f7f8fa; --panel: #fff; --line: #d5dae3; --fg: #1b2330; --muted: #5b6678; --sel: #e4edfb;
+  --l0: #0072b2; --l1: #c65300; --l2: #007f5d; --bad-ink: #a32f17;
+  --body: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --display: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --mono: "Cascadia Mono", Consolas, "Courier New", monospace;
+}
+:root[data-theme="dark"] {
+  --bg: #14181f; --panel: #1a1f28; --line: #343d4b; --fg: #dde2ea; --muted: #97a1b1; --sel: #22324b;
+  --l0: #56b4e9; --l1: #ff8c42; --l2: #2fd3a0; --bad-ink: #ff9d80;
+}
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; overflow: hidden; background: var(--bg); color: var(--fg); font: 20px/1.45 var(--body); }
+#stage { position: absolute; left: 50%; top: 50%; width: 1280px; height: 720px; transform-origin: 0 0; }
+section { position: absolute; inset: 0; padding: 60px 72px 52px 128px; display: none; flex-direction: column; }
+section.on { display: flex; }
+h1 { font: 600 76px/1.05 var(--display); letter-spacing: -0.02em; }
+h2 { font: 600 40px/1.15 var(--display); letter-spacing: -0.01em; margin-bottom: 12px; text-wrap: balance; }
+.lead { color: var(--muted); max-width: 900px; text-wrap: pretty; }
+.fill { flex: 1; min-height: 0; display: grid; align-content: center; }
+.foot { color: var(--muted); font-size: 18px; }
+code { font: 0.88em var(--mono); }
+b { font-weight: 600; }
+.read { color: var(--l0); } .write { color: var(--l1); } .ok { color: var(--l2); }
+
+/* The rail: the deck as a commit graph */
+#rail { position: absolute; left: 32px; top: 60px; width: 60px; height: 600px; overflow: visible; }
+#rail path { fill: none; stroke-width: 4; stroke-linecap: round; }
+#rail a { cursor: pointer; }
+#rail .hit { fill: transparent; }
+#rail .dot { stroke: var(--bg); stroke-width: 4; }
+#rail .ring { fill: none; stroke: var(--fg); stroke-width: 2.5; opacity: 0; }
+#rail a.on .ring { opacity: 1; }
+#rail a:focus-visible { outline: none; }
+#rail a:focus-visible .ring { opacity: 0.6; }
+
+.box { background: var(--panel); border: 1.5px solid var(--line); border-radius: 10px; padding: 14px 20px; }
+.box small, .sub { display: block; color: var(--muted); font-size: 17px; line-height: 1.4; }
+
+.cover { justify-content: center; gap: 24px; }
+.cover svg { width: 120px; height: 120px; }
+.cover .lead { font-size: 26px; max-width: 760px; }
+
+.split { display: grid; grid-template-columns: 1fr 1fr; gap: 56px; }
+.path { display: grid; justify-items: stretch; }
+.path h3 { font: 600 26px var(--display); margin-bottom: 4px; }
+.path .sub { margin-bottom: 14px; }
+.path .arrow { width: 3px; height: 26px; background: currentColor; justify-self: center; }
+.path .engine { border-color: currentColor; text-align: center; }
+.path .engine > * { color: var(--fg); }
+.path .engine small { color: var(--muted); }
+.store { grid-column: 1 / -1; text-align: center; margin-top: -56px; }
+
+.stack { display: grid; grid-template-columns: 1fr 1fr 1fr 250px; gap: 8px; }
+.stack .box { display: flex; align-items: baseline; gap: 16px; padding: 11px 20px; }
+.stack .box b { min-width: 150px; }
+.stack .box small { flex: 1; }
+.stack .box i { font: 17px var(--mono); color: var(--muted); }
+.stack .w3 { grid-column: 1 / 4; }
+.stack .w4 { grid-column: 1 / 5; }
+.stack .cli { grid-column: 4; grid-row: 2 / 6; flex-direction: column; gap: 8px; }
+.stack .cli small { flex: none; }
+.stack .agents { grid-column: 4; grid-row: 1; }
+.stack .lib { background: var(--sel); }
+
+.seq { width: 100%; height: auto; }
+.seq text { fill: var(--fg); font: 17px var(--body); }
+.seq .m { fill: var(--muted); }
+.seq .h { font: 600 19px var(--display); }
+.seq .life { stroke: var(--line); stroke-width: 2; }
+.seq .a { stroke: var(--fg); stroke-width: 2; fill: none; marker-end: url(#tip); }
+.seq .bar { fill: var(--sel); stroke: var(--line); stroke-width: 1.5; }
+
+.undo { display: grid; grid-template-columns: 1fr 250px 1fr; align-items: center; }
+.undo .mid { text-align: center; padding: 0 10px; }
+.undo svg { width: 100%; height: 86px; display: block; }
+.undo svg text { fill: var(--fg); font: 17px var(--mono); }
+.undo ul { list-style: none; padding: 0; }
+.undo li { font-size: 18px; padding: 2px 0; }
+.three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 36px; margin-top: 34px; }
+.three p { font-size: 18px; color: var(--muted); }
+.three b { display: block; color: var(--fg); font-size: 20px; margin-bottom: 4px; }
+
+table { width: 100%; border-collapse: collapse; }
+th { text-align: left; font-weight: 600; color: var(--muted); font-size: 17px; padding: 0 24px 10px 0; }
+td { border-top: 1.5px solid var(--line); padding: 15px 24px 15px 0; vertical-align: top; font-size: 19px; }
+td:first-child { font-weight: 600; width: 210px; }
+td:last-child { padding-right: 0; }
+td code { white-space: nowrap; }
+
+.flow { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 36px; }
+.flow .box { position: relative; padding: 14px 16px; }
+.flow .box + .box::before { content: ""; position: absolute; right: calc(100% + 9px); top: 50%; width: 20px; height: 14px; translate: 0 -50%; background: var(--fg); clip-path: polygon(0 42%, 55% 42%, 55% 0, 100% 50%, 55% 100%, 55% 58%, 0 58%); }
+.flow b { display: block; margin-bottom: 4px; }
+.flow code { overflow-wrap: anywhere; }
+.flow .hot { border-color: var(--l2); }
+
+@media print {
+  @page { size: 1280px 720px; margin: 0; }
+  html, body { height: auto; overflow: visible; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  #stage { position: static; transform: none !important; height: auto; }
+  #rail { display: none; }
+  section { position: relative; display: flex; height: 720px; break-after: page; padding-left: 72px; }
+  section:last-of-type { break-after: auto; }
+}
+</style>
+</head>
+<body>
+<main id="stage">
+  <svg id="rail" viewBox="0 0 60 600" role="navigation" aria-label="Slides"></svg>
+
+  <section class="cover" data-title="How gitgud is built">
+    <svg viewBox="0 0 1024 1024" aria-hidden="true"><rect x="44" y="44" width="936" height="936" rx="224" fill="#14181f" stroke="#2a313c" stroke-width="20"/><path d="M350 748V276" stroke="#56b4e9" stroke-width="88" stroke-linecap="round"/><path d="M350 748C350 512 674 512 674 276" fill="none" stroke="#ff8c42" stroke-width="84" stroke-linecap="round"/><g fill="#14181f"><circle cx="350" cy="748" r="108"/><circle cx="350" cy="276" r="108"/><circle cx="674" cy="276" r="108"/></g><circle cx="350" cy="748" r="74" fill="#56b4e9"/><circle cx="350" cy="276" r="74" fill="#2fd3a0"/><circle cx="674" cy="276" r="74" fill="#ff8c42"/></svg>
+    <h1>How gitgud is built</h1>
+    <p class="lead">A desktop Git client for big repos, Unity projects and coding agents. Rust does the work, Svelte draws it.</p>
+  </section>
+
+  <section data-title="Reads and writes">
+    <h2>Reads stay in the process, writes go through real git</h2>
+    <p class="lead">The choice the rest follows from: fast where you look, faithful where it counts.</p>
+    <div class="fill">
+      <div class="split">
+        <div class="path read">
+          <h3>Reads</h3>
+          <span class="sub">Status, log, commit graph, diff, blame</span>
+          <div class="box engine"><b>gix (gitoxide)</b><small>In-process: no git to start, results cached in memory</small></div>
+          <span class="arrow"></span>
+        </div>
+        <div class="path write">
+          <h3>Writes and network</h3>
+          <span class="sub">Commit, merge, rebase, stash, fetch, push</span>
+          <div class="box engine"><b>The <code>git</code> command</b><small>Hooks, logins, SSH, signing and config match the terminal</small></div>
+          <span class="arrow"></span>
+        </div>
+        <div class="box store"><b>The repository on disk</b></div>
+      </div>
+    </div>
+    <p class="foot">Why not libgit2: no hook support, a C build, and trouble with credentials.</p>
+  </section>
+
+  <section data-title="The layers">
+    <h2>Four library crates under a thin shell</h2>
+    <p class="lead">A layer may use anything below it. Logic goes in the lowest crate that has what it needs.</p>
+    <div class="fill">
+      <div class="stack">
+        <div class="box w3"><b>Svelte 5 UI</b><small>Calls commands and renders</small><i>54k</i></div>
+        <div class="box agents"><b>Coding agents</b></div>
+        <div class="box w3"><b>src-tauri</b><small>Commands, events, <code>gitgud://</code> files</small><i>7.6k</i></div>
+        <div class="box cli"><b>gitgud-cli</b><small>Command line and MCP server</small><small>Sits straight on gitgud-git: no app, no Unity code</small><i>0.9k</i></div>
+        <div class="box lib w3"><b>gitgud-core</b><small>Open repos, Library, clone, hosting</small><i>14k</i></div>
+        <div class="box lib w3"><b>gitgud-unity</b><small>Unity YAML, Smart Merge, 3D, partial LFS</small><i>17k</i></div>
+        <div class="box lib w3"><b>gitgud-media</b><small>Images, textures, audio, video, disk cache</small><i>4.5k</i></div>
+        <div class="box lib w4"><b>gitgud-git</b><small>Reads, writes, op log, jobs, proposals, watcher, LFS</small><i>28k</i></div>
+      </div>
+    </div>
+    <p class="foot">Lines of code. Rust counts include the tests in each crate's source; the UI's leave tests out.</p>
+  </section>
+
+  <section data-title="One commit, end to end">
+    <h2>What happens when you press Commit</h2>
+    <p class="lead">Every local write takes this road, so locking, undo and refresh are solved once.</p>
+    <div class="fill">
+      <svg class="seq" viewBox="0 0 1080 440" role="img" aria-label="Sequence: the UI calls a command, the session takes the write lock and pauses the watcher, the op log records the state, git commits, the op log records again, the session refreshes, and the UI renders the new state.">
+        <defs><marker id="tip" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--fg)"/></marker></defs>
+        <g text-anchor="middle">
+          <text class="h" x="90" y="20">Svelte UI</text><text class="h" x="390" y="20">Session</text><text class="h" x="690" y="20">Op log</text><text class="h" x="990" y="20">git</text>
+        </g>
+        <path class="life" d="M90 36V436M390 36V436M690 36V436M990 36V436"/>
+        <rect class="bar" x="381" y="66" width="18" height="340" rx="4"/>
+        <rect class="bar" x="681" y="156" width="18" height="166" rx="4"/>
+        <rect class="bar" x="981" y="214" width="18" height="56" rx="4"/>
+        <path class="a" d="M90 74H379"/><text x="106" y="64">typed command, off the UI thread</text>
+        <text x="412" y="92">Take the repo's only write lock</text><text x="412" y="118" class="m">Pause the watcher, start a job</text>
+        <path class="a" d="M400 164H679"/><text x="412" y="154">record("Commit")</text>
+        <text x="712" y="184">Save HEAD, branches, index</text>
+        <path class="a" d="M700 222H979"/><text x="712" y="212">git commit</text>
+        <text x="968" y="250" text-anchor="end" class="m">Hooks and signing run</text>
+        <path class="a" d="M980 264H701"/>
+        <text x="712" y="292">Save them again</text>
+        <path class="a" d="M680 314H401"/>
+        <text x="412" y="346">Refresh the graph and status</text>
+        <path class="a" d="M380 398H92"/><text x="106" y="388">the new state of the repo</text>
+        <text x="106" y="424" class="m">Render it</text>
+      </svg>
+    </div>
+    <p class="foot">If git fails, its message is sorted once in Rust into a <code>Failure</code> kind. The UI reads the kind, never the text.</p>
+  </section>
+
+  <section data-title="Undo">
+    <h2>Ctrl+Z works because every local write is a before and an after</h2>
+    <p class="lead">The op log lives in <code>.git/gitgud/oplog/</code>. Undo puts the first state back, redo the second.</p>
+    <div class="fill">
+      <div class="undo">
+        <div class="box"><b>State before</b><ul><li>HEAD and local branch tips</li><li>Merge, rebase or cherry-pick under way</li><li>The index, compressed</li></ul></div>
+        <div class="mid"><svg viewBox="0 0 250 86" aria-hidden="true"><defs><marker id="t1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--l1)"/></marker><marker id="t2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--l0)"/></marker></defs><path d="M12 32H236" stroke="var(--l1)" stroke-width="3" marker-end="url(#t1)"/><path d="M238 56H14" stroke="var(--l0)" stroke-width="3" marker-end="url(#t2)"/><g text-anchor="middle"><text x="125" y="20">action</text><text x="125" y="80">undo</text></g></svg></div>
+        <div class="box"><b>State after</b><ul><li>HEAD and local branch tips</li><li>Merge, rebase or cherry-pick under way</li><li>The index, compressed</li></ul></div>
+      </div>
+      <div class="three">
+        <p><b>It could lose files</b>Discard and its kind snapshot those files first, under hidden refs.</p>
+        <p><b>Git stops halfway</b>A destructive action is taken back whole, not left half done.</p>
+        <p><b>gitgud dies mid-write</b>The action was noted before it began, so the next open records it as interrupted.</p>
+      </div>
+    </div>
+    <p class="foot">Undo refuses when HEAD or the staged changes moved outside gitgud, rather than overwrite them.</p>
+  </section>
+
+  <section data-title="Staying live">
+    <h2>Three helpers keep the window true to the repo</h2>
+    <p class="lead">Each runs in Rust and reports to the UI with an event. Svelte never polls git.</p>
+    <div class="fill">
+      <table>
+        <thead><tr><th>Helper</th><th>What it does</th><th>What keeps it cheap</th><th>Event</th></tr></thead>
+        <tbody>
+          <tr><td>Watcher</td><td>Sees files and refs change outside gitgud</td><td>Waits 100 ms for quiet, 1 s at most, then patches up to 64 paths instead of rereading everything</td><td><code>repo-changed</code></td></tr>
+          <tr><td>Keeper</td><td>Fetches every 2 minutes, reads LFS locks, warns when others edit the same files</td><td>One thread per open repo, working only while that repo is shown</td><td><code>repo-news</code></td></tr>
+          <tr><td>Jobs</td><td>Tracks each clone, fetch, push, LFS transfer and write</td><td>Three network jobs at a time. Cancel ends git and every process it started</td><td><code>job</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section data-title="Unity and media">
+    <h2>Unity files get their own engine</h2>
+    <p class="lead">Git sees a prefab as text and a model as a blob. gitgud reads both for what they are.</p>
+    <div class="fill">
+      <div class="flow">
+        <div class="box"><b>Webview asks</b><small><code>gitgud://</code> for an image, a model or a sound, at any version</small></div>
+        <div class="box"><b>Own threads</b><small>8 to 16 workers, so a slow decode never holds up a command</small></div>
+        <div class="box"><b>Decode</b><small>4 to 8 heavy ones at once</small></div>
+        <div class="box"><b>Disk cache</b><small>1 GB in <code>.git/gitgud/cache/</code>, least recently used goes first</small></div>
+      </div>
+      <div class="three">
+        <p><b>Smart Merge</b>Merges scenes and prefabs by property, and only when it can rewrite the file byte for byte.</p>
+        <p><b>Partial LFS</b>Downloads the files your scenes need, and asks before a big download.</p>
+        <p><b>Private setup</b>Its settings stay inside <code>.git</code>, never in the team's <code>.gitattributes</code>.</p>
+      </div>
+    </div>
+  </section>
+
+  <section data-title="Agents">
+    <h2>Agents propose, you approve</h2>
+    <p class="lead">An agent gets 11 tools: read the repo, manage proposals, handle LFS locks. None can commit, check out, merge, rebase or push.</p>
+    <div class="fill">
+      <div class="flow">
+        <div class="box"><b>Agent</b><small>Calls <code>propose</code> over MCP or the command line</small></div>
+        <div class="box"><b>Built apart</b><small>A temporary index, so your staged files are untouched</small></div>
+        <div class="box"><b>Hidden ref</b><small><code>refs/gitgud/<wbr>proposals/&lt;id&gt;</code></small></div>
+        <div class="box hot"><b>Your review</b><small>Approve all or some files, ask for changes, or reject</small></div>
+        <div class="box"><b><code>git commit</code></b><small>The normal write road: hooks, signing, undo</small></div>
+      </div>
+    </div>
+    <p class="foot">The app and the CLI share only the repo on disk, so proposals work with gitgud closed.</p>
+  </section>
+
+  <section data-title="The rules">
+    <h2>Four rules hold it together, and tests hold the rules</h2>
+    <div class="fill">
+      <table>
+        <thead><tr><th>Rule</th><th>What it buys</th><th>How it's checked</th></tr></thead>
+        <tbody>
+          <tr><td>Read with gix, write with git</td><td>Speed, without a second opinion on what git does</td><td>gix reads are compared with git's own output</td></tr>
+          <tr><td>One road for writes</td><td>One writer per repo, undo and refresh for free</td><td><code>like_git.rs</code> runs destructive actions beside plain git</td></tr>
+          <tr><td>Logic in Rust, low down</td><td>The UI stays thin, and the CLI reuses the git code</td><td>Commands are tested over the real IPC path, and a test fails when the TypeScript bindings are stale</td></tr>
+          <tr><td>Refuse, don't guess</td><td>No silent loss of work</td><td>Real git in temporary repos, and the real window every night</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</main>
+<script>
+const slides = [...document.querySelectorAll("section")];
+const stage = document.getElementById("stage");
+const rail = document.getElementById("rail");
+const svg = (tag, attrs) => {
+  const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+  return el;
+};
+
+// Unity and agents sit on a side branch that merges into the last slide.
+const side = new Set([6, 7]);
+const gap = 72;
+const y = (i) => 12 + i * gap;
+rail.append(
+  svg("path", { d: `M14 ${y(0)}V${y(8)}`, stroke: "var(--l0)" }),
+  svg("path", { d: `M14 ${y(5)}C14 ${y(5.6)} 44 ${y(5.4)} 44 ${y(6)}V${y(7)}C44 ${y(7.6)} 14 ${y(7.4)} 14 ${y(8)}`, stroke: "var(--l1)" }),
+);
+const dots = slides.map((s, i) => {
+  const x = side.has(i) ? 44 : 14;
+  const a = svg("a", { href: `#${i + 1}`, "aria-label": s.dataset.title });
+  const title = svg("title", {});
+  title.textContent = s.dataset.title;
+  a.append(title, svg("circle", { class: "hit", cx: x, cy: y(i), r: 22 }), svg("circle", { class: "ring", cx: x, cy: y(i), r: 14 }), svg("circle", { class: "dot", cx: x, cy: y(i), r: 10, fill: side.has(i) ? "var(--l1)" : "var(--l0)" }));
+  rail.append(a);
+  return a;
+});
+
+let at = 0;
+function show(i) {
+  at = Math.max(0, Math.min(slides.length - 1, i));
+  slides.forEach((s, n) => s.classList.toggle("on", n === at));
+  dots.forEach((d, n) => d.classList.toggle("on", n === at));
+  history.replaceState(null, "", `#${at + 1}`);
+}
+function fit() {
+  const k = Math.min(innerWidth / 1280, innerHeight / 720);
+  stage.style.transform = `scale(${k}) translate(-50%, -50%)`;
+}
+addEventListener("resize", fit);
+addEventListener("hashchange", () => show(parseInt(location.hash.slice(1), 10) - 1 || 0));
+addEventListener("keydown", (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (["ArrowRight", "ArrowDown", "PageDown", " "].includes(e.key)) show(at + 1);
+  else if (["ArrowLeft", "ArrowUp", "PageUp"].includes(e.key)) show(at - 1);
+  else if (e.key === "Home") show(0);
+  else if (e.key === "End") show(slides.length - 1);
+  else if (e.key === "f") document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+  else if (e.key === "t") document.documentElement.dataset.theme = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  else return;
+  e.preventDefault();
+});
+stage.addEventListener("click", (e) => {
+  if (!e.target.closest("a") && !getSelection().toString()) show(at + 1);
+});
+fit();
+show(parseInt(location.hash.slice(1), 10) - 1 || 0);
+</script>
+</body>
+</html>
