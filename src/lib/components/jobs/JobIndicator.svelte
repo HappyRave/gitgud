@@ -126,7 +126,7 @@
     font: 600 10.5px var(--mono);
     padding: 0 6px;
     height: 16px;
-    line-height: 16px;
+    align-content: center;
     border-radius: 8px;
     background: var(--line);
   }
