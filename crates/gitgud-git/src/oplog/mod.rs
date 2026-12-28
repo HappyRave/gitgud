@@ -1,4 +1,5 @@
 mod branch_config;
+mod drift;
 mod half_done;
 mod lfs_usage;
 mod pending;
@@ -22,6 +23,8 @@ use crate::paths::read_present;
 use crate::repo::{Error, Repo, read_err};
 use crate::snapshot::Snapshots;
 use crate::worktree::in_use_by;
+pub use drift::{Drift, DriftChange};
+use drift::{Step, edited};
 use half_done::{LeftBehind, left_behind, left_changed, patiently, unchecked, unknown_to_git};
 use restore::{
     IndexLock, blob_in, changed, move_refs, place_refs, put_back, restore_files, restore_stash_log,
@@ -29,9 +32,7 @@ use restore::{
 pub use retention::{KEEP_ENTRIES, KEEP_SECONDS};
 use retention::{all_kept_snapshot_trees, kept_snapshot_trees};
 pub use state::index_entries;
-use state::{
-    MergeContent, State, branch_tip, branches_to_move, head_state, index_changes, stash_log, tip_in,
-};
+use state::{State, branches_to_move, index_changes};
 
 /// Tiny cached summary of [`OpLog`]'s current undo/redo labels, invalidated by `log.json` length/mtime.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -104,6 +105,10 @@ pub struct OpEntry {
     pub paths: Vec<String>,
     /// It moved HEAD too, which "Restore these files" leaves where it is.
     pub moved_head: bool,
+    /// What happened to the repo between it and the next action, or since.
+    pub drift: Option<Drift>,
+    /// Undoing can get to it: nothing happened since that the log didn't see.
+    pub reachable: bool,
 }
 
 /// Disk footprint and prunable count of a repository's op log.
@@ -125,6 +130,8 @@ impl From<&Entry> for OpEntry {
             undone: e.undone,
             paths: e.paths.clone(),
             moved_head: e.before.head != e.after.head,
+            drift: None,
+            reachable: true,
         }
     }
 }
@@ -575,7 +582,8 @@ impl OpLog {
     /// Undoes `entry_id` and every newer active entry in order.
     ///
     /// # Errors
-    /// [`Error::Refused`] if `entry_id` is missing, already undone, or a step refuses.
+    /// [`Error::Refused`] if `entry_id` is missing or already undone, or, before anything
+    /// moves, when the repo changed since in a way one of the steps would lose.
     pub fn undo_to(&self, repo: &Repo, git: &GitCli, entry_id: u64) -> Result<String, Error> {
         let _one_gitgud = self.lock()?;
         self.recover_locked(repo, git)?;
@@ -591,6 +599,10 @@ impl OpLog {
             )));
         }
         let target_action = entries[target_idx].action.clone();
+        // A single step looks for itself before it moves anything.
+        if entries[target_idx + 1..].iter().any(|e| !e.undone) {
+            self.ensure_reaches(repo, git, &entries, target_idx)?;
+        }
         while let Some(pos) = entries.iter().rposition(|e| !e.undone) {
             if pos < target_idx {
                 break;
@@ -671,15 +683,7 @@ impl OpLog {
         let stash_moved = stash_changed(entry);
         let all_paths = self.paths_of(entry)?;
         let lock = IndexLock::take(&self.git_dir)?;
-        self.ensure_at(
-            repo,
-            git,
-            (&entry.action, &all_paths),
-            from,
-            &moved,
-            stash_moved,
-            verb,
-        )?;
+        self.ensure_at(repo, git, entry, &all_paths, &moved, undo)?;
         let index = to
             .index
             .as_ref()
@@ -749,82 +753,27 @@ impl OpLog {
     }
 
     /// Refuses when HEAD, the staged content, or (for destructive actions) the
-    /// touched files differ from `expected`, one side of `entry`: something
-    /// happened outside gitgud that the op log didn't see, and undoing over it
-    /// would lose it.
-    #[allow(clippy::too_many_arguments)]
+    /// touched files differ from the side of `entry` the step starts from: something
+    /// happened that the op log didn't see, and undoing over it would lose it.
     fn ensure_at(
         &self,
         repo: &Repo,
         git: &GitCli,
-        (action, paths): (&str, &[String]),
-        expected: &State,
+        entry: &Entry,
+        paths: &[String],
         moved: &[String],
-        stash_moved: bool,
-        verb: &str,
+        undo: bool,
     ) -> Result<(), Error> {
-        let refused = || {
-            Error::Refused(format!(
-                "can't {verb} \"{action}\": the repository changed outside gitgud since"
-            ))
-        };
-        let hash_kind = repo.gix().object_hash();
-        let here = head_state(repo)?;
-        let index_now = read_present(&self.git_dir.join("index"))?.unwrap_or_default();
-        let index_then = match &expected.index {
-            Some(name) => self.files.read_index(name)?,
-            None => Vec::new(),
-        };
-        let same_index = index_now == index_then
-            || index_entries(&index_now, hash_kind)? == index_entries(&index_then, hash_kind)?;
-        let files = self.merge_files()?;
-        let marker = |files: &[(String, MergeContent)]| -> Vec<(String, MergeContent)> {
-            files
-                .iter()
-                .filter(|(n, _)| {
-                    matches!(
-                        n.as_str(),
-                        "MERGE_HEAD"
-                            | "CHERRY_PICK_HEAD"
-                            | "REVERT_HEAD"
-                            | "rebase-merge/msgnum"
-                            | "rebase-merge/orig-head"
-                            | "rebase-apply/next"
-                            | "rebase-apply/orig-head"
-                            | "sequencer/head"
-                    )
-                })
-                .map(|(n, c)| (n.clone(), c.trimmed_marker()))
-                .collect()
-        };
-        let same_merge = marker(&files) == marker(&expected.merge);
-        let same_rebasing = match &expected.rebasing {
-            Some((name, tip)) => branch_tip(repo, name)? == *tip,
-            None => true,
-        };
-        let mut same_branches = true;
-        for name in moved {
-            same_branches &= branch_tip(repo, name)?.as_deref() == tip_in(expected, name);
-        }
-        let same_stash = if stash_moved {
-            branch_tip(repo, "refs/stash")? == expected.stash_ref
-                && stash_log(repo)? == expected.stash_log
-        } else {
-            true
-        };
-        if here != expected.head
-            || !same_index
-            || !same_merge
-            || !same_rebasing
-            || !same_branches
-            || !same_stash
-        {
-            return Err(refused());
+        let step = Step::new(undo);
+        let expected = if undo { &entry.after } else { &entry.before };
+        if let Some(drift) = self.drift(repo, &self.here(repo)?, entry, expected, moved, step)? {
+            return Err(step.refuse(&drift));
         }
         if let (Some(tree), false) = (&expected.worktree, paths.is_empty()) {
             let now = Snapshots::for_repo(repo).take_scoped(repo, git, paths)?;
-            if !changed(repo, paths, &now, tree)?.is_empty() {
-                return Err(refused());
+            let changed = changed(repo, paths, &now, tree)?;
+            if !changed.is_empty() {
+                return Err(step.refuse(&edited(step, &entry.action, &changed)));
             }
         }
         Ok(())
@@ -996,7 +945,10 @@ fn labels_for(entries: &[Entry]) -> (Option<String>, Option<String>) {
     (undo, redo)
 }
 
-fn log_stamp(path: &Path) -> Result<Option<(u64, u128)>, Error> {
+/// The size and time of a version of `log.json`.
+type LogStamp = (u64, u128);
+
+fn log_stamp(path: &Path) -> Result<Option<LogStamp>, Error> {
     match fs::metadata(path) {
         Ok(meta) => {
             let mtime = meta

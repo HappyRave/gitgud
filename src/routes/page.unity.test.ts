@@ -322,7 +322,7 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
     let pruned = false;
     const calls = app({
       launch_path: () => "C:/work/repo",
-      op_log: () => [{ id: 1, time: 1_700_000_000, action: "Stage src/app.ts", undone: false, paths: [], movedHead: false }],
+      op_log: () => [{ id: 1, time: 1_700_000_000, action: "Stage src/app.ts", undone: false, paths: [], movedHead: false, drift: null, reachable: true }],
       op_log_maintenance: ({ prune }) => {
         if (prune) {
           pruned = true;

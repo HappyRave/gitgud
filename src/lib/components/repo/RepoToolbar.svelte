@@ -32,6 +32,7 @@
   const sideOpen = $derived(nav.sideOpen);
   const picking = $derived(nav.pickingBranch);
   const lastAction = $derived(session.lastAction);
+  const drift = $derived(session.undoDrift);
   const nextRedo = $derived(session.nextRedo);
 
   let more = $state<{ x: number; y: number } | null>(null);
@@ -140,9 +141,15 @@
       >
     {/if}
     <button class="pill more tuck" aria-label="More actions" title="Open another repository, fetch, stash" onclick={(e) => (more = menuUnder(e))}><Icon name="more" /></button>
-    <button class="pill undo" disabled={!can.undo} title="Undo the last action (Ctrl+Z)" onclick={commands.runUndo}>
+    <button
+      class="pill undo"
+      class:cut-off={!!drift}
+      disabled={!can.undo || !!drift}
+      title={drift?.reason ?? "Undo the last action (Ctrl+Z)"}
+      onclick={commands.runUndo}
+    >
       <Icon name="undo" /><span class="run tuck"
-        ><span class="lbl tuck">Undo{lastAction ? `: ${lastAction}` : ""}</span> <span class="k" aria-hidden="true">Ctrl+Z</span></span
+        ><span class="lbl tuck">{drift ? `Can't undo: ${drift.short}` : `Undo${lastAction ? `: ${lastAction}` : ""}`}</span> <span class="k" aria-hidden="true">Ctrl+Z</span></span
       >
     </button>
     <button class="pill" disabled={!can.redo} title={nextRedo ? `Redo: ${nextRedo} (Ctrl+Y)` : "Redo (Ctrl+Y)"} aria-label="Redo" onclick={commands.runRedo}><Icon name="redo" /></button>
@@ -231,6 +238,9 @@
   .undo .run {
     min-width: 0;
   }
+  .cut-off .k {
+    opacity: 0.45;
+  }
   .undo .lbl {
     overflow: hidden;
     text-overflow: ellipsis;
@@ -271,6 +281,9 @@
     }
     .undo .run {
       margin-left: -6px;
+    }
+    .cut-off {
+      opacity: 0.5;
     }
   }
   @container (max-width: 639px) {

@@ -231,7 +231,7 @@ fn refuses_to_undo_after_an_outside_commit() {
 
     let err = session.undo(id).unwrap_err();
 
-    assert!(err.to_string().contains("changed outside gitgud"), "{err}");
+    assert!(err.to_string().contains("made outside gitgud"), "{err}");
     assert_eq!(head(&repo), tip, "nothing moved");
 }
 

@@ -136,7 +136,7 @@ describe("RepoExtras", () => {
         graphVersion: 0,
         graphOrder: "date",
         refsMoved: false,
-        state: { read: 1, status: { root: "C:/work/unity", head: { kind: "branch", name: "main" }, entries: [] }, statusPending: false, merge: null, rebase: null, sequencer: null, undo: null, redo: null },
+        state: { read: 1, status: { root: "C:/work/unity", head: { kind: "branch", name: "main" }, entries: [] }, statusPending: false, merge: null, rebase: null, sequencer: null, undo: null, undoDrift: null, redo: null },
       });
       flushSync();
       await vi.waitFor(() => expect(calls.filter((c) => c.cmd === "repo_status_extras")).toHaveLength(1));

@@ -37,7 +37,7 @@ src-tauri/              thin Tauri shell
 src/                    SvelteKit app
   lib/api/*             typed wrappers over generated `lib/api/bindings.ts`
   lib/components/*      domain folders (chrome, compare, dialogs, history, jobs, lfs, library, merge, repo, settings, viewers, working)
-  lib/dev/mock*.ts      exhaustive fake backend split by domain (`pnpm dev` + `/?mock`, `?mock=merge`, `?mock&agent`, `?mock&tabs=9`, `?mock&files=9000`)
+  lib/dev/mock*.ts      exhaustive fake backend split by domain (`pnpm dev` + `/?mock`, `?mock=merge`, `?mock=outside`, `?mock&agent`, `?mock&tabs=9`, `?mock&files=9000`)
   lib/repo/actions/*    domain action helpers (branching, proposals, staging, sync) behind `RepoActions`
   lib/<domain>/*        state and pure logic per domain (changes, composition, graph, jobs, lfs, library, merge, model, plan, refs, repo, updates, viewers, vitals); never imports from components
   lib/test/fixtures.ts  shared fixtures (`mkOpened`, `repoState`, `job`, `mergeRow`, `modelMaterial`)

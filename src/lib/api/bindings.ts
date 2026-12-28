@@ -400,6 +400,31 @@ export type Distance = {
 	behind: number,
 };
 
+export type DriftChange = {
+	/**  The commit, `None` for a file. */
+	commit: string | null,
+	/**  A short commit id, or what happened to the file. */
+	label: string,
+	/**  The commit's subject, or the file's path. */
+	text: string,
+};
+
+/**  What happened to the repo after a recorded action, which undoing it would lose. */
+export type Drift = {
+	/**  A few words, for the Undo button: `84 commits since`. */
+	short: string,
+	/**  The op log's line: `84 commits outside gitgud`. */
+	title: string,
+	/**  The whole reason, in a sentence or two. */
+	reason: string,
+	/**  Seconds since the Unix epoch, when git keeps it. */
+	time: number | null,
+	/**  The newest or first few changes. */
+	changes: DriftChange[],
+	/**  How many more there are. */
+	more: number,
+};
+
 /**  The editor "Open in editor" starts (Settings › Tools). */
 export type Editor = { kind: "vsCode" } | { kind: "rider" } | { kind: "visualStudio" } | 
 /**  Any program, given the file (or the folder) as its one argument. */
@@ -1161,6 +1186,10 @@ export type OpEntry = {
 	paths: string[],
 	/**  It moved HEAD too, which "Restore these files" leaves where it is. */
 	movedHead: boolean,
+	/**  What happened to the repo between it and the next action, or since. */
+	drift: Drift | null,
+	/**  Undoing can get to it: nothing happened since that the log didn't see. */
+	reachable: boolean,
 };
 
 /**  Disk footprint and prunable count of a repository's op log. */
@@ -1620,6 +1649,8 @@ export type RepoState = {
 	sequencer: SequencerState | null,
 	/**  The action Ctrl+Z undoes. */
 	undo: string | null,
+	/**  Why it can't, when the repo changed since in a way undoing would lose. */
+	undoDrift: Drift | null,
 	/**  The action Ctrl+Y redoes. */
 	redo: string | null,
 };

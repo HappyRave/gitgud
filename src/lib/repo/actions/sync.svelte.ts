@@ -123,6 +123,9 @@ export function createSyncActions(
     revert: (kind: "undo" | "redo") => {
       const { session, edits } = deps;
       return session.task(kind === "undo" ? "Undoing…" : "Redoing…", async (id) => {
+        if (kind === "undo" && session.undoDrift) {
+          return `Nothing undone. ${session.undoDrift.reason}`;
+        }
         const result = kind === "undo" ? await undo(id) : await redo(id);
         edits.done = null;
         await session.present(result.opened);

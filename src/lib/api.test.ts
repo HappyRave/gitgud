@@ -46,6 +46,7 @@ describe("repo commands", () => {
         rebase: null,
         sequencer: null,
         undo: null,
+        undoDrift: null,
         redo: null,
       }),
       graph_rows: () => [],

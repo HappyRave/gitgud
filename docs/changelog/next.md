@@ -43,6 +43,8 @@ The colour bar beside the stats shows your repo's languages. Click it for the fu
 - Merging by property only boxes the values you still have to pick.
 - The undo history takes far less disk space, at most 500 MB per repository.
 - A commit that would undo someone's earlier commit, even just a few lines of it, is held until you confirm it, and names what it undoes. Approving a proposal asks too.
+- When something changed your repo outside gitgud, the Undo button says so up front ("Can't undo: 84 commits since") instead of failing with an error. The op log shows where it happened and what you can still go back to.
+- **Restore whole repo to…** checks every step before it changes anything, so it no longer stops halfway.
 - Undo no longer moves a branch that is checked out in another worktree.
 - Switching, pulling, merging and every other action that rewrites files now happens whole or not at all: if another program is using a file, gitgud names it and changes nothing. If a file gets locked midway and stays locked, gitgud says what it couldn't put back.
 - Undo and redo no longer leave a file at the wrong version when both versions were written within the same second.

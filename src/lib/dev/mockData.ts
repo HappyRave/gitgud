@@ -1,6 +1,7 @@
 import { emit } from "@tauri-apps/api/event";
 import type {
   Change,
+  Drift,
   Commands,
   Conflict,
   GitChoice,
@@ -294,6 +295,49 @@ export const MOCK_PROPERTY_MERGE: Omit<PropertyMerge, "path"> = {
   ],
 };
 
+/** `/?mock=outside`: commits and staging made outside gitgud, which undo can't get past. */
+function mockLog(now: number, outside: boolean): OpEntry[] {
+  const commits: Drift = {
+    short: "84 commits since",
+    title: "84 commits outside gitgud",
+    reason: '84 commits were made outside gitgud after "Stage Assets/Scripts/Boat/Engine.cs".',
+    time: now - 60,
+    changes: ["Tune foam shader falloff", "Move blimp camera right", "Remove EmojiOne assets (#209)"].map((text, i) => ({
+      commit: `${i}`.repeat(40),
+      label: `${i}`.repeat(7),
+      text,
+    })),
+    more: 81,
+  };
+  const staged: Drift = {
+    short: "2 staged files changed",
+    title: "2 staged files changed outside gitgud",
+    reason: '2 staged files changed outside gitgud after "Discard Assets/Scripts/Boat/Old.cs".',
+    time: null,
+    changes: [
+      { commit: null, label: "changed", text: "Assets/Scripts/Boat/Engine.cs" },
+      { commit: null, label: "removed", text: "Assets/Shaders/Foam.shader" },
+    ],
+    more: 0,
+  };
+  const entry = (id: number, ago: number, action: string, paths: string[], movedHead: boolean, drift: Drift | null = null): OpEntry => ({
+    id,
+    time: now - ago,
+    action,
+    undone: false,
+    paths,
+    movedHead,
+    drift: outside ? drift : null,
+    reachable: !outside,
+  });
+  return [
+    entry(4, 300, "Stage Assets/Scripts/Boat/Engine.cs", [], false, commits),
+    entry(3, 900, "Discard Assets/Scripts/Boat/Old.cs", ["Assets/Scripts/Boat/Old.cs"], false, staged),
+    entry(2, 1800, 'Commit "Raise ClearShot camera rig"', [], true),
+    entry(1, 7200, "Pull origin/master", ["Assets/Scripts/Boat/Engine.cs", "Assets/Shaders/Foam.shader"], true),
+  ];
+}
+
 export function createMockContext(scenario: string): MockContext {
   const now = Math.floor(Date.now() / 1000);
   const lane = (node: number, segments: RowLayout["segments"] = []): RowLayout => ({ node, segments, overflow: false });
@@ -444,12 +488,7 @@ export function createMockContext(scenario: string): MockContext {
     jobs: new MockJobs(),
     manyTabs,
     rows,
-    log: [
-      { id: 4, time: now - 300, action: "Stage Assets/Scripts/Boat/Engine.cs", undone: false, paths: [], movedHead: false },
-      { id: 3, time: now - 900, action: "Discard Assets/Scripts/Boat/Old.cs", undone: false, paths: ["Assets/Scripts/Boat/Old.cs"], movedHead: false },
-      { id: 2, time: now - 1800, action: "Commit \"Raise ClearShot camera rig\"", undone: false, paths: [], movedHead: true },
-      { id: 1, time: now - 7200, action: "Pull origin/master", undone: false, paths: ["Assets/Scripts/Boat/Engine.cs", "Assets/Shaders/Foam.shader"], movedHead: true },
-    ],
+    log: mockLog(now, scenario === "outside"),
     plan: {
       branch: "feature/stack",
       base: rows[6].id,

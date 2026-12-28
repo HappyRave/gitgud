@@ -38,6 +38,7 @@ export type {
   Conflict,
   DiffTarget,
   Distance,
+  Drift,
   EntryKind,
   Entry,
   FileChange,

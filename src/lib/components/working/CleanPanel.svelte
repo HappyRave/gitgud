@@ -10,6 +10,7 @@
     canPush = false,
     canPull = false,
     lastAction = null,
+    undoable = true,
     onpush,
     onpull,
     onamend,
@@ -20,8 +21,9 @@
     hasRemote?: boolean;
     canPush?: boolean;
     canPull?: boolean;
-    /** What Ctrl+Z would undo. */
     lastAction?: string | null;
+    /** Ctrl+Z would undo it. */
+    undoable?: boolean;
     onpush?: () => void;
     onpull?: () => void;
     onamend: () => void;
@@ -70,7 +72,7 @@
       {/if}
     </div>
   {/if}
-  {#if lastAction}<span class="ab last">Last action: {lastAction} · Ctrl+Z undoes it</span>{/if}
+  {#if lastAction}<span class="ab last">Last action: {lastAction}{undoable ? " · Ctrl+Z undoes it" : ""}</span>{/if}
 </div></div>
 
 <style>

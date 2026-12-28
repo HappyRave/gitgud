@@ -272,6 +272,7 @@ export function app(extra: Handlers & StateParts = {}) {
       rebase: await parts.rebase_state(),
       sequencer: await parts.sequencer_state(),
       undo: done < 0 ? null : log[done].action,
+      undoDrift: done < 0 ? null : log[done].drift,
       redo: undone.at(-1)?.action ?? null,
     };
   };

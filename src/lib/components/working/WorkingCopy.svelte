@@ -357,6 +357,7 @@
       canPush={commands.can.push}
       canPull={commands.can.pull}
       lastAction={session.lastAction}
+      undoable={!session.undoDrift}
       onpush={commands.runPush}
       onpull={commands.runPull}
       onamend={() => commitBox?.amendLast()}

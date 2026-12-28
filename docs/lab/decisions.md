@@ -3,6 +3,32 @@
 Verdicts from the lab rounds (`docs/lab/index.html`), newest first. Each entry: date, Max's words in
 quotes, what came with it, and what isn't applied yet. Feeds the decision log in `docs/spec.md`.
 
+## R25 · Undo after outside changes (2026-12-28)
+
+Round: `docs/lab/undo.html`. Brief (Max): "when I'm using it, I often get 'Repo modified outside
+gitgud' or others errors of this type", then "Mock it up first: lab page variants of the button and op
+log with outside changes, no code". Verdict (Max, 2026-12-28): "All your picks", "Build B1, P1, the
+quiet line and the messages, and make Restore check first".
+
+- **Decided, B1 Grey, with the reason:** when undo can't work, the button keeps its place, is greyed,
+  and its label says why ("Can't undo: 84 commits since"). A narrow window keeps only the grey icon.
+- **Decided, P1 The line:** each run of outside changes is one dashed line in the op log, which unfolds
+  to the newest three. Entries below the first are dim and lose Undo and Restore; one that moved no
+  commit keeps "Restore files".
+- **Decided, the quiet line:** Ctrl+Z on a dead undo answers with one line in the status strip, not an
+  error, and opens nothing.
+- **Decided, the messages:** one per cause, the same in the button, the strip and the op log.
+- **Decided, Restore checks first:** "Restore whole repo to…" checks every step before it moves
+  anything, where it used to stop halfway.
+- **Unchanged:** what undo refuses, and Redo's button (its refusals use the new messages).
+- **Not chosen:** B2 Quiet, B3 The door, B4 What still works, P2 One timeline, P3 In reach, P4 The rail.
+- **Built (2026-12-28):** as decided, except that the "Outside gitgud (reflog)" section stays, where
+  the round's page dropped it: it is the only way in gitgud to a commit an outside reset left behind.
+  Claude's calls: a line shows no time when its commits are older than the action above which they came
+  (a pull), and the edited-file message is worded for any action.
+- **Known limit:** a file an action itself left changed, then edited again, isn't seen until Ctrl+Z,
+  which refuses in the error banner.
+
 ## R23 · The stats corner, upgraded (2026-12-27)
 
 Round: `docs/lab/vitals.html`. Brief (Max): "I like the little stat window in the bottom right

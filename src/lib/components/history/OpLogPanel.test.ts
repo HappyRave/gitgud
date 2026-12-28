@@ -1,18 +1,44 @@
 import { fireEvent, render, screen, within } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { OpEntry } from "$lib/api";
+import type { Drift, OpEntry } from "$lib/api";
 import { mockCommands } from "$lib/test/ipc";
 import { fakeRepoTab, type FakeTabParts } from "$lib/test/repoTab.svelte";
 import OpLogPanel from "./OpLogPanel.svelte";
 
 const at = (h: number, m: number) => new Date(2026, 10, 22, h, m).getTime() / 1000;
 
+const op = (over: Pick<OpEntry, "id" | "time" | "action"> & Partial<OpEntry>): OpEntry => ({
+  undone: false,
+  paths: [],
+  movedHead: false,
+  drift: null,
+  reachable: true,
+  ...over,
+});
+
 const ENTRIES: OpEntry[] = [
-  { id: 4, time: at(13, 29), action: "Redone later", undone: true, paths: [], movedHead: false },
-  { id: 3, time: at(13, 24), action: "Discard Engine.cs", undone: false, paths: ["Engine.cs"], movedHead: false },
-  { id: 2, time: at(13, 21), action: 'Commit "Hunk A only"', undone: false, paths: [], movedHead: true },
-  { id: 1, time: at(13, 20), action: "Stage hunk in Engine.cs", undone: false, paths: [], movedHead: false },
+  op({ id: 4, time: at(13, 29), action: "Redone later", undone: true }),
+  op({ id: 3, time: at(13, 24), action: "Discard Engine.cs", paths: ["Engine.cs"] }),
+  op({ id: 2, time: at(13, 21), action: 'Commit "Hunk A only"', movedHead: true }),
+  op({ id: 1, time: at(13, 20), action: "Stage hunk in Engine.cs" }),
 ];
+
+const COMMITS: Drift = {
+  short: "5 commits since",
+  title: "5 commits outside gitgud",
+  reason: '5 commits were made outside gitgud after "Discard Engine.cs".',
+  time: at(13, 26),
+  changes: ["Third", "Second", "First"].map((text, i) => ({ commit: `${i}`.repeat(40), label: `${i}`.repeat(7), text })),
+  more: 2,
+};
+const STAGED: Drift = {
+  short: "1 staged file changed",
+  title: "1 staged file changed outside gitgud",
+  reason: "1 staged file changed.",
+  time: null,
+  changes: [{ commit: null, label: "removed", text: "Art/Boat.png" }],
+  more: 0,
+};
 
 function show(parts: FakeTabParts = {}, onclose?: () => void) {
   const { tab, context } = fakeRepoTab({ ...parts, session: { id: 2, ...parts.session } });
@@ -94,6 +120,82 @@ describe("OpLogPanel", () => {
     expect(within(card).getAllByRole("button").map((b) => b.textContent)).toEqual(["Restore whole repo to 13:21"]);
   });
 
+  describe("after changes outside gitgud", () => {
+    const cutOff = () => {
+      const [, discard, commit, stage] = ENTRIES;
+      return [
+        op({ id: 5, time: at(13, 40), action: "Stage late.txt" }),
+        { ...discard, drift: COMMITS, reachable: false },
+        { ...commit, paths: ["Engine.cs"], reachable: false },
+        { ...stage, drift: STAGED, reachable: false },
+      ];
+    };
+    const line = (name: RegExp) => screen.getByRole("button", { name });
+
+    it("draws a line where they happened, and says at the first that undo stops there", async () => {
+      setup(cutOff());
+      await screen.findByText("Stage late.txt");
+
+      expect(line(/5 commits outside gitgud/)).toHaveTextContent(/13:26\s*undo stops here/);
+      expect(line(/1 staged file changed/)).not.toHaveTextContent("undo stops here");
+      expect(rows().map((r) => (r.classList.contains("outside") ? "line" : r.querySelector(".t")!.textContent))).toEqual([
+        "Stage late.txt",
+        "line",
+        "Discard Engine.cs",
+        'Commit "Hunk A only"',
+        "line",
+        "Stage hunk in Engine.cs",
+      ]);
+    });
+
+    it("unfolds to the newest commits, or to the files", async () => {
+      setup(cutOff());
+      await screen.findByText("Stage late.txt");
+      expect(screen.queryByText("Third")).toBeNull();
+
+      await fireEvent.click(line(/5 commits/));
+      expect(line(/5 commits/)).toHaveAttribute("aria-expanded", "true");
+      expect(screen.getByRole("list", { name: "5 commits outside gitgud" })).toHaveTextContent(/Third.*Second.*First.*and 2 more, in the history/);
+      await fireEvent.click(line(/1 staged/));
+      expect(screen.getByRole("list", { name: STAGED.title })).toHaveTextContent(/^removed\s*Art\/Boat\.png$/);
+
+      await fireEvent.click(line(/5 commits/));
+      expect(screen.queryByText("Third")).toBeNull();
+    });
+
+    it("below it only a discard keeps a button, for its files", async () => {
+      const { onrestorefiles } = setup(cutOff());
+      await screen.findByText("Stage late.txt");
+
+      const buttons = rows()
+        .filter((r) => !r.classList.contains("outside"))
+        .map((r) => [...r.querySelectorAll(".lk")].map((b) => b.textContent));
+      expect(buttons).toEqual([["Undo"], ["Restore files"], [], []]);
+
+      await fireEvent.click(screen.getByRole("button", { name: "Restore files" }));
+      expect(onrestorefiles).toHaveBeenCalledWith(cutOff()[1]);
+    });
+
+    it("the card of an entry below says why it can't be undone", async () => {
+      setup(cutOff());
+      await fireEvent.click(await screen.findByRole("button", { name: /Hunk A only/ }));
+      const pulled = screen.getByLabelText("Entry 13:21");
+      expect(pulled).toHaveTextContent(`Can't be undone. ${COMMITS.reason}`);
+      expect(within(pulled).queryAllByRole("button")).toHaveLength(0);
+
+      await fireEvent.click(screen.getByRole("button", { name: /Discard Engine\.cs/ }));
+      expect(within(screen.getByLabelText("Entry 13:24")).getAllByRole("button").map((b) => b.textContent)).toEqual(["Restore these files"]);
+    });
+
+    it("gives no time to commits older than the action they came after", async () => {
+      setup([{ ...ENTRIES[1], drift: { ...COMMITS, time: at(13, 24) - 86_400 }, reachable: false }]);
+      await screen.findByText("Discard Engine.cs");
+
+      expect(line(/5 commits/).querySelector(".tm")).toBeNull();
+      expect(screen.queryByText("Yesterday")).toBeNull();
+    });
+  });
+
   it("shows two reflog moves made on one commit in the same second, as a rebase leaves", async () => {
     mockCommands({ op_log: () => [] });
     const move = { id: "c7f7d4c0", shortId: "c7f7d4c", selector: "HEAD@{1797329606}", time: 1797329606 };
@@ -120,7 +222,7 @@ describe("OpLogPanel", () => {
     const { session } = show();
     await screen.findByText("Discard Engine.cs");
 
-    list = [{ id: 5, time: at(14, 0), action: "Stage a.txt", undone: false, paths: [], movedHead: false }, ...list];
+    list = [op({ id: 5, time: at(14, 0), action: "Stage a.txt" }), ...list];
     session.revision = 1;
 
     expect(await screen.findByText("Stage a.txt")).toBeInTheDocument();

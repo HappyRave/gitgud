@@ -214,17 +214,17 @@ impl Session {
     /// [`Error::UnknownRepo`], or [`Error::Read`] when the log can't be read.
     pub fn op_log(&self, id: u32) -> Result<Vec<OpEntry>, Error> {
         let open = self.get(id)?;
-        let entries = OpLog::for_repo(&open.repo).entries()?;
-        Ok(entries.iter().rev().map(OpEntry::from).collect())
+        let status = self.repo_status(id)?;
+        OpLog::for_repo(&open.repo).listed(&open.repo, &status)
     }
 
     /// Returns the repo to how it was just before entry `entry_id`, by undoing
-    /// it and everything after it, one by one (each step checked as Ctrl+Z is).
+    /// it and everything after it, one by one, once every step is known to work.
     /// Redo still walks forward again.
     ///
     /// # Errors
-    /// [`Error::Refused`] when the entry is unknown or already undone, or a step
-    /// is refused (the steps before it stay undone).
+    /// [`Error::Refused`] when the entry is unknown or already undone, or the repo
+    /// changed since in a way a step would lose (then nothing moves).
     pub fn restore_to(&self, id: u32, entry_id: u64) -> Result<Reverted, Error> {
         let action = self.exclusive(id, "Restore", |open, git| {
             OpLog::for_repo(&open.repo).undo_to(&open.repo, git, entry_id)

@@ -33,6 +33,7 @@ export const repoState = (over: Partial<RepoState> = {}): RepoState => ({
   rebase: null,
   sequencer: null,
   undo: null,
+  undoDrift: null,
   redo: null,
   ...over,
 });

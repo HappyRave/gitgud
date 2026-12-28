@@ -374,8 +374,8 @@ describe("start page: sidebar", () => {
 });
 
 describe("start page: op log panel", () => {
-  const ENTRY = { id: 7, time: 1_700_000_000, action: "Discard a.txt", undone: false, paths: ["a.txt"], movedHead: false };
-  const OLDER = { id: 6, time: 1_699_999_000, action: "Stage b.txt", undone: false, paths: [], movedHead: false };
+  const ENTRY = { id: 7, time: 1_700_000_000, action: "Discard a.txt", undone: false, paths: ["a.txt"], movedHead: false, drift: null, reachable: true };
+  const OLDER = { id: 6, time: 1_699_999_000, action: "Stage b.txt", undone: false, paths: [], movedHead: false, drift: null, reachable: true };
 
   it("Ctrl+3 opens it in the side pane and Ctrl+1 goes back", async () => {
     app({ launch_path: () => "C:/work/repo", op_log: () => [ENTRY] });
@@ -702,7 +702,7 @@ describe("start page: outside changes", () => {
   it("drops a slow refresh that a newer read overtook", async () => {
     let answerOld!: () => void;
     let reads = 0;
-    const state = (read: number, entries: Status["entries"]) => ({ read, status: { ...STATUS, entries }, statusPending: false, merge: null, rebase: null, sequencer: null, undo: null, redo: null });
+    const state = (read: number, entries: Status["entries"]) => ({ read, status: { ...STATUS, entries }, statusPending: false, merge: null, rebase: null, sequencer: null, undo: null, undoDrift: null, redo: null });
     app({
       launch_path: () => "C:/work/repo",
       refresh_repo: () => mkOpened(),

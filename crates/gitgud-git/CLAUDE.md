@@ -12,6 +12,8 @@ The rules every write must follow are in the root `CLAUDE.md`; this is how the o
 ## Undo and redo
 
 - They hold `index.lock`, and refuse on external HEAD/staged changes or locked work-tree files.
+- `drift.rs` finds what happened since an action and words it (`Drift`): undo and redo refuse with it, `RepoState::undo_drift` greys the button, and `OpLog::listed` places it between entries. A new thing undo must refuse on goes in `OpLog::drift`, so all of them say it. The state read must never fail over it: `undo_drift` answers `None` when it can't tell.
+- `undo_to` checks every step first (`ensure_reaches`), so a restore moves nothing rather than stopping halfway.
 - Refs move in one `update-ref --stdin` transaction (two when a deleted ref blocks a new one, as `a` does `a/b`).
 - Undo and rollback never move a branch another worktree is on (`branches_to_move`).
 

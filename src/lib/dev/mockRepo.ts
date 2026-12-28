@@ -44,6 +44,7 @@ export function mockRepoHandlers(ctx: MockContext) {
         rebase: ctx.rebaseState,
         sequencer: null,
         undo: done < 0 ? null : ctx.log[done].action,
+        undoDrift: done < 0 ? null : ctx.log[done].drift,
         redo: undone.at(-1)?.action ?? null,
       };
     },

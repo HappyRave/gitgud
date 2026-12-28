@@ -470,7 +470,9 @@ fn op_log_and_restores_through_ipc() {
     assert_eq!(entry["paths"], json!(["a.txt"]));
     assert!(entry["time"].is_i64());
     assert_eq!(entry["movedHead"], false);
-    assert_eq!(entry.as_object().unwrap().len(), 6);
+    assert_eq!(entry["drift"], Value::Null);
+    assert_eq!(entry["reachable"], true);
+    assert_eq!(entry.as_object().unwrap().len(), 8);
 
     ipc.call("restore_files", json!({ "id": id, "entry": entry["id"] }))
         .unwrap();

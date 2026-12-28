@@ -291,7 +291,8 @@ impl Session {
     fn read_state(&self, id: u32, status_pending: bool) -> Result<RepoState, Error> {
         let read = self.state_reads.fetch_add(1, Ordering::Relaxed) + 1;
         let open = self.get(id)?;
-        let (undo, redo) = OpLog::for_repo(&open.repo).undo_redo_labels()?;
+        let log = OpLog::for_repo(&open.repo);
+        let (undo, redo) = log.undo_redo_labels()?;
         let status = if status_pending {
             Status {
                 root: open.repo.root().to_owned(),
@@ -301,6 +302,7 @@ impl Session {
         } else {
             self.repo_status(id)?
         };
+        let undo_drift = log.undo_drift(&open.repo, (!status_pending).then_some(&status));
         Ok(RepoState {
             read,
             status,
@@ -309,6 +311,7 @@ impl Session {
             rebase: self.rebase_state(id)?,
             sequencer: self.sequencer_state(id)?,
             undo,
+            undo_drift,
             redo,
         })
     }

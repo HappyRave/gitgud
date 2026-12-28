@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Branch, FileDiff, LfsLock, MetaIssue, Overlap, Reversion, StashEntry, Status } from "$lib/api";
+import type { Branch, Drift, FileDiff, LfsLock, MetaIssue, Overlap, Reversion, StashEntry, Status } from "$lib/api";
 import { paneLists } from "$lib/changes/rows";
 import { changesFilterFor } from "$lib/changes/state.svelte";
 import { prefs, setChangesView } from "$lib/prefs.svelte";
@@ -56,6 +56,7 @@ interface WorkingCopyOpts {
   revision?: number;
   branch?: string;
   lastAction?: string | null;
+  undoDrift?: Drift | null;
   metaIssues?: MetaIssue[];
   reversions?: Reversion[];
   locks?: LfsLock[];
@@ -82,6 +83,7 @@ function mount(opts: WorkingCopyOpts = {}) {
       revision: opts.revision ?? 0,
       branchName: opts.branch ?? "main",
       lastAction: opts.lastAction ?? null,
+      undoDrift: opts.undoDrift ?? null,
     },
     extras: {
       metaIssues: opts.metaIssues ?? [],
@@ -458,6 +460,12 @@ describe("WorkingCopy layout", () => {
   describe("with nothing to commit", () => {
     const branch = (over: Partial<Branch> = {}): Branch => ({ name: "main", current: true, upstream: "origin/main", ahead: 0, behind: 0, ...over });
     const clean = (props = {}) => show({ hasRemote: true, ...props }, { ...STATUS, entries: [] });
+
+    it("doesn't promise an undo that can't work", () => {
+      const undoDrift = { short: "", title: "", reason: "", time: null, changes: [], more: 0 };
+      clean({ currentBranch: branch(), lastAction: "Stage a.txt", undoDrift });
+      expect(screen.getByText("Last action: Stage a.txt")).toBeInTheDocument();
+    });
 
     it("says so once, with the last action, and shows no lists", () => {
       clean({ currentBranch: branch(), lastAction: 'Commit "Tune foam"' });

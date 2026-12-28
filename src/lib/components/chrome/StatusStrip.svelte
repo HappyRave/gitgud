@@ -66,7 +66,7 @@
   {:else if jobs.value && isLive(jobs.value.lead)}
     <!-- What runs now is the news: the last notice would read as its result. -->
   {:else if notice}
-    <span role="status">{notice}</span>
+    <span role="status" title={notice}>{notice}</span>
   {:else if upstreamLine}
     <span class="muted tuck" title="{upstreamLine.state}{upstreamLine.upstream}{upstreamLine.fetched}"
       ><Icon name="dot" /> <GlyphText text={upstreamLine.state} /><span class="upstream tuck">{upstreamLine.upstream}</span><span class="fetched tuck">{upstreamLine.fetched}</span></span

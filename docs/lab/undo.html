@@ -1,0 +1,411 @@
+<!doctype html>
+<html lang="en" class="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gitgud lab · R25 Undo after outside changes</title>
+<style>
+:root {
+  --bg: #f7f8fa; --panel: #fff; --line: #e3e6ec; --fg: #1b2330; --muted: #687386; --sel: #e4edfb; --hover: #f0f2f6;
+  --bad: #fde4df; --bad-ink: #a32f17; --add-ink: #1d6b3f; --l0: #0072b2; --l1: #d55e00; --l2: #009e73; --on-l0: #fff;
+  --accent: #e0561f; --pick: #efe6ff; --pick-ink: #5b2fa6; --open: #fff1d6; --open-ink: #8a5a00; --shadow-pop: 0 8px 28px rgb(0 0 0 / .18);
+  --body: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --mono: "Cascadia Mono", Consolas, "Courier New", monospace;
+}
+:root.dark {
+  --bg: #14181f; --panel: #1a1f28; --line: #2a313c; --fg: #dde2ea; --muted: #8b95a5; --sel: #22324b; --hover: #20262f;
+  --bad: #3d1f18; --bad-ink: #ff9d80; --add-ink: #7fd9a6; --l0: #56b4e9; --l1: #ff8c42; --l2: #2fd3a0; --on-l0: #0b1622;
+  --accent: #ff7a45; --pick: #2c2141; --pick-ink: #cdb4ff; --open: #3a2d12; --open-ink: #f5c86a; --shadow-pop: 0 8px 28px rgb(0 0 0 / .45);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.55 var(--body); }
+.wrap { max-width: 1120px; margin: 0 auto; padding: 28px 16px 80px; }
+h1 { font-size: 30px; line-height: 1.1; margin: 4px 0 10px; }
+h2.part { font-size: 22px; margin: 44px 0 4px; padding-top: 18px; border-top: 2px solid var(--line); }
+h3 { font: 700 16px var(--mono); color: var(--accent); margin: 0; }
+p { margin: 0; max-width: 88ch; }
+.eyebrow { font: 600 11.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.tag { display: inline-block; font: 600 11px var(--mono); padding: 2px 7px; border-radius: 4px; white-space: nowrap; }
+.t-pick { background: var(--pick); color: var(--pick-ink); } .t-prop { background: var(--open); color: var(--open-ink); } .t-ph { background: var(--line); color: var(--muted); }
+.brief { display: grid; gap: 8px; font-size: 14px; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; margin: 14px 0 6px; }
+.note { color: var(--muted); font-size: 13.5px; max-width: 92ch; }
+ul.facts { margin: 8px 0 0; padding-left: 20px; display: grid; gap: 5px; font-size: 14px; max-width: 96ch; }
+ol.q { margin: 10px 0 0; padding-left: 22px; display: grid; gap: 9px; font-size: 14.5px; max-width: 96ch; }
+.ctl { position: sticky; top: 0; z-index: 30; display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; padding: 8px 12px; margin: 14px 0 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; font-size: 13px; }
+.ctl .grp { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+button.b { font: 12.5px var(--body); padding: 2px 9px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); border-radius: 5px; cursor: pointer; }
+button.b.on { background: var(--sel); border-color: var(--l0); font-weight: 600; }
+.v { padding: 24px 0 8px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; scroll-margin-top: 90px; }
+.v + .v { border-top: 1px solid var(--line); margin-top: 20px; }
+.head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.side { display: grid; grid-template-columns: 504px minmax(0, 1fr); gap: 22px; align-items: start; }
+.txt { display: grid; gap: 10px; font-size: 14px; }
+.pc { display: grid; gap: 5px; font-size: 13.5px; }
+.pc.two { grid-template-columns: 1fr 1fr; gap: 4px 24px; }
+.pc div { padding-left: 16px; text-indent: -16px; }
+.pc div::before { content: "+"; font: 700 13px var(--mono); color: var(--l2); margin-right: 7px; }
+.pc div.c::before { content: "−"; color: var(--l1); }
+table.w { border-collapse: collapse; font-size: 13.5px; width: 100%; margin-top: 10px; }
+table.w td, table.w th { text-align: left; padding: 7px 12px 7px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+table.w th { font: 600 11px var(--mono); color: var(--muted); }
+table.w td:first-child { color: var(--muted); width: 270px; }
+
+/* ---- the app, 1:1 ---- */
+.win { position: relative; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--bg); font: 12.5px/1.4 var(--body); max-width: 100%; }
+.win button { font: inherit; color: inherit; cursor: pointer; }
+svg { display: block; flex: none; }
+.tb { display: flex; align-items: center; gap: 6px; height: 40px; padding: 0 10px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.pill { display: inline-flex; align-items: center; gap: 6px; height: 27px; padding: 0 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); white-space: nowrap; min-width: 0; }
+.pill:hover:not([aria-disabled="true"]) { background: var(--hover); }
+.pill:focus-visible, .lk:focus-visible, .ln:focus-visible { outline: 2px solid var(--l0); outline-offset: -2px; }
+.pill.strong { font-weight: 600; }
+.pill.push { background: var(--l0); border-color: var(--l0); color: var(--on-l0); }
+.pill .lbl { overflow: hidden; text-overflow: ellipsis; }
+.pill .k { flex: none; font: 10.5px var(--mono); border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; background: var(--panel); opacity: .7; }
+.pill.u { max-width: 380px; }
+.pill[aria-disabled="true"] { color: var(--muted); cursor: default; }
+.pill[aria-disabled="true"] .k { opacity: .45; }
+.pill.faint { opacity: .5; }
+.pill.door { border-style: dashed; border-color: var(--muted); }
+.pill.on { background: var(--sel); border: 1px solid var(--l0); }
+.up { color: var(--add-ink); } .sp { flex: 1; }
+.win.slim .fold { display: none; }
+.win.slim .pill.u[aria-disabled="true"] { opacity: .5; }
+.body { position: relative; background: var(--bg); overflow: hidden; }
+.ghost { position: absolute; inset: 0; padding: 6px 0; opacity: .55; }
+.ghost .r { height: 24px; display: flex; align-items: center; gap: 10px; padding: 0 12px 0 34px; position: relative; }
+.ghost .r::before { content: ""; position: absolute; left: 14px; top: 0; bottom: 0; width: 2px; background: var(--l0); opacity: .6; }
+.ghost .r::after { content: ""; position: absolute; left: 11px; width: 8px; height: 8px; border-radius: 50%; background: var(--l0); }
+.ghost i { height: 7px; border-radius: 4px; background: var(--line); }
+.say { position: relative; display: flex; gap: 8px; align-items: center; padding: 6px 12px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.say.bad { background: var(--bad); color: var(--bad-ink); }
+.pop { position: absolute; right: 44px; top: 6px; width: 380px; z-index: 5; display: grid; gap: 8px; padding: 11px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow-pop); }
+.pop p { font-size: 12.5px; }
+.pop .cm { display: grid; gap: 1px; }
+.pop .cm div { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 8px; }
+.cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sha, .tm { font: 10.5px var(--mono); color: var(--muted); }
+.btns { display: flex; gap: 6px; flex-wrap: wrap; }
+.btn { height: 25px; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
+.btn:hover { background: var(--hover); }
+.btn.pri { background: var(--l0); border-color: var(--l0); color: var(--on-l0); }
+
+.log { width: 504px; background: var(--panel); display: flex; flex-direction: column; height: 430px; }
+.ph { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 10px; border-bottom: 1px solid var(--line); font: 600 11px var(--mono); letter-spacing: .05em; text-transform: uppercase; color: var(--muted); flex: none; white-space: nowrap; }
+.ph .ct { font-weight: 400; text-transform: none; letter-spacing: 0; }
+.list { flex: 1; min-height: 0; overflow-y: auto; padding: 2px 0; scrollbar-width: thin; }
+.day { height: 24px; display: flex; align-items: center; padding-left: 10px; font: 600 10.5px var(--mono); letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+.row { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 6px; align-items: center; height: 24px; padding: 0 6px 0 10px; cursor: default; }
+.row:hover { background: var(--hover); }
+.row.sel { background: var(--sel); }
+.row.dead .a { color: var(--muted); }
+.row.pre .a { text-decoration: line-through; text-decoration-color: var(--l0); }
+.lk { border: 0; background: transparent; color: var(--l0) !important; font-size: 11px !important; padding: 0 6px; }
+.lk:hover { text-decoration: underline; }
+.lk.q { color: var(--muted) !important; }
+.ln { display: flex; align-items: center; gap: 8px; width: 100%; height: 28px; padding: 0 10px; border: 0; background: transparent; color: var(--muted) !important; font-size: 11.5px !important; white-space: nowrap; }
+.ln::before, .ln::after { content: ""; border-top: 1px dashed var(--muted); opacity: .6; }
+.ln::before { width: 16px; } .ln::after { flex: 1; }
+.ln b { font-weight: 600; color: var(--fg); }
+.ln:hover { background: var(--hover); }
+.kids .kid { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 6px; height: 22px; align-items: center; padding: 0 12px 0 50px; font-size: 12px; color: var(--muted); }
+.outrow { grid-template-columns: 40px 11px minmax(0, 1fr) auto; }
+.outrow .a { color: var(--muted); font-style: italic; }
+.outrow .ring { width: 9px; height: 9px; border-radius: 50%; border: 1px dashed var(--muted); }
+.grp2 { display: flex; align-items: center; gap: 6px; width: 100%; height: 26px; padding: 0 10px; border: 0; background: transparent; font: 600 10.5px var(--mono) !important; letter-spacing: .05em; text-transform: uppercase; color: var(--muted) !important; }
+.grp2 .live { color: var(--l0); }
+.why { padding: 2px 10px 6px; font-size: 12px; color: var(--muted); }
+.empty { padding: 4px 10px 8px; color: var(--muted); }
+.railrow { grid-template-columns: 16px 40px minmax(0, 1fr) auto; position: relative; }
+.rail { position: relative; height: 24px; }
+.rail::before { content: ""; position: absolute; left: 6px; top: 0; bottom: 0; width: 2px; background: var(--rc); }
+.rail::after { content: ""; position: absolute; left: 3px; top: 8px; width: 8px; height: 8px; border-radius: 50%; background: var(--rc); }
+.rail { --rc: var(--l0); }
+.dead .rail { --rc: color-mix(in srgb, var(--muted) 45%, transparent); }
+.rail.first::before { top: 12px; } .rail.last::before { bottom: 12px; }
+.railcut { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 6px; align-items: center; width: 100%; height: 34px; padding: 0 10px; border: 0; background: transparent; text-align: left; color: var(--muted) !important; font-size: 11.5px !important; }
+.railcut:hover { background: var(--hover); }
+.railcut b { color: var(--fg); font-weight: 600; }
+.card { flex: none; display: grid; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--line); }
+.card .m { color: var(--muted); }
+.stat { flex: none; padding: 6px 10px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; display: flex; justify-content: space-between; }
+@media (max-width: 1000px) { .side { grid-template-columns: minmax(0, 1fr); } .pc.two { grid-template-columns: 1fr; } .log { width: 100%; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="eyebrow">gitgud lab · round R25 · 2026-12-28 · decided</div>
+  <h1>Undo, when the repo moved without gitgud</h1>
+  <div class="brief">
+    <div><b>Brief (Max):</b> "when I'm using it, I often get 'Repo modified outside gitgud' or others errors of this type", then "Mock it up first: lab page variants of
+      the button and op log with outside changes, no code".</div>
+    <div><b>Verdict (Max, 2026-12-28):</b> "All your picks", "Build B1, P1, the quiet line and the messages, and make Restore check first". Built the same day; the
+      reflog section stayed. See <a href="decisions.md">decisions.md</a>.</div>
+    <div>The page as it was shown. Kept as decided before it: the button names the last action, the op log is its own panel (Ctrl+3),
+      24 px rows, and an entry that can't run stays grey with its reason (U15). Undo itself still refuses exactly when it does today.</div>
+    <div>Four buttons (<b>B1–B4</b>), four op logs (<b>P1–P4</b>), one set of messages. They mix.</div>
+  </div>
+
+  <div class="ctl">
+    <div class="grp" id="scen" role="group" aria-label="What happened"></div>
+    <div class="grp"><button class="b" id="press">Press Ctrl+Z</button><button class="b" id="slim">Narrow window</button><button class="b" id="theme">Light theme</button></div>
+  </div>
+  <p class="note" id="scenNote" style="min-height:3.1em"></p>
+
+  <h2 class="part">Today</h2>
+  <p>The button offers the undo whatever happened since, and every old row offers Restore. Press Ctrl+Z to see the answer.</p>
+  <section class="v" style="padding-top:12px"><div data-today></div></section>
+
+  <h2 class="part">What gitgud can know</h2>
+  <ul class="facts">
+    <li><b>Commits, switches and resets:</b> git's reflog names each one and when. It doesn't say which program did it, so the mocks say "outside gitgud", never "terminal" or "Claude".</li>
+    <li><b>Staged files:</b> gitgud can tell which ones differ, but git keeps no record of when. A time shows only if gitgud was open to see it.</li>
+    <li><b>Files you edited yourself</b> after a pull or a switch block its undo too. That isn't "outside", and today's message says it is.</li>
+    <li><b>Not measured yet:</b> what it costs to know this after each refresh in a big Unity repo. The commit check is cheap; comparing the staged files is the part to time first.</li>
+  </ul>
+
+  <h2 class="part">The button</h2>
+  <section class="v" id="B1">
+    <div class="head"><h3>B1 · Grey, with the reason</h3><span class="tag t-pick">Claude's pick</span></div>
+    <p>Same place, same shape. When undo can't work, the label says why instead of naming an action. Ctrl+Z answers with one line, not an error.</p>
+    <div data-btn="B1"></div>
+    <div class="pc two"><div>Tells you before you press</div><div>Follows the rule you already chose for menus (U15)</div><div class="c">Says why, but offers nothing to do about it</div><div class="c">In a narrow window only the grey icon is left; the reason moves to the tooltip</div></div>
+  </section>
+  <section class="v" id="B2">
+    <div class="head"><h3>B2 · Quiet</h3><span class="tag t-prop">proposal</span></div>
+    <p>It just goes grey, like in a repo where you've done nothing yet. The reason is in the tooltip and in the op log.</p>
+    <div data-btn="B2"></div>
+    <div class="pc two"><div>The calmest toolbar, for something that happens all day with agents</div><div class="c">You wonder why undo is dead, then have to go looking</div></div>
+  </section>
+  <section class="v" id="B3">
+    <div class="head"><h3>B3 · The door</h3><span class="tag t-prop">proposal</span></div>
+    <p>The button changes job: it says what happened outside, and a click opens a card with the newest changes and what you can still do.</p>
+    <div data-btn="B3"></div>
+    <div class="pc two"><div>The only one that explains and helps in the same spot</div><div>Works in a narrow window</div><div class="c">Undo is no longer always undo: one more thing to learn</div><div class="c">Outside commits are normal here, so the dashed button would be up most of the day</div></div>
+  </section>
+  <section class="v" id="B4">
+    <div class="head"><h3>B4 · What still works</h3><span class="tag t-prop">proposal</span></div>
+    <p>If the last action can't be undone but its files can still come back, the button offers that. Try "Staged files changed". Otherwise it is B1.</p>
+    <div data-btn="B4"></div>
+    <div class="pc two"><div>Saves a discard in one press, the case that hurts most</div><div>"Restore these files" already exists in the op log</div><div class="c">Ctrl+Z would do two different things depending on the moment</div><div class="c">Rarely applies: in most breaks there is nothing left to offer</div></div>
+  </section>
+
+  <h2 class="part">The op log</h2>
+  <p class="note">Click a row for its card, click an outside change to unfold it. All four drop the "Outside gitgud (reflog)" section at the bottom, since those changes now sit in the list.</p>
+  <section class="v" id="P1">
+    <div class="head"><h3>P1 · The line</h3><span class="tag t-pick">Claude's pick</span></div>
+    <div class="side"><div data-log="P1"></div><div class="txt">
+      <p>Each run of outside changes is one dashed line. Above it you can go back; below it rows are dim and lose Restore. A discard keeps "Restore files", which still works.</p>
+      <div class="pc"><div>84 commits take one row</div><div>You see at a glance how far back you can go</div><div>The smallest change to today's panel</div><div class="c">Old rows stay on screen though most do nothing any more</div></div>
+    </div></div>
+  </section>
+  <section class="v" id="P2">
+    <div class="head"><h3>P2 · One timeline</h3><span class="tag t-prop">proposal</span></div>
+    <div class="side"><div data-log="P2"></div><div class="txt">
+      <p>Outside changes are rows like any other, in italics with a dashed ring. Long runs show the newest three.</p>
+      <div class="pc"><div>A full diary of the repo, whoever did it</div><div class="c">Repeats what the graph already shows</div><div class="c">Your own actions drown between agent commits</div><div class="c">Where undo stops is harder to see</div></div>
+    </div></div>
+  </section>
+  <section class="v" id="P3">
+    <div class="head"><h3>P3 · In reach, out of reach</h3><span class="tag t-prop">proposal</span></div>
+    <div class="side"><div data-log="P3"></div><div class="txt">
+      <p>Two groups. The top one holds only what you can undo now. The rest is folded, with the reason above it.</p>
+      <div class="pc"><div>The shortest answer to "what can I undo?"</div><div>No dead rows until you ask for them</div><div class="c">Often nearly empty, which makes the panel look broken</div><div class="c">Hides that older discards can still give their files back</div></div>
+    </div></div>
+  </section>
+  <section class="v" id="P4">
+    <div class="head"><h3>P4 · The rail</h3><span class="tag t-prop">proposal</span></div>
+    <div class="side"><div data-log="P4"></div><div class="txt">
+      <p>A lane like the graph's runs down the actions you can undo, and is cut where the repo moved without gitgud. Hover a row in "All good": everything Restore would undo is struck through first.</p>
+      <div class="pc"><div>Looks like gitgud: same lanes as the history</div><div>The hover preview shows what "Restore" really takes back</div><div class="c">More to draw and maintain for the same information as P1</div><div class="c">A second lane beside the graph may read as branches</div></div>
+    </div></div>
+  </section>
+
+  <h2 class="part">The messages</h2>
+  <p>One vague sentence becomes one per cause. They serve every variant: tooltip, Ctrl+Z answer, op log card.</p>
+  <table class="w"><thead><tr><th>Cause</th><th>Text <span class="tag t-pick">Claude's pick</span></th></tr></thead><tbody>
+    <tr><td>Commits made since</td><td>84 commits were made outside gitgud after "Unstage Cargo.toml".</td></tr>
+    <tr><td>Other branch checked out</td><td>You did this on master, and feature/foam is checked out now.</td></tr>
+    <tr><td>Staged files changed</td><td>44 staged files changed outside gitgud after "Discard 7 files".</td></tr>
+    <tr><td>You edited a file it touched</td><td>Engine.cs was edited after this pull. Undoing would overwrite your edit.</td></tr>
+    <tr><td>Another branch moved</td><td>feature/foam has new commits since. Undoing would drop them.</td></tr>
+    <tr><td>Merge or rebase under way</td><td>A merge was started outside gitgud. Finish or abort it first.</td></tr>
+    <tr><td>Stash list changed</td><td>The stash list changed outside gitgud after "Drop stash".</td></tr>
+  </tbody></table>
+  <p class="note" style="margin-top:12px">Whichever you pick, Restore would check the whole way down before it moves anything. From the code, today it undoes step by step and stops halfway when it meets a dead entry.</p>
+
+  <h2 class="part">Questions</h2>
+  <ol class="q">
+    <li>Which button? <span class="note">Claude's pick: B1.</span></li>
+    <li>Which op log? <span class="note">Claude's pick: P1. P4's strike-through preview can be added to it.</span></li>
+    <li>Ctrl+Z when undo is dead: one quiet line, or open the op log at the break? <span class="note">Claude's pick: the line. A shortcut shouldn't move you to another panel.</span></li>
+    <li>The messages: go as written? <span class="note">Claude's pick: yes.</span></li>
+  </ol>
+</div>
+
+<script>
+const ICON = {
+  undo: "M2.5 4.5H6.5A2 2 0 0 1 6.5 8.5H3.5M4.5 2.5L2.5 4.5L4.5 6.5", redo: "M8.5 4.5H4.5A2 2 0 0 0 4.5 8.5H7.5M6.5 2.5L8.5 4.5L6.5 6.5",
+  repo: "M1.5 8.5V2.5A1 1 0 0 1 2.5 1.5H9.5V7.5H2.5A1 1 0 0 0 2.5 9.5H9.5M4.5 4H7.5", push: "M5.5 7.5V1.5M3 4L5.5 1.5L8 4M1.5 9.5H9.5",
+  pull: "M5.5 1.5V7.5M3 5L5.5 7.5L8 5M1.5 9.5H9.5", branch: "M2.5 1V10M7 4.5C7 7 2.5 6.5 2.5 9M8.5 3A1.5 1.5 0 1 1 5.5 3A1.5 1.5 0 1 1 8.5 3",
+  down: "M1.5 3.5L5.5 7.5L9.5 3.5", right: "M3.5 1.5L7.5 5.5L3.5 9.5", file: "M2.5 1.5H6.5L8.5 3.5V9.5H2.5Z",
+};
+const ic = (n) => `<svg width="11" height="11" viewBox="0 0 11 11" aria-hidden="true"><path d="${ICON[n]}" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+const op = (day, t, a, x = {}) => ({ k: "op", day, t, a, ...x });
+const out = (day, t, short, text, x = {}) => ({ k: "out", day, t, short, text, kids: [], ...x });
+
+const older = [
+  op("15 Dec", "22:03", "Unstage Cargo.toml"), op("15 Dec", "22:03", "Stage Cargo.toml"),
+  op("15 Dec", "22:03", "Unstage crates/gitgud-core/tests/watch.rs"), op("15 Dec", "22:03", "Stage crates/gitgud-core/tests/watch.rs"),
+  out("15 Dec", "18:03", "179 commits since", "179 commits outside gitgud", { n: 179, kids: [["0fe0988", "Sprite sheets swipe at one scale with both versions cut at the line"], ["dbb825a", "Swipe and onion lay images of different sizes over each other"], ["260eaf1", "Dev build 0.9.2-dev.404"]] }),
+  op("3 Dec", "23:23", "Pull origin/main", { files: 72, moved: true }),
+  out("2 Dec", "21:06", "181 commits since", "181 commits outside gitgud", { n: 181, kids: [["6b598ef", "Release v0.5.7"], ["511ab19", "Title bar fits narrow windows"], ["9c9b019", "Release v0.5.6"]] }),
+  op("23 Nov", "20:58", "Unstage .claude/launch.json"), op("23 Nov", "20:57", "Stage .claude/launch.json"),
+  out("23 Nov", "20:57", "1 commit since", "1 commit outside gitgud", { n: 1, kids: [["85f298f", "Round lane-change corners in the graph"]] }),
+  op("23 Nov", "20:54", 'Commit "Add rounded corners to the graph"', { moved: true }),
+];
+const c84 = out("Today", "19:41", "84 commits since", "84 commits outside gitgud", { n: 84, kids: [["6e4b3a9", "Let an update replace gitgud-cli while agents are running it"], ["fcddb19", "Dev build 0.9.2-dev.489"], ["cc37218", "Add a page on how gitgud is built"]] });
+c84.msg = '84 commits were made outside gitgud after "Unstage Cargo.toml".';
+
+const boat = [op("Today", "13:52", 'Commit "Raise ClearShot camera rig"', { moved: true }), op("Today", "13:51", "Stage 3 files (+ .meta)"), op("Today", "11:20", "Check out master", { files: 58, moved: true })];
+const SC = {
+  commits: { name: "84 commits outside", note: "Real: this repo today at 19:44, when Ctrl+Z offered an unstage from 13 days earlier. Repeated stage and unstage rows are trimmed.", items: [c84, ...older], redo: false },
+  then: { name: "…then a new action", note: "Real: this repo two minutes later, after approving a proposal. One action can be undone, everything under it can't.", items: [op("Today", "19:46", "Approve proposal 270c488", { files: 1, moved: true }), c84, ...older] },
+  index: { name: "Staged files changed", note: "The shape of a real break in a Unity project (a discard, then 44 files removed from what's staged). File names are invented.",
+    items: [out("Today", "", "44 staged files changed", "44 staged files changed outside gitgud", { n: 44, icon: "file", msg: '44 staged files changed outside gitgud after "Discard 7 files".', kids: [["removed", "Assets/Art/Boats/T_Hull_Gravel.png"], ["removed", "Assets/Art/Boats/T_Hull_Gravel.png.meta"], ["removed", "Assets/Shaders/WaterGlass.shader"]] }),
+      op("Today", "14:36", "Discard 7 files", { files: 7 }), op("Today", "14:35", "Pull origin/master", { files: 31, moved: true }), ...boat] },
+  edit: { name: "You edited a file", note: "Invented example: a pull brought Engine.cs, then you edited it in your editor. Undoing the pull would overwrite the edit, so gitgud refuses.",
+    items: [out("Today", "14:52", "Engine.cs edited since", "You edited Engine.cs", { n: 1, own: true, icon: "file", msg: "Engine.cs was edited after this pull. Undoing would overwrite your edit.", kids: [["edited", "Assets/Scripts/Boat/Engine.cs"]] }),
+      op("Today", "14:35", "Pull origin/master", { files: 31, moved: true }), ...boat] },
+  good: { name: "All good", note: "Nothing happened outside. Every variant should look like today's gitgud here.",
+    items: [op("Today", "14:40", "Stage Assets/Scripts/Boat/Engine.cs"), op("Today", "14:36", "Discard 7 files", { files: 7 }), op("Today", "14:35", "Pull origin/master", { files: 31, moved: true }), ...boat] },
+};
+
+let cur = "commits", pressed = false, slim = false, door = true;
+const sel = {}, unfolded = new Set();
+const first = () => { const it = SC[cur].items; const i = it.findIndex((e) => e.k === "out"); return { cut: i, block: i === 0 ? it[0] : null, last: it.find((e) => e.k === "op") }; };
+
+function toolbar(undo, below, h) {
+  const warn = cur === "commits" || cur === "then";
+  return `<div class="win ${slim ? "slim" : ""}" style="${slim ? "width:560px" : ""}"><div class="tb">
+    <span class="pill strong">${ic("repo")}<span class="lbl">${warn ? "gitgud" : "boat"}</span></span>
+    <span class="pill strong">${ic("branch")}<span class="lbl">${warn ? "dev" : "master"}</span><span class="up">↑1</span></span>
+    <span class="pill">${ic("pull")}<span class="fold">Pull</span></span><span class="pill push">${ic("push")}<span class="fold">Push</span> ↑1</span>
+    <span class="sp"></span>${undo}<span class="pill faint" aria-disabled="true" title="Nothing to redo">${ic("redo")}</span></div>${below}
+    <div class="body" style="height:${h}px"><div class="ghost">${[42, 58, 36, 50, 61, 44, 39, 55].map((w) => `<div class="r"><i style="width:${w}%"></i></div>`).join("")}</div>%POP%</div></div>`;
+}
+const undoPill = (label, { off = false, cls = "", title = "", attr = "", keep = false } = {}) =>
+  `<button class="pill u ${cls}" ${off ? 'aria-disabled="true"' : ""} title="${esc(title)}" ${attr}>${ic("undo")}<span class="lbl ${keep ? "" : "fold"}">${esc(label)}</span><span class="k fold">Ctrl+Z</span></button>`;
+const say = (t, bad) => `<div class="say ${bad ? "bad" : ""}">${esc(t)}</div>`;
+
+function drawBtn(id) {
+  const { block, last } = first();
+  const label = `Undo: ${last.a}`;
+  const done = pressed && !block ? say(`Undid: ${last.a}`) : "";
+  const no = pressed && block ? say(`Nothing undone. ${block.msg}`) : "";
+  const wrap = (u, below = done, pop = "", h = 56) => toolbar(u, below, h).replace("%POP%", pop);
+  const live = () => wrap(undoPill(label, { title: "Undo the last action (Ctrl+Z)" }));
+  if (id === "today") return wrap(undoPill(label, { title: "Undo the last action (Ctrl+Z)" }), pressed && block ? say(`Undo failed: can't undo "${last.a}": the repository changed outside gitgud since`, true) : done);
+  if (!block) return live();
+  const grey = () => wrap(undoPill(`Can't undo: ${block.short}`, { off: true, title: block.msg }), no);
+  if (id === "B1") return grey();
+  if (id === "B2") return wrap(undoPill("Undo", { off: true, cls: "faint", title: block.msg }), no);
+  if (id === "B4") return last.files && !last.moved
+    ? wrap(undoPill(`Bring back ${last.files} discarded files`, { title: `${block.msg} Its files can still come back.` }), pressed ? say(`Brought back ${last.files} files. The staged files stay as they are.`) : "") : grey();
+  const open = door || pressed;
+  const more = block.n - block.kids.length;
+  const pop = open ? `<div class="pop"><b>Undo stops here</b><p>${esc(block.msg)}</p><div class="cm">${block.kids.map(([h, s]) => `<div><span class="sha">${h}</span><span class="cut">${esc(s)}</span></div>`).join("")}${more > 0 ? `<div><span></span><span class="sha">and ${more} more</span></div>` : ""}</div>
+    <div class="btns">${last.files && !last.moved ? `<button class="btn pri">Bring back its ${last.files} files</button>` : ""}<button class="btn">Show in op log</button></div></div>` : "";
+  const text = block.own ? "Engine.cs edited" : block.icon ? "44 staged files changed" : `${block.n} commits outside`;
+  return wrap(`<button class="pill u door ${open ? "on" : ""}" data-door aria-expanded="${open}" title="${esc(block.msg)}">${ic("undo")}<span class="lbl">${esc(text)}</span>${ic("down")}</button>`, "", pop, open ? 196 : 56);
+}
+
+function drawLog(id) {
+  const items = SC[cur].items, { cut } = first();
+  const reach = (i) => cut < 0 || i < cut;
+  const newest = items.findIndex((e) => e.k === "op");
+  const today = id === "today";
+  const link = (e, i) => {
+    if (today) return `<button class="lk">${i === newest ? "Undo" : "Restore"}</button>`;
+    if (reach(i)) return `<button class="lk">${i === newest ? "Undo" : "Restore"}</button>`;
+    return e.files && !e.moved ? `<button class="lk">Restore files</button>` : "";
+  };
+  const cls = (i) => `${!today && !reach(i) ? "dead" : ""} ${sel[id] === i ? "sel" : ""}`;
+  const row = (e, i) => `<div class="row ${cls(i)}" data-row="${i}"><span class="tm">${e.t}</span><span class="a cut">${esc(e.a)}</span>${link(e, i)}</div>`;
+  const kids = (e, i) => unfolded.has(id + i) ? `<div class="kids">${e.kids.map(([h, s]) => `<div class="kid"><span class="sha">${h}</span><span class="cut">${esc(s)}</span></div>`).join("")}${e.n > e.kids.length ? `<div class="kid"><span></span><span>and ${e.n - e.kids.length} more${e.icon ? "" : ", in the history"}</span></div>` : ""}</div>` : "";
+  let day = "", html = "";
+  const dayRow = (e) => (e.day === day ? "" : ((day = e.day), `<div class="day">${e.day}</div>`));
+  const shown = items.map((e, i) => [e, i]);
+
+  if (today) {
+    html = shown.filter(([e]) => e.k === "op").map(([e, i]) => dayRow(e) + row(e, i)).join("");
+  } else if (id === "P1") {
+    html = shown.map(([e, i]) => dayRow(e) + (e.k === "op" ? row(e, i) : `<button class="ln" data-fold="${i}" aria-expanded="${unfolded.has(id + i)}">${ic(unfolded.has(id + i) ? "down" : "right")}<b>${esc(e.text)}</b>${e.t ? `<span class="tm">${e.t}</span>` : ""}${i === cut ? "<span>undo stops here</span>" : ""}</button>${kids(e, i)}`)).join("");
+  } else if (id === "P2") {
+    html = shown.map(([e, i]) => dayRow(e) + (e.k === "op" ? row(e, i) : e.kids.map(([h, s], n) => `<div class="row outrow"><span class="tm">${n ? "" : e.t}</span><span class="ring"></span><span class="a cut">${esc(s)}</span><span class="sha">${h}</span></div>`).join("") + (e.n > e.kids.length ? `<div class="row outrow"><span></span><span class="ring"></span><span class="a">${e.n - e.kids.length} more outside gitgud</span><button class="lk q">Show all</button></div>` : ""))).join("");
+  } else if (id === "P3") {
+    const ops = shown.filter(([e]) => e.k === "op"), a = ops.filter(([, i]) => reach(i)), b = ops.filter(([, i]) => !reach(i));
+    const f = unfolded.has(id + "g");
+    html = `<div class="grp2"><span class="live">You can undo</span> · ${a.length}</div>${a.map(([e, i]) => row(e, i)).join("") || '<div class="empty">Nothing right now. Your next action lands here.</div>'}`;
+    if (b.length) {
+      html += `<button class="grp2" data-fold="g" aria-expanded="${f}">${ic(f ? "down" : "right")} Out of reach · ${b.length}</button><div class="why">${esc(items[cut].msg)}</div>${f ? b.map(([e, i]) => dayRow(e) + row(e, i)).join("") : ""}`;
+    }
+  } else {
+    const lastIdx = items.length - 1;
+    html = shown.map(([e, i]) => {
+      const d = dayRow(e);
+      if (e.k === "out") return `${i ? "" : d}<button class="railcut" data-fold="${i}" aria-expanded="${unfolded.has(id + i)}"><svg width="16" height="34" viewBox="0 0 16 34"><path d="M7 ${i ? 0 : 10}V11M7 23V34" stroke="var(--muted)" stroke-width="2" opacity=".5"/><path d="M2 14L12 11M2 22L12 19" stroke="var(--fg)" stroke-width="1.5" stroke-linecap="round"/></svg><span class="cut"><b>${esc(e.text)}</b>${e.t ? ` <span class="tm">${e.day} ${e.t}</span>` : ""}</span></button>${kids(e, i)}`;
+      const prev = items[i - 1], next = items[i + 1];
+      return `${i ? "" : d}<div class="row railrow ${cls(i)}" data-row="${i}" data-rail="${reach(i) ? 1 : 0}"><span class="rail ${!prev || prev.k === "out" ? "first" : ""} ${i === lastIdx || next.k === "out" ? "last" : ""}"></span><span class="tm" title="${e.day}">${e.day === "Today" ? e.t : e.day.replace(" ", " ")}</span><span class="a cut">${esc(e.a)}</span>${link(e, i)}</div>`;
+    }).join("");
+  }
+
+  let card = "";
+  const s = items[sel[id]];
+  if (s) {
+    const ok = today || reach(sel[id]);
+    const files = s.files ? `<button class="btn ${ok ? "" : "pri"}">Restore its ${s.files} file${s.files === 1 ? "" : "s"}</button>` : "";
+    card = `<div class="card"><b>${esc(`${s.day} ${s.t} · ${s.a}`)}</b>${ok ? `<div class="btns">${files}<button class="btn">Restore whole repo to before this</button></div>` : `<div class="m">Can't be undone. ${esc(items[cut].msg)}</div>${files && !s.moved ? `<div class="btns">${files}</div>` : ""}`}</div>`;
+  }
+  const n = items.filter((e) => e.k === "op").length;
+  return `<div class="win log"><div class="ph">Op log <span class="ct">· every action, discards included</span></div><div class="list">${html}</div>${card}<div class="stat"><span>${n} entries</span></div>${today ? '<div class="stat"><span>▸ Outside gitgud (reflog) · 100</span></div>' : ""}</div>`;
+}
+
+const $ = (q) => document.querySelector(q);
+function draw() {
+  $("#scen").innerHTML = Object.entries(SC).map(([k, s]) => `<button class="b ${k === cur ? "on" : ""}" data-sc="${k}">${s.name}</button>`).join("");
+  $("#scenNote").textContent = SC[cur].note;
+  $("#press").classList.toggle("on", pressed); $("#slim").classList.toggle("on", slim);
+  $("[data-today]").innerHTML = `<div style="display:grid;gap:12px">${drawBtn("today")}${drawLog("today")}</div>`;
+  document.querySelectorAll("[data-btn]").forEach((el) => (el.innerHTML = drawBtn(el.dataset.btn)));
+  document.querySelectorAll("[data-log]").forEach((el) => {
+    const top = el.querySelector(".list")?.scrollTop ?? 0;
+    el.innerHTML = drawLog(el.dataset.log);
+    el.querySelector(".list").scrollTop = top;
+  });
+}
+document.addEventListener("click", (ev) => {
+  const t = ev.target.closest("[data-sc],[data-door],[data-fold],[data-row],#press,#slim,#theme");
+  if (!t) return;
+  const log = t.closest("[data-log]")?.dataset.log ?? "today";
+  if (t.id === "theme") { t.textContent = document.documentElement.classList.toggle("dark") ? "Light theme" : "Dark theme"; return; }
+  if (t.id === "press") pressed = !pressed;
+  else if (t.id === "slim") slim = !slim;
+  else if (t.dataset.sc) { cur = t.dataset.sc; pressed = false; door = true; unfolded.clear(); for (const k in sel) delete sel[k]; }
+  else if ("door" in t.dataset) { door = !(door || pressed); pressed = false; }
+  else if (t.dataset.fold) { const k = log + t.dataset.fold; unfolded.has(k) ? unfolded.delete(k) : unfolded.add(k); }
+  else { const i = +t.dataset.row; sel[log] = sel[log] === i ? undefined : i; }
+  draw();
+});
+document.addEventListener("mouseover", (ev) => {
+  const r = ev.target.closest('[data-rail="1"]');
+  document.querySelectorAll(".row.pre").forEach((x) => x.classList.remove("pre"));
+  if (r) r.closest(".list").querySelectorAll('[data-rail="1"]').forEach((x) => +x.dataset.row <= +r.dataset.row && x.classList.add("pre"));
+});
+draw();
+</script>
+</body>
+</html>

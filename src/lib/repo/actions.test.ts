@@ -184,6 +184,30 @@ describe("a repo tab", () => {
     expect(nav.detail).toEqual({ kind: "commit", id: "abc" });
   });
 
+  it("undo says why it can't on one quiet line, without asking the backend", async () => {
+    const { session, actions } = makeTab();
+    const calls = mockCommands({});
+    session.undoDrift = { short: "", title: "", reason: "5 commits were made outside gitgud.", time: null, changes: [], more: 0 };
+
+    await actions.revert("undo");
+
+    expect(session.notice).toBe("Nothing undone. 5 commits were made outside gitgud.");
+    expect(session.error).toBeNull();
+    expect(calls).toEqual([]);
+  });
+
+  it("an undo queued behind a write goes by the repo that write leaves", async () => {
+    const { session, actions } = makeTab();
+    session.undoDrift = { short: "", title: "", reason: "Stale.", time: null, changes: [], more: 0 };
+    const calls = mockCommands({ revert_op: () => ({ opened: game({ state: repoState() }), action: "Stage a.txt" }) });
+
+    void session.write(async () => game({ state: repoState({ undo: "Stage a.txt" }) }), undefined, "Staging…");
+    await actions.revert("undo");
+
+    expect(session.notice).toBe("Undid: Stage a.txt");
+    expect(calls).toHaveLength(1);
+  });
+
   it("approving a proposal that undoes a commit asks, then goes on", async () => {
     const reversions = [{ commit: "d".repeat(40), shortId: "ddddddd", subject: "Horde", author: "JG", paths: ["a.cs"] }];
     const calls = mockCommands({

@@ -104,6 +104,40 @@ test("the op log panel lists actions and restores an old discard", async (t) => 
   await page.screenshot({ path: join(import.meta.dirname, "out", "oplog.png") });
 });
 
+test("a commit made outside gitgud greys undo with the reason, and the op log shows where it stops", async (t) => {
+  const repo = new TestRepo();
+  t.after(() => repo.remove());
+  repo.write("a.txt", "a\n").commitAll("first");
+  repo.write("a.txt", "staged in gitgud\n");
+
+  const app = await launchApp({ GITGUD_OPEN: repo.path });
+  t.after(() => app.close());
+  const { page } = app;
+
+  const changes = page.getByRole("list", { name: "Changes" });
+  await changes.getByRole("listitem").first().hover({ timeout: 10_000 });
+  await changes.getByRole("button", { name: "Stage a.txt" }).click();
+  await page.getByRole("button", { name: /^Undo: Stage a\.txt/ }).waitFor({ timeout: 10_000 });
+
+  repo.git("commit", "-q", "-m", "from a terminal");
+  const undo = page.getByRole("button", { name: /^Can't undo: 1 commit since/ });
+  await undo.waitFor({ timeout: 10_000 });
+  assert.equal(await undo.isDisabled(), true);
+
+  await page.getByRole("listbox", { name: "Commits" }).focus();
+  await page.keyboard.press("Control+z");
+  await page.getByRole("status").filter({ hasText: 'Nothing undone. 1 commit was made outside gitgud after "Stage a.txt".' }).waitFor({ timeout: 10_000 });
+  assert.equal(await page.getByRole("alert").count(), 0);
+  assert.equal(repo.git("log", "-1", "--format=%s").trim(), "from a terminal");
+
+  await page.keyboard.press("Control+3");
+  const panel = page.getByRole("region", { name: "Op log" });
+  await panel.getByRole("button", { name: /1 commit outside gitgud.*undo stops here/ }).click();
+  await panel.getByRole("list", { name: "1 commit outside gitgud" }).getByText("from a terminal").waitFor();
+  assert.equal(await panel.getByRole("button", { name: /^(Undo|Restore)$/ }).count(), 0);
+  await page.screenshot({ path: join(import.meta.dirname, "out", "undo-outside.png") });
+});
+
 test("resetting forward warns, then the stale files are flagged with the commit they undo", async (t) => {
   const repo = new TestRepo();
   t.after(() => repo.remove());

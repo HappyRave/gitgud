@@ -145,7 +145,7 @@ fn refuses_to_undo_a_discard_once_the_file_was_edited_again() {
 
     let err = session.undo(id).unwrap_err();
 
-    assert!(err.to_string().contains("changed outside gitgud"), "{err}");
+    assert!(err.to_string().contains("a.txt was edited"), "{err}");
     assert_eq!(
         read(&repo, "a.txt").unwrap(),
         "a newer edit\n",

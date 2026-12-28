@@ -9,6 +9,7 @@ import {
   openRepo,
   refreshRepo,
   repoState,
+  type Drift,
   type GraphOrder,
   type MergeState,
   type Opened,
@@ -58,6 +59,8 @@ export class RepoSession {
     return op && `a ${op} is in progress`;
   });
   lastAction = $state<string | null>(null);
+  /** What happened to the repo since `lastAction`, when undoing it would lose that. */
+  undoDrift = $state.raw<Drift | null>(null);
   nextRedo = $state<string | null>(null);
   /** Bumped on every status read, so what shows the repo's state reloads with it. */
   revision = $state(0);
@@ -174,6 +177,7 @@ export class RepoSession {
     this.rebasing = state.rebase;
     this.sequencer = state.sequencer;
     this.lastAction = state.undo;
+    this.undoDrift = state.undoDrift;
     this.nextRedo = state.redo;
     if (!state.statusPending) {
       this.revision++;
@@ -204,6 +208,7 @@ export class RepoSession {
       rebase: this.rebasing,
       sequencer: this.sequencer,
       undo: this.lastAction,
+      undoDrift: this.undoDrift,
       redo: this.nextRedo,
     };
     this.#hooks.before?.(next, state);

@@ -1,12 +1,14 @@
 import { render, screen } from "@testing-library/svelte";
 import { describe, expect, it } from "vitest";
-import type { Branch } from "$lib/api";
+import type { Branch, Drift } from "$lib/api";
 import { fakeRepoTab } from "$lib/test/repoTab.svelte";
 import RepoToolbar from "./RepoToolbar.svelte";
 
 const can = { fetch: true, pull: true, push: true, stash: true, undo: false, redo: false };
 
-function show(branch: Partial<Branch>, allowed = can, branchesLoaded = true, hasRemote = true) {
+const drift: Drift = { short: "84 commits since", title: "", reason: "84 commits were made outside gitgud.", time: null, changes: [], more: 0 };
+
+function show(branch: Partial<Branch>, allowed = can, branchesLoaded = true, hasRemote = true, undoDrift: Drift | null = null) {
   const currentBranch: Branch = { name: "DevMax", current: true, upstream: "origin/DevMax", ahead: 0, behind: 0, ...branch };
   const { context } = fakeRepoTab({
     session: {
@@ -16,7 +18,8 @@ function show(branch: Partial<Branch>, allowed = can, branchesLoaded = true, has
       rebasing: null,
       merging: null,
       busy: false,
-      lastAction: null,
+      lastAction: "Stage a.txt",
+      undoDrift,
       nextRedo: null,
     },
     extras: {
@@ -47,6 +50,22 @@ function show(branch: Partial<Branch>, allowed = can, branchesLoaded = true, has
     push: screen.getByRole("button", { name: /^(Push|Publish)/ }),
   };
 }
+
+describe("RepoToolbar undo button", () => {
+  it("names what it undoes", () => {
+    show({}, { ...can, undo: true });
+    const undo = screen.getByRole("button", { name: /^Undo: Stage a\.txt/ });
+    expect(undo).toBeEnabled();
+    expect(undo.title).toBe("Undo the last action (Ctrl+Z)");
+  });
+
+  it("is greyed with the reason when undoing would lose what happened since", () => {
+    show({}, { ...can, undo: true }, true, true, drift);
+    const undo = screen.getByRole("button", { name: /^Can't undo: 84 commits since/ });
+    expect(undo).toBeDisabled();
+    expect(undo.title).toBe(drift.reason);
+  });
+});
 
 describe("RepoToolbar sync buttons", () => {
   it("draws the branch pill and the sync buttons only once the branches are read, so nothing moves when the counts arrive", () => {

@@ -290,11 +290,18 @@ fn moved_branches(entry: &Entry) -> Vec<String> {
 /// # Errors
 /// [`Error::Refused`] when `entry` renamed one.
 pub(super) fn branches_to_move(repo: &Repo, entry: &Entry) -> Result<Vec<String>, Error> {
-    let mut moved = moved_branches(entry);
-    if moved.is_empty() {
-        return Ok(moved);
+    if moved_branches(entry).is_empty() {
+        return Ok(Vec::new());
     }
-    let elsewhere = branches_elsewhere(repo)?;
+    movable_branches(entry, &branches_elsewhere(repo)?)
+}
+
+/// As [`branches_to_move`], with the branches checked out `elsewhere`.
+pub(super) fn movable_branches(
+    entry: &Entry,
+    elsewhere: &HashSet<String>,
+) -> Result<Vec<String>, Error> {
+    let mut moved = moved_branches(entry);
     let (before, after) = (&entry.before, &entry.after);
     let is_new = |name: &String| tip_in(before, name).is_none();
     for name in moved.iter().filter(|n| elsewhere.contains(*n) && is_new(n)) {
@@ -314,7 +321,7 @@ pub(super) fn branches_to_move(repo: &Repo, entry: &Entry) -> Result<Vec<String>
 }
 
 /// The branches the repo's other worktrees are on.
-fn branches_elsewhere(repo: &Repo) -> Result<HashSet<String>, Error> {
+pub(super) fn branches_elsewhere(repo: &Repo) -> Result<HashSet<String>, Error> {
     let gix = repo.gix();
     let mut names = HashSet::new();
     for worktree in gix.worktrees_including_main().map_err(read_err)? {
@@ -362,7 +369,7 @@ pub(super) fn branch_tip(repo: &Repo, name: &str) -> Result<Option<String>, Erro
         .and_then(|r| r.target().try_id().map(|id| id.to_hex().to_string())))
 }
 
-fn branch_tips(repo: &Repo) -> Result<Vec<(String, String)>, Error> {
+pub(super) fn branch_tips(repo: &Repo) -> Result<Vec<(String, String)>, Error> {
     Ok(local_branches(&repo.gix())?
         .into_iter()
         .map(|b| (b.full.as_bstr().to_string(), b.tip.to_hex().to_string()))
@@ -377,7 +384,10 @@ pub(super) fn stash_log(repo: &Repo) -> Result<Option<String>, Error> {
     }
 }
 
-fn parse_index(bytes: &[u8], hash_kind: gix::hash::Kind) -> Result<gix::index::State, Error> {
+pub(super) fn parse_index(
+    bytes: &[u8],
+    hash_kind: gix::hash::Kind,
+) -> Result<gix::index::State, Error> {
     if bytes.is_empty() {
         return Ok(gix::index::State::new(hash_kind));
     }
@@ -398,6 +408,20 @@ pub(super) fn index_changes(
     hash_kind: gix::hash::Kind,
 ) -> Result<Vec<(String, Option<String>)>, Error> {
     let (then, now) = (parse_index(then, hash_kind)?, parse_index(now, hash_kind)?);
+    Ok(staged_differently(&then, &now)
+        .into_iter()
+        .map(|path| {
+            let blob = then.entry_by_path_and_stage(path, gix::index::entry::Stage::Unconflicted);
+            (path.to_string(), blob.map(|e| e.id.to_string()))
+        })
+        .collect())
+}
+
+/// The paths staged differently in `then` and `now`, sorted.
+pub(super) fn staged_differently<'a>(
+    then: &'a gix::index::State,
+    now: &'a gix::index::State,
+) -> BTreeSet<&'a gix::bstr::BStr> {
     fn staged(index: &gix::index::State) -> HashSet<(&gix::bstr::BStr, gix::ObjectId, u32, u32)> {
         index
             .entries()
@@ -405,17 +429,10 @@ pub(super) fn index_changes(
             .map(|e| (e.path(index), e.id, e.mode.bits(), e.stage_raw()))
             .collect()
     }
-    let paths: BTreeSet<_> = staged(&then)
-        .symmetric_difference(&staged(&now))
+    staged(then)
+        .symmetric_difference(&staged(now))
         .map(|(path, ..)| *path)
-        .collect();
-    Ok(paths
-        .into_iter()
-        .map(|path| {
-            let blob = then.entry_by_path_and_stage(path, gix::index::entry::Stage::Unconflicted);
-            (path.to_string(), blob.map(|e| e.id.to_string()))
-        })
-        .collect())
+        .collect()
 }
 
 /// What an index stages, ignoring the stat data `git status` rewrites.

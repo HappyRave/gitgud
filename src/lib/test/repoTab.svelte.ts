@@ -63,6 +63,7 @@ export function fakeRepoTab(parts: FakeTabParts = {}): { tab: FakeTab; context: 
         busy: false,
         stopped: null,
         lastAction: null,
+        undoDrift: null,
         nextRedo: null,
         revision: 0,
       },

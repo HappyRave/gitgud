@@ -1,6 +1,7 @@
 use serde::Serialize;
 
 use crate::merge::MergeState;
+use crate::oplog::Drift;
 use crate::rebase::RebaseState;
 use crate::repo::Status;
 use crate::sequencer::SequencerState;
@@ -19,6 +20,8 @@ pub struct RepoState {
     pub sequencer: Option<SequencerState>,
     /// The action Ctrl+Z undoes.
     pub undo: Option<String>,
+    /// Why it can't, when the repo changed since in a way undoing would lose.
+    pub undo_drift: Option<Drift>,
     /// The action Ctrl+Y redoes.
     pub redo: Option<String>,
 }
