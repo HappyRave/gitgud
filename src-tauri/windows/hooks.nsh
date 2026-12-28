@@ -1,5 +1,32 @@
 !include "WinMessages.nsh"
 
+!macro NSIS_HOOK_PREINSTALL
+  ; Set aside by earlier updates; the ones still running stay.
+  Delete "$INSTDIR\gitgud-cli.exe.old*"
+
+  ClearErrors
+  Delete "$INSTDIR\gitgud-cli.exe"
+  IfErrors 0 _gg_pre_done
+
+  ; Agents keep it running (MCP). Windows won't replace a running exe, but lets it be renamed.
+  Push $0
+  StrCpy $0 0
+  _gg_pre_find:
+    IfFileExists "$INSTDIR\gitgud-cli.exe.old$0" 0 _gg_pre_rename
+    IntOp $0 $0 + 1
+    Goto _gg_pre_find
+  _gg_pre_rename:
+  Rename "$INSTDIR\gitgud-cli.exe" "$INSTDIR\gitgud-cli.exe.old$0"
+  Pop $0
+
+  _gg_pre_done:
+  ClearErrors
+!macroend
+
+!macro NSIS_HOOK_PREUNINSTALL
+  Delete "$INSTDIR\gitgud-cli.exe.old*"
+!macroend
+
 !macro NSIS_HOOK_POSTINSTALL
   Push $0
   Push $1

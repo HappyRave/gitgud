@@ -56,4 +56,5 @@ The colour bar beside the stats shows your repo's languages. Click it for the fu
 - A Unity project in a subfolder no longer keeps gitgud refreshing.
 - Shallow clones (made with `git clone --depth`) now open, and show more history once you fetch it.
 - An agent's proposal that can't be read is listed with the reason, and can be removed.
+- Updating works while an agent such as Claude is using `gitgud-cli`, instead of stopping on "Error opening file for writing".
 - If one part of the window breaks, the rest keeps working and you can reload just that part.
