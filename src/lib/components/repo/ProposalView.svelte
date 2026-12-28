@@ -409,6 +409,11 @@
     flex-direction: column;
     flex: 0 1 auto;
     min-height: 0;
+    overflow-y: auto;
+  }
+  .meta-col .card,
+  .meta-col .grp {
+    flex: none;
   }
   .frow {
     display: flex;
@@ -441,8 +446,8 @@
     color: var(--muted);
   }
   .diff-wrap {
-    flex: 1 1 auto;
-    min-height: 0;
+    flex: 1 1 0;
+    min-height: 120px;
     overflow: auto;
   }
   .actions {

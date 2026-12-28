@@ -73,3 +73,23 @@ test("agent proposal inbox review, feedback, approval, and stacked branches", as
   await page.getByRole("status").getByText(/Proposal approved and committed/i).waitFor(WAIT);
   assert.equal(subject(), "feat: reviewed agent patch");
 });
+
+test("a proposal's long diff stays below its message and files", async (t) => {
+  const repo = new TestRepo();
+  t.after(() => repo.remove());
+  repo.write("main.txt", "base\n").commitAll("base");
+  repo.write("long.txt", "a proposed line\n".repeat(300));
+  runCli(repo.path, ["propose", "-m", "feat: long file", "--agent", "claude", "--path", "long.txt"]);
+
+  const app = await launchApp({ GITGUD_OPEN: repo.path });
+  t.after(() => app.close());
+  const { page } = app;
+  await page.getByRole("region", { name: "Inbox" }).getByRole("button", { name: /feat: long file/ }).click(WAIT);
+
+  const review = page.getByRole("region", { name: "Proposal review" });
+  await review.getByText("a proposed line").first().waitFor(WAIT);
+  const files = await review.getByRole("list", { name: "Proposed files" }).boundingBox();
+  const diff = await review.locator(".diff-wrap").boundingBox();
+  assert.ok(files && diff);
+  assert.ok(files.y + files.height <= diff.y + 1, `files end at ${files.y + files.height}, the diff starts at ${diff.y}`);
+});

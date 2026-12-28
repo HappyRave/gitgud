@@ -1,13 +1,14 @@
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { copyFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { afterEach, type TestContext } from "node:test";
 import { chromium, type Browser, type Page } from "playwright-core";
 import { GITCONFIG } from "./isolate.ts";
 
 const EXE = join(import.meta.dirname, "..", "target", "debug", process.platform === "win32" ? "gitgud.exe" : "gitgud");
 const CONNECT_TIMEOUT_MS = 30_000;
+const CLOSE_TIMEOUT_MS = 60_000;
 
 export interface App {
   page: Page;
@@ -65,16 +66,36 @@ export async function launchApp(env: Record<string, string> = {}, exe = EXE): Pr
   const exited = new Promise<number | null>((done) => child.once("exit", done));
   let browser: Browser | undefined;
   let page: Page | undefined;
+  let webview: number | undefined;
   const close = async () => {
     if (page) {
       open.delete(page);
     }
     await browser?.close();
-    killTree(child);
-    rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    // On a busy machine taskkill misses processes, and those it ends keep the profile open for
+    // seconds. WebView2 also outlives a gitgud that quit by itself.
+    const deadline = Date.now() + CLOSE_TIMEOUT_MS;
+    for (;;) {
+      if (child.exitCode === null && child.pid) {
+        killTree(child.pid, basename(exe));
+      }
+      try {
+        rmSync(profile, { recursive: true, force: true });
+        return;
+      } catch (err) {
+        if (Date.now() > deadline) {
+          throw err;
+        }
+      }
+      await new Promise((r) => setTimeout(r, 200));
+      if (webview) {
+        killTree(webview, "msedgewebview2.exe");
+      }
+    }
   };
   try {
     browser = await connect(child, profile);
+    webview = await browserPid(browser);
     page = await firstPage(browser);
     open.add(page);
     return { page, exited, close };
@@ -113,8 +134,14 @@ async function firstPage(browser: Browser): Promise<Page> {
   return page;
 }
 
-function killTree(child: ChildProcess) {
-  if (child.exitCode === null && child.pid) {
-    spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" });
-  }
+async function browserPid(browser: Browser): Promise<number | undefined> {
+  const session = await browser.newBrowserCDPSession();
+  const { processInfo } = await session.send("SystemInfo.getProcessInfo");
+  await session.detach();
+  return processInfo.find((p) => p.type === "browser")?.id;
+}
+
+/** By name too, in case Windows gave the pid to another program. */
+function killTree(pid: number, image: string) {
+  spawnSync("taskkill", ["/fi", `PID eq ${pid}`, "/fi", `IMAGENAME eq ${image}`, "/T", "/F"], { stdio: "ignore" });
 }
