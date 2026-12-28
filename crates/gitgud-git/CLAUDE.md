@@ -23,6 +23,8 @@ The rules every write must follow are in the root `CLAUDE.md`; this is how the o
 - They are taken back whole when git stops halfway or leaves files behind while reporting success, as `git switch` and `git merge --abort` do (`OpLog::settle`, `half_done.rs`).
 - Steps that end in commit hooks use `record_continue`.
 
+- Approving a proposal goes through `record_approval`: `State::review` keeps its status and message, so undo, redo and rollback move the proposal and its hidden ref too. `stage_proposal` only stages, and leaves a failure for the op log to take back; `approve_proposal` commits, and refuses while anything else is staged.
+
 ## Commits that undo earlier work
 
 - `commit_with` and `approve_proposal` refuse them with `Error::UndoesCommits` unless `undo_commits` is set. `reversions.rs` compares whole files, `undone_lines.rs` the lines of someone else's commits.

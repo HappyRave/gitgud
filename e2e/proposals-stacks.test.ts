@@ -47,10 +47,29 @@ test("agent proposal inbox review, feedback, approval, and stacked branches", as
   await review.getByRole("button", { name: "Request changes" }).click();
   await review.getByLabel("Review comments").getByText("add edge test", { exact: true }).waitFor(WAIT);
 
-  // Edit commit message and approve onto stack-b.
+  // Approving stages the file and fills in the commit message.
+  const subject = () => repo.git("log", "-1", "--format=%s").trim();
+  const staged = () => repo.git("diff", "--cached", "--name-only").trim();
   await page.getByLabel("Proposal commit message").fill("feat: reviewed agent patch");
+  await review.getByRole("button", { name: "Approve", exact: true }).click();
+  await page.getByRole("status").getByText(/Proposal approved and staged/i).waitFor(WAIT);
+  const message = page.getByRole("textbox", { name: "Commit message" });
+  await message.waitFor(WAIT);
+  assert.equal(await message.inputValue(), "feat: reviewed agent patch");
+  assert.equal(staged(), "agent.txt");
+  assert.equal(subject(), "stack level b");
+
+  // Undo unstages it, empties the message and puts the proposal back in the Inbox.
+  await message.press("Escape");
+  await page.keyboard.press("Control+z");
+  await inbox.getByRole("button", { name: /feat: agent patch/ }).click(WAIT);
+  await review.waitFor(WAIT);
+  assert.equal(staged(), "");
+
+  // Ticked, it commits onto stack-b right away.
+  await page.getByLabel("Proposal commit message").fill("feat: reviewed agent patch");
+  await review.getByRole("checkbox", { name: "Commit right away" }).check();
   await review.getByRole("button", { name: "Approve & commit" }).click();
   await page.getByRole("status").getByText(/Proposal approved and committed/i).waitFor(WAIT);
-
-  assert.equal(repo.git("log", "-1", "--format=%s").trim(), "feat: reviewed agent patch");
+  assert.equal(subject(), "feat: reviewed agent patch");
 });

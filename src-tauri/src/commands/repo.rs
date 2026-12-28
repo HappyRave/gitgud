@@ -87,7 +87,9 @@ pub enum ProposalOp {
         proposal_id: String,
         message: Option<String>,
         selected_paths: Vec<String>,
-        /// Approve even when it undoes earlier commits.
+        /// Commit them with `message`; otherwise they are only staged.
+        commit: bool,
+        /// Commit even when it undoes earlier commits.
         #[serde(default)]
         undo_commits: bool,
     },
@@ -257,7 +259,10 @@ session_cmd!(overlap_main_check(id: u32, set: Option<bool>) -> bool => |s| {
 });
 session_cmd!(stale_origin_commits(id: u32, upstream: String) -> Vec<String> => |s| s.stale_origin_commits(id, &upstream));
 session_cmd!(proposal_op(id: u32, op: ProposalOp) -> Opened => |s| match op {
-    ProposalOp::Approve { proposal_id, message, selected_paths, undo_commits: true } => {
+    ProposalOp::Approve { proposal_id, selected_paths, commit: false, .. } => {
+        s.proposal_stage(id, &proposal_id, &selected_paths)
+    }
+    ProposalOp::Approve { proposal_id, message, selected_paths, undo_commits: true, .. } => {
         s.proposal_approve_anyway(id, &proposal_id, message.as_deref(), &selected_paths)
     }
     ProposalOp::Approve { proposal_id, message, selected_paths, .. } => {

@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="en" class="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gitgud lab · R24 Approving a proposal</title>
+<style>
+:root {
+  --bg: #f7f8fa; --panel: #ffffff; --line: #e3e6ec; --fg: #1b2330; --muted: #687386; --sel: #e4edfb; --hover: #f0f2f6;
+  --add: #e3f5ea; --add-ink: #1d6b3f; --del: #fbe6e4; --warn: #fff0d9; --warn-ink: #8a5300; --bad-ink: #a32f17;
+  --l0: #0072b2; --on-l0: #fff;
+  --accent: #e0561f; --pick: #efe6ff; --pick-ink: #5b2fa6; --open: #fff1d6; --open-ink: #8a5a00;
+  --shadow-pop: 0 8px 28px rgb(0 0 0 / .18);
+  --body: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --mono: "Cascadia Mono", Consolas, "Courier New", monospace;
+  accent-color: var(--l0);
+}
+:root.dark {
+  --bg: #14181f; --panel: #1a1f28; --line: #2a313c; --fg: #dde2ea; --muted: #8b95a5; --sel: #22324b; --hover: #20262f;
+  --add: #173326; --add-ink: #7fd9a6; --del: #3a1f1c; --warn: #3a2b12; --warn-ink: #f2c46a; --bad-ink: #ff9d80;
+  --l0: #56b4e9; --on-l0: #0b1622;
+  --accent: #ff7a45; --pick: #2c2141; --pick-ink: #cdb4ff; --open: #3a2d12; --open-ink: #f5c86a;
+  --shadow-pop: 0 8px 28px rgb(0 0 0 / .45); color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.55 var(--body); }
+.wrap { max-width: 1120px; margin: 0 auto; padding: 28px 16px 80px; }
+h1 { font-size: 30px; line-height: 1.1; margin: 4px 0 10px; }
+h2 { font-size: 22px; margin: 40px 0 4px; padding-top: 18px; border-top: 2px solid var(--line); }
+h3 { font: 700 15px var(--mono); color: var(--accent); margin: 0; }
+p { margin: 0; max-width: 90ch; }
+.eyebrow { font: 600 11.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.tag { display: inline-block; font: 600 11px var(--mono); padding: 2px 7px; border-radius: 4px; white-space: nowrap; }
+.t-pick { background: var(--pick); color: var(--pick-ink); }
+.t-prop { background: var(--open); color: var(--open-ink); }
+.t-said { background: var(--add); color: var(--add-ink); }
+.brief { display: grid; gap: 6px; font-size: 14px; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; margin: 14px 0; }
+.note { color: var(--muted); font-size: 13.5px; }
+.vh { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.v { display: grid; gap: 8px; align-content: start; min-width: 0; }
+.two { display: grid; grid-template-columns: repeat(2, minmax(0, 504px)); gap: 28px 32px; margin-top: 14px; }
+@media (max-width: 900px) { .two { grid-template-columns: minmax(0, 504px); } }
+ol.q { margin: 10px 0 0; padding-left: 22px; display: grid; gap: 9px; font-size: 14.5px; max-width: 94ch; }
+.theme { float: right; }
+
+/* -- The inspector, from app.css, ProposalView and CommitBox */
+.app { position: relative; font: 12.5px/1.4 var(--body); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; display: flex; flex-direction: column; }
+.app.tall { height: 520px; }
+button { display: inline-flex; align-items: center; gap: 5px; height: 25px; padding: 0 9px; border-radius: 5px; border: 1px solid var(--line);
+  background: var(--panel); color: var(--fg); font: 400 12px/17px var(--body); white-space: nowrap; cursor: default; }
+button:hover:not(:disabled) { background: var(--hover); }
+button:disabled { opacity: .5; }
+button.pri { background: var(--l0); border-color: var(--l0); color: var(--on-l0); }
+button.pri:hover:not(:disabled) { background: color-mix(in srgb, var(--l0) 85%, #000); }
+button.bad { color: var(--bad-ink); }
+button.xs { height: 21px; padding: 0 6px; font-size: 11px; }
+:focus-visible { outline: 2px solid var(--l0); outline-offset: -2px; }
+.ph { flex: none; display: flex; align-items: center; gap: 6px; height: 27px; padding: 0 10px; border-bottom: 1px solid var(--line); background: var(--bg);
+  font: 600 10.5px var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.ph .ct { font-weight: 400; text-transform: none; }
+.ph .pill { padding: 1px 6px; border-radius: 3px; background: var(--hover); }
+.ph .r { margin-left: auto; }
+.ph .link { color: var(--l0); font: 11px var(--body); text-transform: none; letter-spacing: 0; }
+.card { margin: 8px 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; display: grid; gap: 6px; }
+.lbl { font: 600 10.5px var(--mono); text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.field { width: 100%; height: 26px; padding: 0 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); color: var(--fg); font: inherit; }
+.row { display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; white-space: nowrap; }
+.row.cur { background: var(--sel); }
+.row .st { font: 600 10px var(--mono); width: 14px; color: var(--warn-ink); }
+.row .st.u { color: var(--muted); }
+.row .d { color: var(--muted); }
+.row .n { margin-left: auto; font: 11px var(--mono); }
+.plus { color: var(--add-ink); } .minus { color: var(--bad-ink); }
+input[type="checkbox"] { margin: 0; width: 13px; height: 13px; flex: none; }
+.diff { flex: 1; min-height: 0; overflow: hidden; border-top: 1px solid var(--line); font: 11.5px/17px var(--mono); white-space: pre; }
+.diff div { padding: 0 10px 0 34px; }
+.diff .h { color: var(--muted); padding: 3px 10px; background: var(--bg); }
+.diff .a { background: var(--add); } .diff .x { background: var(--del); }
+.actions { flex: none; display: grid; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--line); }
+.actions .line { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
+.tick { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.tick.off { color: var(--muted); }
+.tick .why { color: var(--muted); font-size: 11.5px; }
+.push { margin-right: auto; }
+.empty { flex: 1; display: grid; place-items: center; color: var(--muted); border-top: 1px solid var(--line); }
+.box { flex: none; display: grid; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--line); }
+.text { padding: 5px 8px; border: 1px solid var(--line); border-radius: 5px; background: var(--bg); min-height: 68px; }
+.text.on { border-color: var(--l0); background: var(--panel); }
+.sum { display: flex; gap: 10px; padding-bottom: 4px; margin-bottom: 4px; border-bottom: 1px solid var(--line); font-weight: 600; min-height: 22px; }
+.sum .cnt { margin-left: auto; font: 11px/17px var(--mono); color: var(--muted); }
+.caret { display: inline-block; width: 1px; height: 14px; margin-left: 1px; vertical-align: -2px; background: var(--fg); animation: blink 1.1s steps(1) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+.ph2 { color: var(--muted); font-weight: 400; }
+.bt { display: flex; align-items: center; gap: 6px; }
+.bt .hint { margin-right: auto; color: var(--muted); }
+.toast { position: absolute; left: 50%; bottom: 128px; translate: -50% 0; padding: 7px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); box-shadow: var(--shadow-pop); white-space: nowrap; }
+.toast.low { position: static; translate: none; margin: 8px auto; width: max-content; }
+.out { font-size: 13.5px; }
+.out b { color: var(--l0); }
+@media (prefers-reduced-motion: reduce) { .caret { animation: none; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <button class="theme" id="theme" type="button">Light theme</button>
+  <div class="eyebrow">gitgud lab · R24 · 2026-12-28 · decided</div>
+  <h1>Approving a proposal</h1>
+  <div class="brief">
+    <div><span class="tag t-said">said</span> Max: "aproving a proposal should only prefill the commit, not do a commit (although a small checkbox in the proposal page to also directly commit should be nice, mock it first)"</div>
+    <div><span class="tag t-pick">Claude's pick</span> one variant · <span class="tag t-prop">proposal</span> everything else drawn here. Example data.</div>
+    <div><span class="tag t-dec">decided</span> 2026-12-28, Max: "All your picks", "Build A: checkbox beside the button, remembered, proposal leaves the Inbox on Approve"</div>
+    <div><b>Before:</b> Approve commits at once, and refuses if you have anything staged.</div>
+  </div>
+
+  <h2>Where the checkbox goes</h2>
+  <p class="note">Tick the boxes: the button and the result follow.</p>
+  <div class="two">
+    <div class="v">
+      <div class="vh"><h3>A · Beside the button</h3><span class="tag t-pick">Claude's pick</span></div>
+      <p class="note">The tick sits next to the button it changes, and the button always says what it will do.</p>
+      <div class="app tall" data-prop="A"></div>
+    </div>
+    <div class="v">
+      <div class="vh"><h3>What Approve leaves you with</h3></div>
+      <p class="note" id="afterNote"></p>
+      <div class="app tall" id="after"></div>
+    </div>
+    <div class="v">
+      <div class="vh"><h3>B · Under the message</h3><span class="tag t-prop">proposal</span></div>
+      <p class="note">The tick belongs to the message: use it now, or carry it to the commit box. Further from the button.</p>
+      <div class="app tall" data-prop="B"></div>
+      <p class="out" data-out="B"></p>
+    </div>
+    <div class="v">
+      <div class="vh"><h3>C · Two buttons, no checkbox</h3><span class="tag t-prop">proposal</span></div>
+      <p class="note">Nothing to remember or check first, and each way has its key. One more button in the row.</p>
+      <div class="app tall" data-prop="C"></div>
+      <p class="out"><b>Ctrl+Enter</b> approves into the commit box · <b>Ctrl+Shift+Enter</b> approves and commits</p>
+    </div>
+  </div>
+
+  <h2>The awkward cases</h2>
+  <p class="note">The same whichever variant you take.</p>
+  <div class="two">
+    <div class="v">
+      <h3>S1 · You had already typed a message</h3>
+      <p class="note">Yours stays. The proposal's is one click away, as a late AI draft is today. Try it.</p>
+      <div class="app" id="s1"></div>
+    </div>
+    <div class="v">
+      <h3>S2 · You had other files staged</h3>
+      <p class="note">Approve now works: the proposal's files join yours, and the button counts them all.</p>
+      <div class="app" id="s2"></div>
+    </div>
+    <div class="v">
+      <h3>S3 · Other files staged, and you want to commit directly</h3>
+      <p class="note">The commit would take your files too, so the tick is off and says why. Plain Approve still works.</p>
+      <div class="app" id="s3"></div>
+    </div>
+    <div class="v">
+      <h3>S4 · You change your mind</h3>
+      <p class="note">Ctrl+Z after an approval unstages the files, empties the message and puts the proposal back in the Inbox. Today, undo leaves it out.</p>
+      <div class="app" id="s4"></div>
+    </div>
+  </div>
+
+  <h2>Yours to decide</h2>
+  <ol class="q">
+    <li><b>A, B or C?</b> <span class="tag t-pick">Claude's pick</span> A.</li>
+    <li><b>Does the tick stay as you left it?</b> <span class="tag t-pick">Claude's pick</span> Yes, off the first time, then remembered. The button's label shows which way it is set. The other way: off again for every proposal.</li>
+    <li><b>When does the proposal leave the Inbox?</b> <span class="tag t-pick">Claude's pick</span> On Approve, since its files are then staged in front of you; Ctrl+Z brings it back (S4). The waiting agent is told "approved, staged, not committed yet". The other way: it stays until you commit.</li>
+  </ol>
+</div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const MSG = "Tune boat steering damping";
+const ticked = { A: false, B: false };
+
+const file = (st, dir, name, n, extra = "") => `<div class="row ${extra}"><span class="st ${st === "?" ? "u" : ""}">${st}</span><span><span class="d">${dir}</span>${name}</span><span class="n">${n}</span></div>`;
+const ENGINE = file("M", "Assets/Scripts/Boat/", "Engine.cs", '<span class="plus">+2</span> <span class="minus">−1</span>');
+const NOTES = file("?", "", "notes.txt", '<span class="plus">+3</span>');
+const SAIL = file("M", "Assets/Scripts/Boat/", "Sail.cs", '<span class="plus">+8</span> <span class="minus">−2</span>');
+
+const DIFF = `<div class="diff"><div class="h">@@ -12,4 +12,5 @@</div><div>  float rudder = Input.GetAxis("Horizontal");</div><div class="x">- float damping = 0.8f;</div><div class="a">+ float damping = 1.4f;</div><div class="a">+ rudder *= Mathf.Clamp01(1f - speed * 0.02f);</div><div>  ApplySteer(rudder, damping);</div></div>`;
+
+const tick = (v) => `<label class="tick${v === "A" ? " push" : ""}"><input type="checkbox" data-tick="${v}" ${ticked[v] ? "checked" : ""}> ${v === "A" ? "Commit right away" : "Commit right away with this message"}</label>`;
+
+function buttons(v) {
+  if (v === "C") {
+    return `<button class="bad push" type="button">Reject</button><button type="button" title="Ctrl+Shift+Enter">Approve &amp; commit</button><button class="pri" type="button" title="Ctrl+Enter">Approve</button>`;
+  }
+  return `${v === "A" ? tick("A") : ""}<button class="bad" type="button">Reject</button><button class="pri" type="button" title="Ctrl+Enter">${ticked[v] ? "Approve &amp; commit" : "Approve"}</button>`;
+}
+
+const proposal = (v) => `
+  <div class="ph">Proposal <span class="ct">· claude-code · p100000</span> <span class="pill">Pending</span><span class="r"><button class="xs" type="button">Close</button></span></div>
+  <div class="card"><span class="lbl">Commit message</span><input class="field" value="${MSG}" aria-label="Commit message">
+    ${v === "B" ? tick("B") : ""}
+    <div><span class="lbl">Why:</span> Reduces oscillation at high speed</div></div>
+  <div class="ph">1 of 1 file selected</div>
+  <div class="row cur"><input type="checkbox" checked aria-label="Include Engine.cs"><span><span class="d">Assets/Scripts/Boat/</span>Engine.cs</span></div>
+  ${DIFF}
+  <div class="actions">
+    <div class="line"><input class="field" placeholder="Request changes for claude-code… (Ctrl+Shift+R)" aria-label="Request changes"><button type="button" disabled>Request changes</button></div>
+    <div class="line">${buttons(v)}</div>
+  </div>`;
+
+function commitBox({ text = "", hint, label, ready = true, focus = false, use = false }) {
+  const sum = text ? `<span>${text}${focus ? '<i class="caret"></i>' : ""}</span><span class="cnt">${text.length} / 72</span>` : `<span class="ph2">Summary · what changed and why</span>`;
+  return `<div class="box"><div class="text ${focus ? "on" : ""}"><div class="sum">${sum}</div><span class="ph2">Details, if there's more to say</span></div>
+    <div class="bt"><span class="hint">${hint}</span>${use ? `<button type="button" data-use title="Replaces what you typed with: ${MSG}">✦ Use the proposal's</button>` : '<button type="button">✦ Draft</button>'}<button type="button" aria-label="Commit options">⋯</button><button class="pri" type="button" ${ready ? "" : "disabled"}>${label}</button></div></div>`;
+}
+const head = (t, n, link) => `<div class="ph">${t} ${n}<span class="r link">${link}</span></div>`;
+
+function drawAfter() {
+  const done = ticked.A;
+  $("#afterNote").textContent = done
+    ? "As today: the commit is made, and the working copy shows what is left."
+    : "The working copy opens: files staged, message filled in, cursor in it. Ctrl+Enter commits.";
+  $("#after").innerHTML = `<div class="ph">Working copy <span class="ct">· master</span></div>
+    ${head("Staged", done ? 0 : 1, done ? "" : "Unstage all")}${done ? '<div class="row"><span class="d">Nothing staged</span></div>' : ENGINE}
+    ${head("Untracked", 1, "Stage all")}${NOTES}
+    <div class="empty">Pick a file to see its diff.</div>
+    ${done ? commitBox({ hint: "Stage files to commit them", label: "Commit", ready: false }) : commitBox({ text: MSG, hint: "1 file staged · on master", label: "Commit 1 file", focus: true })}
+    ${done ? '<div class="toast" role="status">Proposal approved and committed · Ctrl+Z undoes it</div>' : ""}`;
+}
+
+function draw() {
+  for (const el of document.querySelectorAll("[data-prop]")) {
+    el.innerHTML = proposal(el.dataset.prop);
+  }
+  $('[data-out="B"]').innerHTML = ticked.B ? "<b>Approve &amp; commit</b> makes the commit at once" : "<b>Approve</b> stages the file and fills the commit box";
+  drawAfter();
+}
+
+let used = false;
+function drawStates() {
+  $("#s1").innerHTML = head("Staged", 1, "Unstage all") + ENGINE + commitBox({ text: used ? MSG : "Steering: less wobble at speed", hint: "1 file staged · on master", label: "Commit 1 file", focus: true, use: !used });
+  $("#s2").innerHTML = head("Staged", 2, "Unstage all") + ENGINE + SAIL + commitBox({ text: MSG, hint: "2 files staged · on master", label: "Commit 2 files", focus: true });
+  $("#s3").innerHTML = `<div class="actions" style="border-top:0"><div class="line"><label class="tick off push"><input type="checkbox" disabled> Commit right away <span class="why">· unstage your 1 file first</span></label><button class="bad" type="button">Reject</button><button class="pri" type="button">Approve</button></div></div>`;
+  $("#s4").innerHTML = `<div class="ph">Inbox 1</div><div class="row cur"><span class="d">✦</span><span>${MSG}</span><span class="n d">claude-code</span></div><div class="toast low" role="status">Undid: Approve proposal p100000</div>`;
+}
+
+document.addEventListener("change", (e) => {
+  const v = e.target.dataset.tick;
+  if (v) {
+    ticked[v] = e.target.checked;
+    draw();
+    document.querySelector(`[data-tick="${v}"]`).focus();
+  }
+});
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (b?.id === "theme") {
+    b.textContent = document.documentElement.classList.toggle("dark") ? "Light theme" : "Dark theme";
+  } else if (b?.dataset.use !== undefined) {
+    used = true;
+    drawStates();
+  }
+});
+draw();
+drawStates();
+</script>
+</body>
+</html>

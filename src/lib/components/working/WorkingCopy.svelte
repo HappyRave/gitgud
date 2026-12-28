@@ -446,6 +446,7 @@
     staged={staged.size}
     branch={session.branchName}
     {busy}
+    proposed={session.proposed}
     oncommit={actions.commit}
     ondraft={actions.draftCommitMessage}
   />

@@ -29,6 +29,27 @@ quiet line and the messages, and make Restore check first".
 - **Known limit:** a file an action itself left changed, then edited again, isn't seen until Ctrl+Z,
   which refuses in the error banner.
 
+## R24 · Approving a proposal (2026-12-28)
+
+Round: `docs/lab/approve.html`. Brief (Max): "aproving a proposal should only prefill the commit, not
+do a commit (although a small checkbox in the proposal page to also directly commit should be nice,
+mock it first)". Verdict (Max, 2026-12-28): "All your picks", "Build A: checkbox beside the button,
+remembered, proposal leaves the Inbox on Approve".
+
+- **Decided, Approve:** stages the proposal's files, opens the working copy and fills in the commit
+  message. Nothing is committed, and the proposal leaves the Inbox.
+- **Decided, A Beside the button:** a "Commit right away" checkbox left of Reject and Approve, off the
+  first time, then remembered. Ticked, the button says "Approve & commit"; Ctrl+Enter does what the
+  button says.
+- **Decided, S1:** a message already typed stays, and "Use the proposal's" is offered.
+- **Decided, S2:** files already staged stay staged, and the proposal's join them.
+- **Decided, S3:** with other files staged, the checkbox is off and says to unstage them first.
+- **Decided, S4:** undoing an approval, staged or committed, puts the proposal back in the Inbox, and
+  empties a filled-in message nobody touched.
+- **Not chosen:** B and C, the other places for the checkbox.
+- **Built (2026-12-28):** as decided. Claude's calls: redo fills the message in again, and a waiting
+  agent reads `approved` with `staged: true` until told otherwise, as the later commit isn't tracked.
+
 ## R23 · The stats corner, upgraded (2026-12-27)
 
 Round: `docs/lab/vitals.html`. Brief (Max): "I like the little stat window in the bottom right

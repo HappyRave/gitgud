@@ -1,3 +1,4 @@
+import { ProposedMessages } from "$lib/changes/proposedMessages.svelte";
 import { NO_STATS } from "$lib/changes/rows";
 import { LfsFollow } from "$lib/lfs/follow.svelte";
 import { Conflicts } from "$lib/merge/conflicts.svelte";
@@ -65,6 +66,7 @@ export function fakeRepoTab(parts: FakeTabParts = {}): { tab: FakeTab; context: 
         lastAction: null,
         undoDrift: null,
         nextRedo: null,
+        proposed: new ProposedMessages(),
         revision: 0,
       },
       parts.session,

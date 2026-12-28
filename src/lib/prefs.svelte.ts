@@ -201,6 +201,8 @@ const STORED = {
   graphOrder: choice("gitgud.graph.order", GRAPH_ORDERS, "date"),
   /** Which sent messages Up / Down recall in the commit box (Max, 2026-12-03: global by default, per repo as a setting). */
   commitHistory: choice("gitgud.commit.historyScope", COMMIT_HISTORIES, "global"),
+  /** Whether approving a proposal commits it right away (R24, Max 2026-12-28: off the first time, then remembered). */
+  approveCommits: flag("gitgud.proposal.commit", false),
   /** The working copy's view, for every repo (R20, Max 2026-12-09: List | Tree | Ticks). */
   changesView: choice("gitgud.changes.view", CHANGES_VIEWS, "list"),
   /** How each stat of the strip's corner shows (R23 E3). */
@@ -233,6 +235,7 @@ function set<K extends keyof Prefs>(name: K, value: Prefs[K]) {
 
 export const setStat = (name: StatName, mode: StatMode) => set("stats", { ...prefs.stats, [name]: mode });
 export const setChangesView = (view: ChangesView) => set("changesView", view);
+export const setApproveCommits = (on: boolean) => set("approveCommits", on);
 export const setCommitHistory = (scope: CommitHistory) => set("commitHistory", scope);
 export const setGraphOrderPref = (order: GraphOrder) => set("graphOrder", order);
 export const setTerminal = (terminal: Terminal) => set("terminal", terminal);

@@ -44,7 +44,8 @@
     focus={detail.focus}
     {busy}
     {suspended}
-    onapprove={(message, paths) => actions.approveProposal(p.id, message, paths)}
+    staged={session.status?.entries.filter((e) => e.index).length ?? 0}
+    onapprove={(message, paths, commit) => actions.approveProposal(p, message, paths, commit)}
     onrequestchanges={(comment) => actions.requestProposalChanges(p.id, comment)}
     onreject={() => actions.rejectSingleProposal(p.id)}
     onclose={close}

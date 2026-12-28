@@ -1428,7 +1428,9 @@ export type ProposalComment = {
 };
 
 export type ProposalOp = { kind: "approve"; proposalId: string; message?: string | null; selectedPaths: string[]; 
-/**  Approve even when it undoes earlier commits. */
+/**  Commit them with `message`; otherwise they are only staged. */
+commit: boolean; 
+/**  Commit even when it undoes earlier commits. */
 undoCommits?: boolean } | { kind: "reject"; proposalIds: string[]; reason?: string | null } | { kind: "remove"; proposalId: string };
 
 /**  Current review state of an agent proposal. */
@@ -1450,6 +1452,8 @@ export type ProposalSummary = {
 	riskFlags: RiskFlag[],
 	comments: ProposalComment[],
 	headMoved: boolean,
+	/**  Approved without a commit: its files were staged, for the user to commit. */
+	staged: boolean,
 };
 
 /**  Outcome of a pull operation. */

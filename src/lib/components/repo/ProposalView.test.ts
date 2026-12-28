@@ -1,6 +1,7 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import type { FileDiff, ProposalSummary } from "$lib/api";
+import { prefs, setApproveCommits } from "$lib/prefs.svelte";
 import { mockCommands } from "$lib/test/ipc";
 import ProposalView from "./ProposalView.svelte";
 
@@ -25,6 +26,7 @@ const PROPOSAL: ProposalSummary = {
   ],
   comments: [],
   headMoved: true,
+  staged: false,
 };
 
 const diffOf = (path: string): FileDiff => ({
@@ -41,7 +43,7 @@ const diffOf = (path: string): FileDiff => ({
   ],
 });
 
-function setup(proposal: ProposalSummary = PROPOSAL) {
+function setup(proposal: ProposalSummary = PROPOSAL, staged = 0) {
   const calls = mockCommands({
     file_diff: ({ path }) => diffOf(path),
   });
@@ -52,6 +54,7 @@ function setup(proposal: ProposalSummary = PROPOSAL) {
   render(ProposalView, {
     repoId: 3,
     proposal,
+    staged,
     onapprove,
     onrequestchanges,
     onreject,
@@ -88,8 +91,34 @@ describe("ProposalView", () => {
     const msg = screen.getByLabelText("Proposal commit message") as HTMLTextAreaElement;
     expect(msg.value).toBe(message);
     expect(msg.rows).toBe(3);
-    await fireEvent.click(screen.getByRole("button", { name: "Approve & commit" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Approve" }));
     expect(onapprove.mock.calls[0][0]).toBe(message);
+  });
+
+  it("commits right away only when ticked, and remembers it", async () => {
+    const { onapprove } = setup();
+    const now = screen.getByRole("checkbox", { name: "Commit right away" });
+    expect(now).not.toBeChecked();
+    await fireEvent.click(now);
+    await fireEvent.click(screen.getByRole("button", { name: "Approve & commit" }));
+    expect(onapprove).toHaveBeenLastCalledWith(PROPOSAL.message, PROPOSAL.files, true);
+
+    cleanup();
+    const again = setup();
+    expect(screen.getByRole("checkbox", { name: "Commit right away" })).toBeChecked();
+    await fireEvent.keyDown(window, { key: "Enter", ctrlKey: true });
+    expect(again.onapprove).toHaveBeenCalledWith(PROPOSAL.message, PROPOSAL.files, true);
+  });
+
+  it("only stages while other files are staged, and says why", async () => {
+    setApproveCommits(true);
+    const { onapprove } = setup(PROPOSAL, 2);
+    const now = screen.getByRole("checkbox", { name: "Commit right away · unstage your 2 files first" });
+    expect(now).toBeDisabled();
+    expect(now).not.toBeChecked();
+    await fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    expect(onapprove).toHaveBeenCalledWith(PROPOSAL.message, PROPOSAL.files, false);
+    expect(prefs.approveCommits).toBe(true);
   });
 
   it("submits edited message and selected file paths on approve", async () => {
@@ -101,8 +130,8 @@ describe("ProposalView", () => {
     const firstCheckbox = screen.getByLabelText("Include Assets/Scripts/Engine.cs");
     await fireEvent.click(firstCheckbox);
 
-    await fireEvent.click(screen.getByRole("button", { name: "Approve & commit" }));
-    expect(onapprove).toHaveBeenCalledWith("Improve steering stability", ["Assets/Scripts/Steering.cs"]);
+    await fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    expect(onapprove).toHaveBeenCalledWith("Improve steering stability", ["Assets/Scripts/Steering.cs"], false);
   });
 
   it("submits request-changes feedback and supports reject", async () => {
@@ -146,7 +175,7 @@ describe("ProposalView", () => {
 
     input.blur();
     await fireEvent.keyDown(window, { key: "Enter", ctrlKey: true });
-    expect(onapprove).toHaveBeenCalledWith(PROPOSAL.message, PROPOSAL.files);
+    expect(onapprove).toHaveBeenCalledWith(PROPOSAL.message, PROPOSAL.files, false);
     await fireEvent.keyDown(window, { key: "X", ctrlKey: true, shiftKey: true });
     expect(onreject).toHaveBeenCalledTimes(1);
   });
@@ -166,7 +195,7 @@ describe("ProposalView", () => {
     await shown(engine);
 
     await fireEvent.keyDown(document.body, { key: "Enter", ctrlKey: true });
-    expect(onapprove).toHaveBeenCalledWith(PROPOSAL.message, [engine]);
+    expect(onapprove).toHaveBeenCalledWith(PROPOSAL.message, [engine], false);
   });
 
   it("ignores Ctrl+Enter and Ctrl+Shift+X while suspended", async () => {

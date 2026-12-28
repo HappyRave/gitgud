@@ -1,6 +1,8 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
+import { tick } from "svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CommitOptions } from "$lib/api";
+import { ProposedMessages } from "$lib/changes/proposedMessages.svelte";
 import { Failure } from "$lib/failure";
 import { setCommitHistory } from "$lib/prefs.svelte";
 import { mockCommands } from "$lib/test/ipc";
@@ -329,6 +331,75 @@ describe("CommitBox", () => {
     await fireEvent.click(use);
     expect(box()).toHaveValue("Tune steering curve");
     expect(screen.getByRole("button", { name: "Draft" })).toBeInTheDocument();
+  });
+
+  describe("a proposal just staged", () => {
+    const ACTION = "Approve proposal aaaaaaa";
+    const TEXT = "Tune steering\n\nLess wobble.";
+    const LEFT = { id: "p-1", shortCommit: "aaaaaaa" };
+    const isIt = (m: { action: string }) => m.action === ACTION;
+    const offer = () => screen.queryByRole("button", { name: "Use the proposal's" });
+
+    function open(proposed: ProposedMessages, repoId: number) {
+      return render(CommitBox, { repoId, root: "C:/a", staged: 1, proposed, oncommit: vi.fn(async () => {}) });
+    }
+
+    it("fills in an empty message once, and undoing takes it back", async () => {
+      const proposed = new ProposedMessages();
+      open(proposed, 41);
+      proposed.add(LEFT, TEXT);
+      await vi.waitFor(() => expect(box()).toHaveValue("Tune steering"));
+      expect(details()).toHaveValue("Less wobble.");
+      expect(offer()).toBeNull();
+
+      proposed.undo(41, isIt);
+      await vi.waitFor(() => expect(box()).toHaveValue(""));
+      expect(details()).toHaveValue("");
+
+      proposed.redo(ACTION);
+      await vi.waitFor(() => expect(box()).toHaveValue("Tune steering"));
+      await fireEvent.input(details(), { target: { value: "" } });
+      await fireEvent.input(box(), { target: { value: "" } });
+      expect(box()).toHaveValue("");
+      expect(offer()).toBeNull();
+    });
+
+    it("keeps a message already typed, and offers the proposal's", async () => {
+      const proposed = new ProposedMessages();
+      open(proposed, 43);
+      await fireEvent.input(box(), { target: { value: "my own words" } });
+      proposed.add(LEFT, TEXT);
+      await vi.waitFor(() => expect(offer()).not.toBeNull());
+      expect(box()).toHaveValue("my own words");
+
+      await fireEvent.click(offer()!);
+      expect(box()).toHaveValue("Tune steering");
+      expect(box()).toHaveFocus();
+      expect(offer()).toBeNull();
+    });
+
+    it("leaves an edited message when the approval is undone", async () => {
+      const proposed = new ProposedMessages();
+      open(proposed, 44);
+      proposed.add(LEFT, TEXT);
+      await vi.waitFor(() => expect(box()).toHaveValue("Tune steering"));
+      await fireEvent.input(box(), { target: { value: "Tune steering more" } });
+      proposed.undo(44, isIt);
+      await tick();
+      expect(box()).toHaveValue("Tune steering more");
+      expect(offer()).toBeNull();
+    });
+
+    it("takes the message back while the box is closed", async () => {
+      const proposed = new ProposedMessages();
+      open(proposed, 42);
+      proposed.add(LEFT, TEXT);
+      await vi.waitFor(() => expect(box()).toHaveValue("Tune steering"));
+      cleanup();
+      proposed.undo(42, isIt);
+      open(proposed, 42);
+      expect(box()).toHaveValue("");
+    });
   });
 
   it("clears the message after a commit even when the history can't be saved", async () => {

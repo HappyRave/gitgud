@@ -1,9 +1,10 @@
 use std::path::Path;
 
 use super::{Opened, Session};
+use crate::cli::GitCli;
 use crate::oplog::OpLog;
 use crate::proposals::{self, ProposalSummary};
-use crate::repo::Error;
+use crate::repo::{Error, Repo};
 use crate::worktrees::{self, WorktreeInfo};
 
 impl Session {
@@ -53,7 +54,9 @@ impl Session {
         message: Option<&str>,
         selected_paths: &[String],
     ) -> Result<Opened, Error> {
-        self.approve(id, proposal_id, message, selected_paths, false)
+        self.approve(id, proposal_id, selected_paths, |repo, git| {
+            proposals::approve_proposal(repo, git, proposal_id, message, selected_paths, false)
+        })
     }
 
     /// As [`Session::proposal_approve`], even when it undoes earlier commits.
@@ -67,16 +70,32 @@ impl Session {
         message: Option<&str>,
         selected_paths: &[String],
     ) -> Result<Opened, Error> {
-        self.approve(id, proposal_id, message, selected_paths, true)
+        self.approve(id, proposal_id, selected_paths, |repo, git| {
+            proposals::approve_proposal(repo, git, proposal_id, message, selected_paths, true)
+        })
+    }
+
+    /// Approves an agent proposal by staging its files, for the user to commit.
+    ///
+    /// # Errors
+    /// [`Error::UnknownRepo`], [`Error::Refused`], or [`Error::Command`].
+    pub fn proposal_stage(
+        &self,
+        id: u32,
+        proposal_id: &str,
+        selected_paths: &[String],
+    ) -> Result<Opened, Error> {
+        self.approve(id, proposal_id, selected_paths, |repo, git| {
+            proposals::stage_proposal(repo, git, proposal_id, selected_paths)
+        })
     }
 
     fn approve(
         &self,
         id: u32,
         proposal_id: &str,
-        message: Option<&str>,
         selected_paths: &[String],
-        undo_commits: bool,
+        run: impl FnOnce(&Repo, &GitCli) -> Result<ProposalSummary, Error>,
     ) -> Result<Opened, Error> {
         self.write_with(id, "Approve proposal", |open, git| {
             let prop = proposals::get_proposal(&open.repo, proposal_id)?;
@@ -86,22 +105,13 @@ impl Session {
                 selected_paths.to_vec()
             };
             let label = format!("Approve proposal {}", prop.short_commit);
-            OpLog::for_repo(&open.repo).record_destructive(
+            OpLog::for_repo(&open.repo).record_approval(
                 &open.repo,
                 git,
                 &label,
                 &paths,
-                || {
-                    proposals::approve_proposal(
-                        &open.repo,
-                        git,
-                        proposal_id,
-                        message,
-                        selected_paths,
-                        undo_commits,
-                    )
-                    .map(drop)
-                },
+                proposal_id,
+                || run(&open.repo, git),
             )?;
             Ok(label)
         })

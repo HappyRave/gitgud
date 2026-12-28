@@ -407,7 +407,12 @@ export function mockRepoHandlers(ctx: MockContext) {
         return ctx.opened();
       }
       if (op.kind === "approve") {
-        ctx.mockProposals = ctx.mockProposals.map((p) => (p.id === op.proposalId ? { ...p, status: "approved", updatedAt: ctx.now } : p));
+        if (!op.commit) {
+          ctx.moveSide(op.selectedPaths, true);
+        }
+        ctx.mockProposals = ctx.mockProposals.map((p) =>
+          p.id === op.proposalId ? { ...p, status: "approved", staged: !op.commit, updatedAt: ctx.now } : p,
+        );
         ctx.graphVersion += 1;
         return ctx.opened();
       }
@@ -453,6 +458,7 @@ export function mockRepoHandlers(ctx: MockContext) {
         riskFlags: [],
         comments: [],
         headMoved: false,
+        staged: false,
       };
       ctx.mockProposals = [created, ...ctx.mockProposals];
       ctx.graphVersion += 1;

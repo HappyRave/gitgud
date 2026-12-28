@@ -12,6 +12,7 @@ use crate::branches::local_branches;
 use crate::cli::GitCli;
 use crate::index_copy::read_index_copy;
 use crate::paths::read_present;
+use crate::proposals::Review;
 use crate::repo::{Error, Repo, read_err};
 use crate::snapshot::Snapshots;
 
@@ -103,6 +104,9 @@ pub(super) struct State {
     /// Contents of `.git/logs/refs/stash` so stash stack entries survive undo/redo.
     #[serde(default)]
     pub(super) stash_log: Option<String>,
+    /// The review of the proposal the action approves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) review: Option<Review>,
 }
 
 impl State {
@@ -166,6 +170,7 @@ impl OpLog {
             branch_config: branch_config::read(repo)?,
             stash_ref: branch_tip(repo, "refs/stash")?,
             stash_log: stash_log(repo)?,
+            review: None,
         })
     }
 

@@ -20,6 +20,7 @@ use crate::clock::now_secs;
 use crate::index_copy::read_index_copy;
 use crate::oplog_files::{OpLogFiles, is_packed, paths_name};
 use crate::paths::read_present;
+use crate::proposals::Review;
 use crate::repo::{Error, Repo, read_err};
 use crate::snapshot::Snapshots;
 use crate::worktree::in_use_by;
@@ -58,13 +59,17 @@ enum Touches<'a> {
     Files(&'a [String]),
     /// Commit hooks may change them too.
     FilesOrHooks(&'a [String]),
+    /// The files of the proposal with this id.
+    Proposal(&'a [String], &'a str),
 }
 
 impl<'a> Touches<'a> {
     fn paths(self) -> Option<&'a [String]> {
         match self {
             Self::NoFiles => None,
-            Self::Files(paths) | Self::FilesOrHooks(paths) => Some(paths),
+            Self::Files(paths) | Self::FilesOrHooks(paths) | Self::Proposal(paths, _) => {
+                Some(paths)
+            }
         }
     }
 }
@@ -228,6 +233,23 @@ impl OpLog {
         self.record_inner(repo, git, action, Touches::FilesOrHooks(paths), op)
     }
 
+    /// As [`OpLog::record_destructive`], for approving the proposal `proposal_id`: undo puts it
+    /// back under review.
+    ///
+    /// # Errors
+    /// As [`OpLog::record_destructive`], or [`Error::Refused`] for an unknown proposal.
+    pub fn record_approval<T>(
+        &self,
+        repo: &Repo,
+        git: &GitCli,
+        action: &str,
+        paths: &[String],
+        proposal_id: &str,
+        op: impl FnOnce() -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        self.record_inner(repo, git, action, Touches::Proposal(paths, proposal_id), op)
+    }
+
     fn record_inner<T>(
         &self,
         repo: &Repo,
@@ -263,7 +285,12 @@ impl OpLog {
         // forgets them is saved: an action that fails leaves redo as it was.
         let (undone, entries) = self.load_split()?;
         let id = next_id(entries.iter().chain(&undone));
-        let before = self.capture(repo, destructive.map(|paths| (git, paths)))?;
+        let review = match touches {
+            Touches::Proposal(_, id) => Some(Review::of(repo, id)?),
+            _ => None,
+        };
+        let mut before = self.capture(repo, destructive.map(|paths| (git, paths)))?;
+        before.review = review;
         let listed = destructive.unwrap_or_default();
         self.begin(id, action.to_owned(), listed, before.clone())?;
         let value = op();
@@ -445,7 +472,8 @@ impl OpLog {
         } else {
             None
         };
-        let after = self.capture(repo, destructive.map(|_| (git, paths.as_slice())))?;
+        let mut after = self.capture(repo, destructive.map(|_| (git, paths.as_slice())))?;
+        after.review = before.review.as_ref().map(|r| r.now(repo)).transpose()?;
         Ok((paths, saved, after))
     }
 
@@ -458,7 +486,7 @@ impl OpLog {
             && before.merge == after.merge;
         match touches {
             Touches::NoFiles => Ok(false),
-            Touches::Files(_) if still_there => Ok(true),
+            Touches::Files(_) | Touches::Proposal(..) if still_there => Ok(true),
             Touches::FilesOrHooks(_) if still_there => Ok(false),
             _ => Ok(!left_changed(repo, before, after, &entry.paths)?.is_empty()),
         }
@@ -477,6 +505,7 @@ impl OpLog {
             && a.merge == b.merge
             && a.rebasing == b.rebasing
             && a.worktree == b.worktree
+            && a.review == b.review
             && (a.index == b.index || index(a)? == index(b)?))
     }
 
@@ -649,6 +678,7 @@ impl OpLog {
         let mut now = self.capture(repo, None)?;
         // The step refuses before it moves anything unless the files are as `from` has them.
         now.worktree.clone_from(&from.worktree);
+        now.review.clone_from(&from.review);
         let copy = now.index.clone();
         self.begin(next_id(entries.iter()), action, &self.paths_of(entry)?, now)?;
         let stepped = self.step_entry(repo, git, entries, pos, undo);
@@ -742,6 +772,12 @@ impl OpLog {
             return Err(Error::Refused(format!(
                 "\"{action}\" was {done}, but its files couldn't be put back: {e}"
             )));
+        }
+        // Last, and only told: a proposal that can't be put back mustn't fail an undo already made.
+        if let Some(review) = &to.review
+            && let Err(e) = review.restore(repo, git)
+        {
+            eprintln!("gitgud: can't put back the review of a proposal: {e}");
         }
         let in_progress = !to.merge.is_empty();
         entries[pos].undone = undo;

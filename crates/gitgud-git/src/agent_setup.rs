@@ -67,6 +67,7 @@ Instead, stage and propose changes cleanly for human review inside gitgud:
    `gitgud-cli propose -m \"<commit message>\" --why \"<why & test evidence>\" --agent <name> --json`
 3. Wait for human review feedback or approval:
    `gitgud-cli proposal <id> --wait --json` (or MCP `proposal_wait` / `proposal`).
+   `approved` with `\"staged\": true` means the files are staged but not committed yet: the user commits them.
 4. For Unity binary/LFS assets, acquire locks via `gitgud-cli locks lock <path>`.
 "
 }

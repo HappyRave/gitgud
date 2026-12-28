@@ -104,12 +104,15 @@ fn a_proposed_hunk_is_replayed_on_a_moved_head_and_undone() {
         ProposalStatus::Approved
     );
 
-    // Undo brings HEAD back to `parallel head commit`.
+    // Undo brings HEAD back to `parallel head commit`, and the proposal back to the Inbox.
     session.undo(sid).unwrap();
     assert_eq!(
         repo.git(&["log", "-1", "--format=%s"]).trim(),
         "parallel head commit"
     );
+    let reopened = get_proposal(&opened, &created.id).unwrap();
+    assert_eq!(reopened.status, ProposalStatus::ChangesRequested);
+    assert_eq!(reopened.message, created.message);
 }
 
 #[test]
@@ -482,6 +485,138 @@ fn approve_refuses_while_other_changes_are_staged() {
         get_proposal(&opened, &id).unwrap().status,
         ProposalStatus::Pending
     );
+}
+
+#[test]
+fn approving_without_a_commit_stages_beside_what_is_staged_and_undoes() {
+    let repo = TestRepo::init();
+    repo.write("a.txt", "a\n")
+        .write("mine.txt", "mine\n")
+        .commit_all("base");
+    repo.write("a.txt", "a agent\n");
+    let git = GitCli::new(&locate().unwrap());
+    let opened = repo::open(repo.path()).unwrap();
+    let id = propose(&opened, &git, "a.txt");
+    repo.git(&["checkout", "-q", "--", "a.txt"]);
+    repo.write("mine.txt", "mine staged\n");
+    repo.git(&["add", "mine.txt"]);
+    let hidden = format!("refs/gitgud/proposals/{id}");
+    let has_ref = || repo.git_ok(&["rev-parse", "-q", "--verify", &hidden]);
+    let review = || {
+        let prop = get_proposal(&opened, &id).unwrap();
+        (prop.status, prop.staged)
+    };
+
+    let session = Session::default();
+    let sid = session.open(repo.path()).unwrap().id;
+    session.proposal_stage(sid, &id, &[]).unwrap();
+    let staged = "M  a.txt\nM  mine.txt\n";
+    assert_eq!(repo.git(&["status", "--porcelain"]), staged);
+    assert_eq!(repo.git(&["log", "-1", "--format=%s"]).trim(), "base");
+    assert_eq!(review(), (ProposalStatus::Approved, true));
+    assert!(!has_ref());
+
+    session.undo(sid).unwrap();
+    assert_eq!(repo.git(&["status", "--porcelain"]), "M  mine.txt\n");
+    assert_eq!(review(), (ProposalStatus::Pending, false));
+    assert!(has_ref());
+
+    session.redo(sid).unwrap();
+    assert_eq!(repo.git(&["status", "--porcelain"]), staged);
+    assert_eq!(review(), (ProposalStatus::Approved, true));
+    assert!(!has_ref());
+}
+
+#[test]
+fn undoing_an_approval_keeps_the_review_so_far() {
+    let repo = TestRepo::init();
+    repo.write("a.txt", "a\n").commit_all("base");
+    repo.write("a.txt", "a agent\n");
+    let git = GitCli::new(&locate().unwrap());
+    let opened = repo::open(repo.path()).unwrap();
+    let id = propose(&opened, &git, "a.txt");
+    request_changes(&opened, &id, "one more test", None).unwrap();
+    let session = Session::default();
+    let sid = session.open(repo.path()).unwrap().id;
+    session.proposal_stage(sid, &id, &[]).unwrap();
+    session.undo(sid).unwrap();
+    let prop = get_proposal(&opened, &id).unwrap();
+    assert_eq!(prop.status, ProposalStatus::ChangesRequested);
+    assert_eq!(prop.comments.len(), 1);
+}
+
+/// The usual case: the agent's edits are still in the files, some of them staged by hand.
+#[test]
+fn staging_a_proposal_takes_what_is_staged_already() {
+    let repo = TestRepo::init();
+    repo.write("a.txt", "a\n").commit_all("base");
+    repo.write("a.txt", "a agent\n").write("new.txt", "new\n");
+    let git = GitCli::new(&locate().unwrap());
+    let opened = repo::open(repo.path()).unwrap();
+    let ids = ["a.txt", "new.txt"].map(|path| propose(&opened, &git, path));
+    repo.git(&["add", "."]);
+    let session = Session::default();
+    let sid = session.open(repo.path()).unwrap().id;
+    for id in &ids {
+        session.proposal_stage(sid, id, &[]).unwrap();
+    }
+    assert_eq!(
+        repo.git(&["status", "--porcelain"]),
+        "M  a.txt\nA  new.txt\n"
+    );
+}
+
+#[test]
+fn staging_a_proposal_that_clashes_leaves_everything_as_it_was() {
+    let repo = TestRepo::init();
+    repo.write("a.txt", "one\n")
+        .write("mine.txt", "mine\n")
+        .commit_all("base");
+    repo.write("a.txt", "agent\n");
+    let git = GitCli::new(&locate().unwrap());
+    let opened = repo::open(repo.path()).unwrap();
+    let id = propose(&opened, &git, "a.txt");
+    let session = Session::default();
+    let sid = session.open(repo.path()).unwrap().id;
+
+    repo.write("mine.txt", "mine staged\n");
+    let clash = |staged: bool, status: &str| {
+        repo.write("a.txt", "my own\n");
+        repo.git(&["add", if staged { "." } else { "mine.txt" }]);
+        let err = session.proposal_stage(sid, &id, &[]).unwrap_err();
+        assert!(matches!(err, repo::Error::Refused(_)), "{err:?}");
+        assert_eq!(repo.git(&["status", "--porcelain"]), status);
+        assert_eq!(
+            std::fs::read_to_string(repo.path().join("a.txt")).unwrap(),
+            "my own\n"
+        );
+        assert_eq!(
+            get_proposal(&opened, &id).unwrap().status,
+            ProposalStatus::Pending
+        );
+    };
+    clash(false, " M a.txt\nM  mine.txt\n");
+    clash(true, "M  a.txt\nM  mine.txt\n");
+}
+
+#[test]
+fn staging_a_proposal_waits_for_a_merge_to_end() {
+    let repo = TestRepo::init();
+    repo.write("a.txt", "a\n").commit_all("base");
+    repo.git(&["checkout", "-q", "-b", "side"]);
+    repo.write("b.txt", "b\n").commit_all("side");
+    repo.git(&["checkout", "-q", "-"]);
+    repo.write("a.txt", "a agent\n");
+    let git = GitCli::new(&locate().unwrap());
+    let opened = repo::open(repo.path()).unwrap();
+    let id = propose(&opened, &git, "a.txt");
+    repo.git(&["checkout", "-q", "--", "a.txt"]);
+    repo.git(&["merge", "-q", "--no-ff", "--no-commit", "side"]);
+    let session = Session::default();
+    let sid = session.open(repo.path()).unwrap().id;
+    let err = session.proposal_stage(sid, &id, &[]).unwrap_err();
+    assert!(err.to_string().contains("merge"), "{err}");
+    assert_eq!(repo.git(&["status", "--porcelain"]), "A  b.txt\n");
 }
 
 #[test]

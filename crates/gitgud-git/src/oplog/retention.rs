@@ -240,6 +240,7 @@ mod tests {
             branch_config: Vec::new(),
             stash_ref: None,
             stash_log: None,
+            review: None,
         };
         Entry {
             id,

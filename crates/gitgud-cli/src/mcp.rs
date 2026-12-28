@@ -402,7 +402,7 @@ fn tool_definitions() -> Vec<Value> {
         }),
         json!({
             "name": "proposal_wait",
-            "description": "Block up to timeoutSecs waiting for human verdict (approved, changesRequested, rejected, withdrawn) on a pending proposal.",
+            "description": "Block up to timeoutSecs waiting for human verdict (approved, changesRequested, rejected, withdrawn) on a pending proposal. Approved with `staged: true`: its files are staged, and the user has yet to commit them.",
             "inputSchema": {
                 "type": "object",
                 "required": ["id"],

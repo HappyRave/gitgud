@@ -4,6 +4,8 @@
   import { toggleSet } from "$lib/util";
   import { proposalFileDiff, type ProposalStatus, type ProposalSummary } from "$lib/api";
   import { inTextField } from "$lib/keys";
+  import { prefs, setApproveCommits } from "$lib/prefs.svelte";
+  import { plural } from "$lib/text";
   import FileDiffPane from "$lib/components/working/FileDiffPane.svelte";
   import Icon from "$lib/components/chrome/Icon.svelte";
 
@@ -13,6 +15,7 @@
     focus,
     busy = false,
     suspended = false,
+    staged = 0,
     onapprove,
     onrequestchanges,
     onreject,
@@ -24,7 +27,9 @@
     focus?: "approve" | "changes";
     busy?: boolean;
     suspended?: boolean;
-    onapprove: (message: string, selectedPaths: string[]) => void;
+    /** Files staged already: a commit would take them too. */
+    staged?: number;
+    onapprove: (message: string, selectedPaths: string[], commit: boolean) => void;
     /** Whether it was sent. */
     onrequestchanges: (comment: string) => Promise<boolean>;
     onreject: () => void;
@@ -50,6 +55,7 @@
 
   const chosenPaths = $derived(proposal.files.filter((f) => checked.has(f)));
   const canApprove = $derived(!busy && message.trim().length > 0 && chosenPaths.length > 0);
+  const commits = $derived(prefs.approveCommits && staged === 0);
   const canSend = $derived(!busy && !sending && feedback.trim().length > 0);
 
   $effect(() => {
@@ -82,7 +88,7 @@
     if (!canApprove) {
       return;
     }
-    onapprove(message.trim(), chosenPaths);
+    onapprove(message.trim(), chosenPaths, commits);
   }
 
   async function submitFeedback() {
@@ -265,9 +271,25 @@
       <button type="button" disabled={!canSend} onclick={submitFeedback}>Request changes</button>
     </div>
     <div class="btn-row">
+      <label class="now" class:off={staged > 0}>
+        <input
+          type="checkbox"
+          checked={commits}
+          disabled={busy || staged > 0}
+          onchange={(e) => setApproveCommits(e.currentTarget.checked)}
+        />
+        <span
+          >Commit right away{#if staged > 0}{" "}<span class="ab">· unstage your {plural(staged, "file")} first</span>{/if}</span
+        >
+      </label>
       <button type="button" class="bad" disabled={busy} title="Reject proposal (Ctrl+Shift+X)" onclick={onreject}>Reject</button>
-      <button bind:this={approveButton} type="button" class="pri" disabled={!canApprove} title="Approve and commit selected files (Ctrl+Enter)" onclick={submitApprove}
-        >Approve & commit</button
+      <button
+        bind:this={approveButton}
+        type="button"
+        class="pri"
+        disabled={!canApprove}
+        title={commits ? "Approve and commit the selected files (Ctrl+Enter)" : "Stage the selected files and fill in the commit message (Ctrl+Enter)"}
+        onclick={submitApprove}>{commits ? "Approve & commit" : "Approve"}</button
       >
     </div>
   </div>
@@ -443,7 +465,19 @@
   .btn-row {
     display: flex;
     justify-content: flex-end;
+    align-items: center;
     gap: 6px;
+  }
+  .now {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    margin-right: auto;
+    font-size: 12px;
+  }
+  .now.off {
+    color: var(--muted);
   }
   @media (min-width: 2400px) {
     .actions {

@@ -69,7 +69,7 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
     items: [
       { keys: "↑ / ↓", label: "Previous / next proposed file" },
       { keys: "Space", label: "Include or exclude proposed file" },
-      { keys: "Ctrl+Enter", label: "Approve and commit proposal" },
+      { keys: "Ctrl+Enter", label: "Approve proposal" },
       { keys: "Ctrl+Shift+R", label: "Request changes on proposal" },
       { keys: "Ctrl+Shift+X", label: "Reject proposal" },
     ],

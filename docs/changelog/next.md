@@ -57,6 +57,7 @@ The colour bar beside the stats shows your repo's languages. Click it for the fu
 - Big repositories open faster, line counts update faster after a change, and long history plans are predicted faster.
 - A Unity project in a subfolder no longer keeps gitgud refreshing.
 - Shallow clones (made with `git clone --depth`) now open, and show more history once you fetch it.
+- Approving an agent's proposal now stages its files and fills in the commit message, so you commit it yourself. Tick **Commit right away** to do both at once. Undoing an approval puts the proposal back in the Inbox.
 - An agent's proposal that can't be read is listed with the reason, and can be removed.
 - Updating works while an agent such as Claude is using `gitgud-cli`, instead of stopping on "Error opening file for writing".
 - If one part of the window breaks, the rest keeps working and you can reload just that part.

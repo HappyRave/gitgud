@@ -225,7 +225,7 @@ All agent rows are v1.1 (decided, section 7).
 | `status` covers untracked files without `git add -N`; hunks with stable IDs | must (v1.1) | pick, spikes 4.7; IDs depend on O2 |
 | Proposals under `refs/gitgud/proposals/<id>`; Max's index and branches untouched until approval | must (v1.1) | decided, Q12 |
 | Inbox in the sidebar, ghost row in the graph, review in the inspector (message, why, risk flags, per-hunk ticks) | must (v1.1) | decided (R1 state 3) |
-| Approve commits through the `git` CLI onto the current branch; if HEAD moved since the proposal, replay it first (`git replay` / cherry-pick) and show the result | must (v1.1) | pick, agents.md §6 + spikes 4.7 |
+| Approve stages the proposal's files and fills in the commit message; "Commit right away" commits through the `git` CLI onto the current branch instead. If HEAD moved since the proposal, it is replayed first. Undo puts the proposal back in the Inbox | must (v1.1) | decided, R24 (replay: pick, agents.md §6 + spikes 4.7) |
 | Reject; Request changes with comments the agent reads via `proposal` | must (v1.1) | pick |
 | Unity risk flags (missing `.meta`, unlocked lockable file, LFS pointer issues) flag, never block | must (v1.1) | decided, Q14 |
 | Agent lock tools (`locks list / lock / unlock`) | should | pick, gamedev T14 |
@@ -285,7 +285,7 @@ Brackets need AltGr on many layouts, so no shortcut uses them.
 | Working copy | ↑↓ files · Alt+↑↓ next / previous hunk · S stage hunk · U unstage hunk · A stage all · Space stage / unstage file · ⌫ discard hunk · Shift+⌫ discard file (both undoable) · Ctrl+D split / unified · C focus commit message · Ctrl+Enter commit |
 | History plan | P pick · R reword · E edit · S squash · F fixup · D drop · Alt+↑↓ move · Ctrl+Enter start · Esc cancel (decided, R2) |
 | Conflicts | ↑↓ rows or files · 1 yours · 2 theirs · E edit value · Alt+← / Alt+→ / Alt+↓ use yours / theirs / both (text merge) · F7 / Shift+F7 next / previous conflict · Ctrl+Enter mark file resolved |
-| Proposal | ↑↓ hunks · Space tick / untick · Ctrl+Enter approve and commit · Ctrl+Shift+R request changes · Ctrl+Shift+X reject |
+| Proposal | ↑↓ hunks · Space tick / untick · Ctrl+Enter approve (and commit, when ticked) · Ctrl+Shift+R request changes · Ctrl+Shift+X reject |
 
 ## 6. Performance targets
 

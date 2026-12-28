@@ -290,7 +290,8 @@ fn a_proposal_is_reviewed_sent_back_and_approved_through_ipc() {
                 "kind": "approve",
                 "proposalId": p1.id,
                 "message": "feat: approved greeting",
-                "selectedPaths": ["hello.txt"]
+                "selectedPaths": ["hello.txt"],
+                "commit": true
             }
         }),
     )
@@ -299,6 +300,28 @@ fn a_proposal_is_reviewed_sent_back_and_approved_through_ipc() {
         repo.git(&["log", "-1", "--format=%s"]).trim(),
         "feat: approved greeting"
     );
+
+    repo.write("hello.txt", "v3\n");
+    let p2 = propose(&repo, "hello.txt");
+    ipc.call(
+        "proposal_op",
+        json!({
+            "id": id,
+            "op": {
+                "kind": "approve",
+                "proposalId": p2.id,
+                "message": "feat: approved greeting",
+                "selectedPaths": ["hello.txt"],
+                "commit": false
+            }
+        }),
+    )
+    .unwrap();
+    assert_eq!(
+        repo.git(&["diff", "--cached", "--name-only"]).trim(),
+        "hello.txt"
+    );
+    assert_eq!(repo.git(&["rev-list", "--count", "HEAD"]).trim(), "2");
 }
 
 #[test]

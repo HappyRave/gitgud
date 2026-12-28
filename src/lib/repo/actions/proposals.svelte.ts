@@ -7,6 +7,7 @@ import {
   repoRefsExtras,
   repoStatusExtras,
   type Opened,
+  type ProposalSummary,
   type WorktreeInfo,
 } from "$lib/api";
 import type { RepoActionsDeps } from "../actions.svelte";
@@ -49,12 +50,12 @@ export function createProposalActions(
     closeProposal(ok, proposalIds);
   };
 
-  const approveProposal = async (proposalId: string, message: string, selectedPaths: string[], undoCommits = false) => {
+  const commitProposal = async (proposalId: string, message: string, selectedPaths: string[], undoCommits = false) => {
     const { session, nav } = deps;
     const id = session.id;
     const refused = await confirmable(
       session,
-      (id) => proposalApprove(id, proposalId, selectedPaths, message, undoCommits),
+      (id) => proposalApprove(id, proposalId, selectedPaths, message, true, undoCommits),
       "Proposal approved and committed · Ctrl+Z undoes it",
       "Committing proposal…",
     );
@@ -62,14 +63,33 @@ export function createProposalActions(
       nav.ask = {
         kind: "undoCommits",
         reversions: refused.reversions,
-        run: () => void approveProposal(proposalId, message, selectedPaths, true),
+        run: () => void commitProposal(proposalId, message, selectedPaths, true),
       };
     }
     closeProposal(!refused, [proposalId]);
   };
 
+  /** Stages the proposal's files and hands its message to the commit box. */
+  const stageProposal = async (proposal: ProposalSummary, message: string, selectedPaths: string[]) => {
+    const { session, nav } = deps;
+    const id = session.id;
+    const ok = await write(
+      (repoId) => proposalApprove(repoId, proposal.id, selectedPaths, message, false),
+      "Proposal approved and staged · Ctrl+Z undoes it",
+      "Staging proposal…",
+    );
+    if (!ok || id === null || !session.current(id)) {
+      return;
+    }
+    session.proposed.add(proposal, message);
+    if (nav.detail?.kind === "proposal" && nav.detail.id === proposal.id) {
+      nav.goToCommit();
+    }
+  };
+
   return {
-    approveProposal: (proposalId: string, message: string, selectedPaths: string[]) => approveProposal(proposalId, message, selectedPaths),
+    approveProposal: (proposal: ProposalSummary, message: string, selectedPaths: string[], commit: boolean) =>
+      commit ? commitProposal(proposal.id, message, selectedPaths) : stageProposal(proposal, message, selectedPaths),
     requestProposalChanges: (proposalId: string, comment: string) => {
       const { session, extras } = deps;
       return session.call("Requesting changes…", async (id) => {

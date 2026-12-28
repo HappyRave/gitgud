@@ -5,6 +5,7 @@
   import { joinMessage, splitMessage, SUMMARY_MAX } from "$lib/changes/commitText";
   import { dismissOnOutside } from "$lib/dismiss";
   import { clampCommit, commitHeight } from "$lib/changes/inspector";
+  import type { ProposedMessage, ProposedMessages } from "$lib/changes/proposedMessages.svelte";
   import { failure } from "$lib/failure";
   import { LayoutMorph } from "$lib/layoutMorph";
   import { morphOnChange } from "$lib/morphOnChange.svelte";
@@ -20,6 +21,7 @@
     staged,
     branch = "",
     busy = false,
+    proposed,
     oncommit,
     ondraft,
   }: {
@@ -31,6 +33,8 @@
     /** Where the commit lands, for the hint line. */
     branch?: string;
     busy?: boolean;
+    /** The messages of the proposals just staged. */
+    proposed?: ProposedMessages;
     /** Resolves when the commit landed; rejects to keep the message. */
     oncommit: (message: string, options?: CommitOptions) => Promise<void>;
     /** Drafts a commit message from the staged diff. */
@@ -45,6 +49,24 @@
     const typed = message;
     untrack(() => keepDraft(repoId, typed));
   });
+  const offered = $derived(staged > 0 ? (proposed?.latest ?? null) : null);
+  $effect(() => {
+    const offer = offered;
+    const undone = proposed?.undone ?? [];
+    untrack(() => {
+      if (undone.includes(message)) {
+        setMessage("");
+      }
+      if (offer && !offer.used && message.trim() === "") {
+        useProposed(offer);
+      }
+    });
+  });
+
+  function useProposed(offer: ProposedMessage) {
+    setMessage(offer.text);
+    offer.used = true;
+  }
   // Up / Down walk the sent messages like a terminal; -1 is the message being typed (`typedDraft`).
   let historyAt = -1;
   let typedDraft = "";
@@ -382,7 +404,17 @@
     {#if signoff}<span class="badge tuck" class:tucked={compact}>sign-off</span>{/if}
     {#if noVerify}<span class="badge warn tuck" class:tucked={compact}>no-verify</span>{/if}
     <span class="sp"></span>
-    {#if readyDraft !== null}
+    {#if offered && !offered.used}
+      {@const offer = offered}
+      <button
+        type="button"
+        title={`Replaces what you typed with:\n\n${offer.text}`}
+        onclick={() => {
+          useProposed(offer);
+          box?.focus();
+        }}><Icon name="sparkle" /> <span>Use the proposal's</span></button
+      >
+    {:else if readyDraft !== null}
       <button type="button" title={`Replaces what you typed with:\n\n${readyDraft}`} onclick={() => useDraft(readyDraft!)}
         ><Icon name="sparkle" /> <span>Use draft</span></button
       >

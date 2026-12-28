@@ -538,9 +538,19 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
       ],
       comments: [],
       headMoved: false,
+      staged: false,
     };
+    const path = "Assets/Scripts/Engine.cs";
     const calls = app({
       launch_path: () => "C:/work/repo",
+      repo_status: () => ({
+        ...STATUS,
+        entries: [
+          proposal.status === "approved"
+            ? { path, kind: "tracked", index: "modified", worktree: null }
+            : { path, kind: "tracked", index: null, worktree: "modified" },
+        ],
+      }),
       proposals_list: () => ({ proposals: [proposal], unreadable: [] }),
       file_diff: ({ path }) => ({
         path,
@@ -593,7 +603,7 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
 
     const msgInput = screen.getByLabelText("Proposal commit message");
     await fireEvent.input(msgInput, { target: { value: "Tune steering damper" } });
-    await fireEvent.click(screen.getByRole("button", { name: "Approve & commit" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Approve" }));
 
     expect(calls.find((c) => c.cmd === "proposal_op")?.args).toEqual({
       id: 1,
@@ -602,8 +612,14 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
         proposalId: "p-1",
         message: "Tune steering damper",
         selectedPaths: ["Assets/Scripts/Engine.cs"],
+        commit: false,
       },
     });
+    const box = await screen.findByRole("textbox", { name: "Commit message" });
+    await vi.waitFor(() => expect(box).toHaveValue("Tune steering damper"));
+    expect(box).toHaveFocus();
+    expect(screen.queryByLabelText("Proposal review")).toBeNull();
+    expect(calls.some((c) => c.cmd === "commit")).toBe(false);
   });
 
   it("shows stacked branches in the sidebar, opens stacked PR URLs, and restacks", async () => {
@@ -781,6 +797,7 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
           riskFlags: [],
           comments: [],
           headMoved: false,
+          staged: false,
         };
         created = [p];
         return p;

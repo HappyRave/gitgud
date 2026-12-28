@@ -543,6 +543,7 @@ export function createMockContext(scenario: string): MockContext {
         ],
         comments: [],
         headMoved: false,
+        staged: false,
       },
     ],
     mockLib,

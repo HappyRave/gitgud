@@ -128,6 +128,11 @@ export function createSyncActions(
         }
         const result = kind === "undo" ? await undo(id) : await redo(id);
         edits.done = null;
+        if (kind === "undo") {
+          session.proposed.undo(id, (m) => m.action === result.action);
+        } else {
+          session.proposed.redo(result.action);
+        }
         await session.present(result.opened);
         return `${kind === "undo" ? "Undid" : "Redid"}: ${result.action}`;
       });
@@ -178,6 +183,7 @@ export function createSyncActions(
       const { session } = deps;
       return session.task("Restoring…", async (id) => {
         const result = await restoreTo(id, entry.id);
+        session.proposed.undo(id, (m) => m.time >= entry.time);
         await session.present(result.opened);
         return `Restored to before: ${result.action}`;
       });
@@ -257,6 +263,7 @@ export function createSyncActions(
       if (refused) {
         throw refused;
       }
+      deps.session.proposed.clear();
       if (pullAfterCommit) {
         pullAfterCommit = false;
         void startPull("auto", false);

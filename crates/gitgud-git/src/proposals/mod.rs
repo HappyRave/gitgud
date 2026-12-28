@@ -17,7 +17,7 @@ use crate::diff::{FileDiff, Hunk, LineKind};
 use crate::file_lock::FileLock;
 use crate::repo::{EntryKind, Error, Head, Repo, Status, read_err};
 use crate::worktree::{HunkHeader, Side};
-pub use approve::approve_proposal;
+pub use approve::{approve_proposal, stage_proposal};
 use risk::compute_risk_flags;
 pub(crate) use tree::{PreparedTree, build_proposal_tree};
 
@@ -82,6 +82,53 @@ pub struct ProposalSummary {
     pub comments: Vec<ProposalComment>,
     #[serde(default)]
     pub head_moved: bool,
+    /// Approved without a commit: its files were staged, for the user to commit.
+    #[serde(default)]
+    pub staged: bool,
+}
+
+/// Where a proposal's review stood on one side of an action, for the op log to put back.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Review {
+    id: String,
+    status: ProposalStatus,
+    message: String,
+    staged: bool,
+}
+
+impl Review {
+    pub(crate) fn of(repo: &Repo, proposal_id: &str) -> Result<Self, Error> {
+        let prop = get_proposal(repo, proposal_id)?;
+        Ok(Self {
+            id: prop.id,
+            status: prop.status,
+            message: prop.message,
+            staged: prop.staged,
+        })
+    }
+
+    /// The same proposal's review as it stands now.
+    pub(crate) fn now(&self, repo: &Repo) -> Result<Self, Error> {
+        Self::of(repo, &self.id)
+    }
+
+    /// Puts the review back to here, with the hidden ref an open proposal has.
+    pub(crate) fn restore(&self, repo: &Repo, git: &GitCli) -> Result<(), Error> {
+        let _lock = lock_proposal(repo, &self.id)?;
+        let mut prop = get_proposal(repo, &self.id)?;
+        let ref_name = format!("{PROPOSAL_REF_PREFIX}{}", self.id);
+        let args = if self.status.is_open() {
+            ["update-ref", &ref_name, &prop.commit_id]
+        } else {
+            ["update-ref", "-d", &ref_name]
+        };
+        git.run(repo.root(), &args, None)?;
+        prop.status = self.status;
+        prop.message.clone_from(&self.message);
+        prop.staged = self.staged;
+        prop.updated_at = now_secs();
+        save_summary(repo, &prop)
+    }
 }
 
 /// A stored proposal that doesn't read: damaged, or written by a newer gitgud.
@@ -335,6 +382,7 @@ pub(crate) fn commit_prepared_proposal(
         risk_flags,
         comments: Vec::new(),
         head_moved: false,
+        staged: false,
     };
     // The ref comes last: a failure before it leaves only what the reservation takes back.
     save_summary(repo, &summary)?;

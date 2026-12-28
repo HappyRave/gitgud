@@ -325,6 +325,7 @@ describe("Sidebar", () => {
       riskFlags: [],
       comments: [],
       headMoved: false,
+      staged: false,
     });
 
     function inbox(selectedProposal: string | null = null) {

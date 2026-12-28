@@ -96,6 +96,7 @@ const proposal = (id: string): ProposalSummary => ({
   riskFlags: [],
   comments: [],
   headMoved: false,
+  staged: false,
 });
 
 describe("a repo tab", () => {
@@ -169,19 +170,41 @@ describe("a repo tab", () => {
     expect(session.opened?.graphVersion).toBe(1);
   });
 
-  it("approving a proposal leaves what you opened meanwhile", async () => {
+  it.each([true, false])("approving a proposal leaves what you opened meanwhile (commit: %s)", async (commit) => {
     let land = () => {};
     mockCommands({
       proposal_op: () => new Promise((resolve) => (land = () => resolve({ ...game(), state: repoState() }))),
     });
     const { actions, nav } = makeTab();
     nav.detail = { kind: "proposal", id: "p-1" };
-    const approving = actions.approveProposal("p-1", "message", ["a.cs"]);
+    const approving = actions.approveProposal(proposal("p-1"), "message", ["a.cs"], commit);
     await vi.waitFor(() => expect(nav.detail).not.toBeNull());
     nav.detail = { kind: "commit", id: "abc" };
     land();
     await approving;
     expect(nav.detail).toEqual({ kind: "commit", id: "abc" });
+  });
+
+  it("approving without a commit hands the message over until it's undone or committed", async () => {
+    const calls = mockCommands({
+      proposal_op: () => ({ ...game(), state: repoState() }),
+      revert_op: () => ({ opened: { ...game(), state: repoState() }, action: "Approve proposal aaaaaaa" }),
+      commit: () => ({ ...game(), state: repoState() }),
+    });
+    const { actions, nav, session } = makeTab();
+    nav.detail = { kind: "proposal", id: "p-1" };
+    await actions.approveProposal(proposal("p-1"), "Edited message", ["a.cs"], false);
+    expect(calls[0].args).toMatchObject({ op: { kind: "approve", proposalId: "p-1", commit: false } });
+    expect(session.notice).toBe("Proposal approved and staged · Ctrl+Z undoes it");
+    expect(session.proposed.latest?.text).toBe("Edited message");
+    expect(nav.detail).toBeNull();
+
+    await actions.revert("undo");
+    expect(session.proposed.latest).toBeNull();
+    await actions.revert("redo");
+    expect(session.proposed.latest?.text).toBe("Edited message");
+    await actions.commit("Edited message");
+    expect(session.proposed.latest).toBeNull();
   });
 
   it("undo says why it can't on one quiet line, without asking the backend", async () => {
@@ -208,6 +231,19 @@ describe("a repo tab", () => {
     expect(calls).toHaveLength(1);
   });
 
+  it("a proposal that can't be staged stays open and hands nothing over", async () => {
+    mockCommands({
+      proposal_op: () => {
+        throw { kind: "refused", message: "conflicts" };
+      },
+    });
+    const { actions, nav, session } = makeTab();
+    nav.detail = { kind: "proposal", id: "p-1" };
+    await actions.approveProposal(proposal("p-1"), "message", ["a.cs"], false);
+    expect(nav.detail).not.toBeNull();
+    expect(session.proposed.latest).toBeNull();
+  });
+
   it("approving a proposal that undoes a commit asks, then goes on", async () => {
     const reversions = [{ commit: "d".repeat(40), shortId: "ddddddd", subject: "Horde", author: "JG", paths: ["a.cs"] }];
     const calls = mockCommands({
@@ -220,7 +256,7 @@ describe("a repo tab", () => {
     });
     const { actions, nav, session } = makeTab();
     nav.detail = { kind: "proposal", id: "p-1" };
-    await actions.approveProposal("p-1", "message", ["a.cs"]);
+    await actions.approveProposal(proposal("p-1"), "message", ["a.cs"], true);
     expect(session.error).toBeNull();
     expect(nav.detail).not.toBeNull();
     expect(nav.ask).toMatchObject({ kind: "undoCommits", reversions });

@@ -31,8 +31,8 @@
 - **Ctrl+Z for git.** An op log records HEAD, branch tips and the index before and after every local
   write. Discards snapshot your files first, so even those come back.
 - **Agents propose, you approve.** A CLI and MCP server let coding agents read the repo and submit
-  proposals under hidden refs. You review them in gitgud; approval commits through `git`, so hooks
-  and signing run.
+  proposals under hidden refs. You review them in gitgud; approving stages the files and fills in the
+  commit message, or commits right away through `git`, so hooks and signing run.
 - **Fast on big repos.** Reads go through [gitoxide](https://github.com/GitoxideLabs/gitoxide)
   in-process; the commit graph is laid out in Rust and drawn on canvas, rows fetched on scroll.
   Opening a 10k-commit repo and showing the first rows takes under 300 ms.

@@ -268,9 +268,11 @@ export const proposalApprove = (
   id: number,
   proposalId: string,
   selectedPaths: string[],
-  message: string | null = null,
+  message: string,
+  commit: boolean,
   undoCommits = false,
-) => call("proposal_op", { id, op: { kind: "approve", proposalId, message, selectedPaths, ...(undoCommits ? { undoCommits } : {}) } });
+) =>
+  call("proposal_op", { id, op: { kind: "approve", proposalId, message, selectedPaths, commit, ...(undoCommits ? { undoCommits } : {}) } });
 export const proposalRequestChanges = (
   id: number,
   proposalId: string,

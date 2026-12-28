@@ -2,6 +2,7 @@ import { untrack } from "svelte";
 import { Activities } from "$lib/activities.svelte";
 import { forgetRevisionFilter } from "$lib/changes/state.svelte";
 import { clearDraft } from "$lib/changes/commitMessages";
+import { ProposedMessages } from "$lib/changes/proposedMessages.svelte";
 import { type Failure, failure } from "$lib/failure";
 import { jobCenter } from "$lib/jobs/center.svelte";
 import {
@@ -62,6 +63,7 @@ export class RepoSession {
   /** What happened to the repo since `lastAction`, when undoing it would lose that. */
   undoDrift = $state.raw<Drift | null>(null);
   nextRedo = $state<string | null>(null);
+  readonly proposed = new ProposedMessages();
   /** Bumped on every status read, so what shows the repo's state reloads with it. */
   revision = $state(0);
   /** Bumped on ref/HEAD/graph changes (skipped on index-only stage/unstage updates). */
