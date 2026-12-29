@@ -124,13 +124,13 @@ test("the shown repo is looked after in the background, and only that one", asyn
     assert.equal(game.mine.isPointer("Assets/Rock.png"), true, "an offer downloads nothing");
     await offer.getByRole("button", { name: "Follow Cave" }).click();
     await offer.waitFor({ state: "detached", ...WAIT });
-    await until(() => !game.mine.isPointer("Assets/Rock.png"), "Rock.png came down");
+    await until(() => cameDown(game.mine, "Assets/Rock.png"), "Rock.png came down");
   });
 
   await t.test("a followed scene that uses a new file gets it at once", async () => {
     assert.equal(game.mine.isPointer("Assets/Door.png"), true);
     game.mine.write("Assets/Scenes/Main.unity", scene([3, 9]));
-    await until(() => !game.mine.isPointer("Assets/Door.png"), "Door.png came down");
+    await until(() => cameDown(game.mine, "Assets/Door.png"), "Door.png came down");
   });
 
   await t.test("a teammate's push shows, warns about the file you both changed, and reads the locks again", async () => {
@@ -173,7 +173,16 @@ test("the shown repo is looked after in the background, and only that one", asyn
   await t.test("fetches keep their pace, and stop on the Library tab", async () => {
     const from = server.hits.length;
     await until(() => server.hits.slice(from).some((h) => h.what === "fetch"), "another fetch", EVERY_MS + 20_000);
-    const at = server.times("tools.git", "fetch").slice(-2);
+    // When gitgud started them: git can take seconds to reach the server on a busy machine.
+    const at = await page.evaluate(async () => {
+      const { invoke } = (window as unknown as { __TAURI_INTERNALS__: { invoke: (c: string) => Promise<unknown> } })
+        .__TAURI_INTERNALS__;
+      const jobs = (await invoke("jobs_list")) as { title: string; startedAt: number | null }[];
+      return jobs
+        .flatMap((j) => (j.title === "Auto fetch" && j.startedAt ? [j.startedAt] : []))
+        .sort((a, b) => a - b)
+        .slice(-2);
+    });
     t.diagnostic(`two fetches ${at[1] - at[0]} ms apart`);
     assert.ok(at[1] - at[0] > EVERY_MS * 0.9, `${at[1] - at[0]} ms apart`);
 
@@ -184,6 +193,18 @@ test("the shown repo is looked after in the background, and only that one", asyn
     assert.deepEqual(server.hits.slice(quiet), [], "nothing is asked with no repo shown");
   });
 });
+
+/** Whether the LFS file at `rel` is there: git deletes its pointer a moment before the file is written. */
+function cameDown(repo: TestRepo, rel: string): boolean {
+  try {
+    return !repo.isPointer(rel);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") {
+      return false;
+    }
+    throw err;
+  }
+}
 
 async function until(ok: () => boolean, what: string, timeout = 30_000) {
   const end = Date.now() + timeout;

@@ -8,6 +8,7 @@ import { GITCONFIG } from "./isolate.ts";
 
 const EXE = join(import.meta.dirname, "..", "target", "debug", process.platform === "win32" ? "gitgud.exe" : "gitgud");
 const CONNECT_TIMEOUT_MS = 30_000;
+const DRAWN_TIMEOUT_MS = 60_000;
 const CLOSE_TIMEOUT_MS = 60_000;
 
 export interface App {
@@ -98,6 +99,7 @@ export async function launchApp(env: Record<string, string> = {}, exe = EXE): Pr
     webview = await browserPid(browser);
     page = await firstPage(browser);
     open.add(page);
+    await drawn(page, !!env.GITGUD_OPEN);
     return { page, exited, close };
   } catch (err) {
     await close();
@@ -132,6 +134,21 @@ async function firstPage(browser: Browser): Promise<Page> {
   const page = context.pages()[0] ?? (await context.waitForEvent("page"));
   await page.waitForLoadState("domcontentloaded");
   return page;
+}
+
+/** Waits for the tabs, and for the repo `GITGUD_OPEN` names: its refs and files, or why it can't open. */
+async function drawn(page: Page, opensRepo: boolean) {
+  await page.waitForFunction(
+    (opensRepo) => {
+      const has = (selector: string) => document.querySelector(selector) !== null;
+      if (!opensRepo) {
+        return has('[role="tablist"][aria-label="Repositories"]');
+      }
+      return has(".errbar") || (has("header.tb button.act") && !has(".wc > .unread"));
+    },
+    opensRepo,
+    { timeout: DRAWN_TIMEOUT_MS },
+  );
 }
 
 async function browserPid(browser: Browser): Promise<number | undefined> {
