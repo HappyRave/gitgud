@@ -9,6 +9,8 @@ mod closing;
 mod commands;
 mod protocol;
 mod updater;
+#[cfg(debug_assertions)]
+mod webview_env;
 
 /// Runs `f` on tauri's blocking pool. Network and other long git work goes here,
 /// so it never holds one of the few async workers every other command waits on;
@@ -287,6 +289,10 @@ fn app_with_library<R: Runtime>(builder: Builder<R>, library: Option<LibraryStor
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let context = tauri::generate_context!();
+    #[cfg(debug_assertions)]
+    let context = webview_env::apply(context);
+
     let mut builder = Builder::default();
     // A debug build may run beside the installed one, and tests bring their own library.
     if !cfg!(debug_assertions) && std::env::var_os("GITGUD_LIBRARY").is_none() {
@@ -341,7 +347,7 @@ pub fn run() {
 
             Ok(())
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while running tauri application")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
