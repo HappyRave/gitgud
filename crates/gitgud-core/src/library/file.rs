@@ -58,14 +58,15 @@ impl LibraryFile {
     }
 
     /// The Library in the file, or in its backup when the file was left broken (a crash
-    /// mid-save). The broken file is kept beside it as `.corrupt`.
+    /// mid-save) or is gone. A broken file is kept beside it as `.corrupt`.
     pub(super) fn load(&self) -> Result<LibraryState, Error> {
         let file = &self.path;
         let parse = |path: &Path| -> Result<LibraryState, String> {
             let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
             serde_json::from_str(&text).map_err(|e| e.to_string())
         };
-        if !file.exists() {
+        let gone = !file.try_exists().map_err(read_err)?;
+        if gone && !self.backup().exists() {
             return Ok(LibraryState::default());
         }
         let stamp = self.stamp();
@@ -96,9 +97,19 @@ impl LibraryFile {
                     state.version
                 )))
             }
+            // The next save writes the file.
+            Ok((_, state)) if gone => {
+                eprintln!(
+                    "gitgud: {} is gone; opened its backup {}",
+                    file.display(),
+                    backup.display()
+                );
+                Ok(state)
+            }
             Ok((backup_bytes, state)) => {
+                // Copied, not moved: a crash here must not leave no file at all.
                 let aside = file.with_extension("json.corrupt");
-                std::fs::rename(file, &aside).map_err(read_err)?;
+                std::fs::copy(file, &aside).map_err(read_err)?;
                 write_atomic(file, &backup_bytes, true).map_err(read_err)?;
                 *lock(&self.seen) = self.stamp();
                 self.backed_up.store(true, Ordering::Relaxed);
@@ -109,6 +120,7 @@ impl LibraryFile {
                 );
                 Ok(state)
             }
+            Err(_) if gone => Ok(LibraryState::default()),
             Err(_) => Err(Error::Read(format!(
                 "corrupt library file {}: {broken}",
                 file.display()

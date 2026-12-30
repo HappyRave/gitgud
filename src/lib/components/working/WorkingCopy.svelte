@@ -2,7 +2,7 @@
   import { tick } from "svelte";
   import type { Head, Side } from "$lib/api";
   import { changesHeight, clampList, commitHeight, moveStagedLine, SPLIT_PX, stagedHeight } from "$lib/changes/inspector";
-  import { inTextField, isFindKey, workingKey } from "$lib/keys";
+  import { findsIn, inTextField, workingKey } from "$lib/keys";
   import { prefs, setChangesView, setPaneSize } from "$lib/prefs.svelte";
   import { chipCounts, paneLists, visibleFiles, type PaneKind, type PaneOptions } from "$lib/changes/rows";
   import { changesFilterFor } from "$lib/changes/state.svelte";
@@ -63,19 +63,6 @@
   const order = $derived(visibleFiles(lists));
   const chips = $derived(chipCounts(status, true));
   let bar = $state<ReturnType<typeof ChangesBar> | null>(null);
-
-  /** Ctrl+F with focus in the working copy filters its files; elsewhere it finds in the history. */
-  function filterKey(el: HTMLElement) {
-    const onkey = (e: KeyboardEvent) => {
-      if (bar && isFindKey(e)) {
-        e.preventDefault();
-        e.stopPropagation();
-        bar.focus();
-      }
-    };
-    el.addEventListener("keydown", onkey);
-    return () => el.removeEventListener("keydown", onkey);
-  }
 
   let pane = $state<HTMLElement | null>(null);
   /** Everything but the pane being resized: header, view / filter bar, the other list, splitters, the smallest diff, lane and commit box. */
@@ -307,7 +294,7 @@
   tabindex="-1"
   role="group"
   aria-label="Working copy pane"
-  {@attach filterKey}
+  {@attach findsIn(() => bar)}
 >
   <div class="ph" title={status.root}>
     Working copy <span class="ct">· <span data-testid="head" class:detached={status.head.kind === "detached"}>{headText(status.head)}</span></span>

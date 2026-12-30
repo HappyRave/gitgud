@@ -218,4 +218,20 @@ mod tests {
         assert_eq!(pack_of("Assets/a.png", ""), "Assets");
         assert_eq!(pack_of("a.png", ""), "(top level)");
     }
+
+    #[test]
+    fn a_build_scene_without_its_own_switch_is_not_on_because_the_one_before_is() {
+        let repo = crate::testing::TestRepo::init();
+        repo.write("Assets/a.txt", "a")
+            .write(
+                "ProjectSettings/ProjectVersion.txt",
+                "m_EditorVersion: 6000.0.1f1\n",
+            )
+            .write(
+                "ProjectSettings/EditorBuildSettings.asset",
+                "%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!1045 &1\nEditorBuildSettings:\n  m_Scenes:\n  - enabled: 1\n    path: Assets/On.unity\n  - path: Assets/Unset.unity\n  - enabled: 0\n    path: Assets/Off.unity\n",
+            );
+        let loaded = crate::repo::open(repo.path()).unwrap();
+        assert_eq!(build_scenes(&loaded, "").unwrap(), ["Assets/On.unity"]);
+    }
 }

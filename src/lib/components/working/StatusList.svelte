@@ -4,7 +4,7 @@
   import type { Entry, Side } from "$lib/api";
   import { parseFilter, type FilterQuery } from "$lib/changes/filter";
   import { fileMenu, folderMenu, VERBS } from "$lib/changes/menus";
-  import { CHANGE_LETTER, itemPaths, sideIn, statOf, type Item, type ListTitle, type PaneKind, type PaneList, type Row } from "$lib/changes/rows";
+  import { CHANGE_LETTER, foldersDownTo, itemPaths, sideIn, statOf, type Item, type ListTitle, type PaneKind, type PaneList, type Row } from "$lib/changes/rows";
   import { overlapLookup } from "$lib/overlap/radar";
   import { repoTab } from "$lib/repo/context";
   import { EMPTY_STATUS } from "$lib/repo/session.svelte";
@@ -220,13 +220,7 @@
       return;
     }
     // Every folder down to each file, so the picked rows are all drawn.
-    const openKeys = new Set<string>();
-    for (const path of paths) {
-      for (let at = path.indexOf("/", row.path.length); at > 0; at = path.indexOf("/", at + 1)) {
-        openKeys.add(`${pane}:${path.slice(0, at)}`);
-      }
-    }
-    onselectfolder(paths, paneSide, [...openKeys], { ctrl, shift });
+    onselectfolder(paths, paneSide, [...foldersDownTo(row, paths)], { ctrl, shift });
   }
 </script>
 

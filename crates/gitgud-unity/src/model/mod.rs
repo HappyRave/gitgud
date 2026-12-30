@@ -967,6 +967,88 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+        assert!(users(Version::Parent(head)).is_empty(), "the first commit");
+    }
+
+    #[test]
+    fn finds_users_whatever_the_case_of_their_extension_and_skips_files_not_downloaded() {
+        let guid = "3333cccc000000000000000000000000";
+        let uses = format!("m_Materials:\n  - {{fileID: 2100000, guid: {guid}, type: 2}}\n");
+        let repo = TestRepo::init();
+        repo.write("Assets/hull.mat", "--- !u!21 &2100000\nMaterial:\n")
+            .write("Assets/hull.mat.meta", &format!("guid: {guid}\n"))
+            .write("Assets/Art/Boat.FBX", "fbx")
+            .write("Assets/Art/Boat.FBX.meta", &uses)
+            .write("Assets/Zodiac.PREFAB", &uses)
+            .write(
+                "Assets/Big.prefab",
+                &format!(
+                    "version https://git-lfs.github.com/spec/v1\noid sha256:{}\nsize 9\n",
+                    "a".repeat(64)
+                ),
+            )
+            .commit_all("one");
+        let r = crate::repo::open(repo.path()).unwrap();
+        let git = GitCli::new(&crate::git::locate().unwrap());
+        for v in [Version::Head, Version::Draft] {
+            assert_eq!(
+                material_users(&r, &git, "Assets/hull.mat", &v).unwrap(),
+                ["Assets/Zodiac.PREFAB", "Assets/Art/Boat.FBX"],
+                "{v:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_prefab_counts_the_ignored_files_its_models_use_and_keeps_nothing_when_told_not_to() {
+        let (fbx, mat) = (
+            "4444dddd000000000000000000000000",
+            "3333cccc000000000000000000000000",
+        );
+        let repo = TestRepo::init();
+        repo.write("ProjectSettings/ProjectVersion.txt", "m_EditorVersion: 6000.0.1f1\n")
+            .write(".gitignore", "Assets/Packs\n")
+            .write("Assets/Packs/hull.mat","--- !u!21 &2100000\nMaterial:\n  m_Name: Hull\n")
+            .write("Assets/Packs/hull.mat.meta", &format!("guid: {mat}\n"))
+            .write("Assets/boat.fbx", "fbx")
+            .write(
+                "Assets/boat.fbx.meta",
+                &format!("guid: {fbx}\nModelImporter:\n  externalObjects:\n  - first:\n      type: UnityEngine:Material\n      name: HullMat\n    second: {{fileID: 2100000, guid: {mat}, type: 2}}\n"),
+            )
+            .write(
+                "Assets/Boat.prefab",
+                &format!("%YAML 1.1\n--- !u!1 &1\nGameObject:\n  m_Name: Boat\n  m_Component:\n  - component: {{fileID: 2}}\n  - component: {{fileID: 3}}\n--- !u!4 &2\nTransform:\n  m_GameObject: {{fileID: 1}}\n  m_Father: {{fileID: 0}}\n--- !u!33 &3\nMeshFilter:\n  m_GameObject: {{fileID: 1}}\n  m_Mesh: {{fileID: 4300000, guid: {fbx}, type: 3}}\n"),
+            )
+            .commit_all("one");
+        let r = crate::repo::open(repo.path()).unwrap();
+        let kept = || {
+            r.caches
+                .get_unity::<cache::InfoCache>()
+                .lock()
+                .unwrap()
+                .count()
+        };
+        let info = model_info_unfetched(&r, "Assets/Boat.prefab", &Version::Head).unwrap();
+        assert!(info.models["Assets/boat.fbx"].from_disk > 0);
+        assert!(info.from_disk >= info.models["Assets/boat.fbx"].from_disk);
+        assert_eq!(kept(), 0);
+        model_info(&r, None, "Assets/Boat.prefab", &Version::Head).unwrap();
+        assert_eq!(kept(), 2);
+    }
+
+    #[test]
+    fn an_untracked_table_is_compared_with_itself_in_the_work_tree() {
+        let repo = TestRepo::init();
+        repo.write("a.txt", "a").commit_all("one");
+        repo.write("boats.csv", "id,speed\nskiff,1\n");
+        let r = crate::repo::open(repo.path()).unwrap();
+        let compared = |before: Version| {
+            data_tables(&r, None, "boats.csv", Some(&before), &Version::Worktree)
+                .unwrap()
+                .compared
+        };
+        assert!(compared(Version::Worktree));
+        assert!(!compared(Version::Head));
     }
 
     #[test]

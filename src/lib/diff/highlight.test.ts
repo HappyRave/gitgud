@@ -33,6 +33,36 @@ describe("highlightLine", () => {
     expect(jTokens.find((t) => t.text === '"gitgud"')?.kind).toBe("str");
   });
 
+  const kinds = (line: string, lang: Parameters<typeof highlightLine>[1]) =>
+    highlightLine(line, lang).flatMap((t) => (t.kind === "plain" ? [] : [[t.text, t.kind]]));
+
+  it("tells a Rust lifetime from a character", () => {
+    expect(kinds("fn f<'a>(x: &'a str) -> char { '\\'' }", "rust")).toEqual([
+      ["fn", "kw"],
+      ["'a", "type"],
+      ["'a", "type"],
+      ["str", "kw"],
+      ["char", "kw"],
+      ["'\\''", "str"],
+    ]);
+    expect(kinds("'x'", "rust")).toEqual([["'x'", "str"]]);
+  });
+
+  it("ends a string at its own quote, past escaped ones", () => {
+    expect(kinds("`a \\` b` + 1", "ts")).toEqual([["`a \\` b`", "str"], ["1", "num"]]);
+    expect(kinds('"a \\\\" + 1', "ts")).toEqual([['"a \\\\"', "str"], ["1", "num"]]);
+  });
+
+  it("takes a dash as part of a name in CSS, and as a minus in code", () => {
+    expect(kinds("font-from: 1", "css")).toEqual([["1", "num"]]);
+    expect(kinds("return-1", "ts")).toEqual([["return", "kw"], ["1", "num"]]);
+  });
+
+  it("reads a number that starts with its point", () => {
+    expect(kinds("x = .5f;", "csharp")).toEqual([[".5f", "num"]]);
+    expect(kinds("a.b", "csharp")).toEqual([]);
+  });
+
   it("skips highlighting oversized lines safely", () => {
     const huge = "var x = 1; ".repeat(150);
     expect(highlightLine(huge, "ts")).toEqual([{ text: huge, kind: "plain" }]);

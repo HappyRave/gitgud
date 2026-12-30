@@ -1,5 +1,6 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use gitgud_core::cli::GitCli;
@@ -46,9 +47,10 @@ fn lfs_parses_attributes_and_disables_locks_on_bitbucket_cloud() {
     assert!(matches!(err2, Error::Refused(_)));
 }
 
-/// An LFS server that keeps locks: `(path, owner)`, the ones of "me" being ours.
+/// An LFS server that keeps locks: `(path, owner)`, the ones of "me" being ours. It doesn't
+/// say whose they are once the flag is set.
 #[derive(Clone, Default)]
-struct LockServer(Arc<Mutex<Vec<(String, String)>>>);
+struct LockServer(Arc<Mutex<Vec<(String, String)>>>, Arc<AtomicBool>);
 
 impl LockServer {
     /// Serves on a free port; returns the address for `lfs.url`.
@@ -114,6 +116,9 @@ impl LockServer {
             return (201, json!({ "lock": lock(&new) }));
         }
         if path == "/locks/verify" {
+            if self.1.load(Ordering::Relaxed) {
+                return (404, json!({ "message": "no such endpoint" }));
+            }
             let side = |ours: bool| -> Vec<Value> {
                 let mine = locks.iter().filter(|(_, owner)| (owner == "me") == ours);
                 mine.map(lock).collect()
@@ -183,6 +188,18 @@ fn files_lock_and_unlock_and_a_teammates_lock_needs_force() {
     assert_eq!(server.held(), ["Art/Pier.psd"]);
     session.lfs_unlock(id, "Art/Pier.psd", true).unwrap();
     assert!(session.lfs_locks(id).unwrap().is_empty());
+}
+
+#[test]
+fn a_server_that_cant_verify_locks_still_lists_them() {
+    let (_repo, _bare, server, session, id) = with_locks();
+    server.hold("Art/Boat.psd", "gitgud tests");
+    server.hold("Art/Pier.psd", "ana");
+    server.1.store(true, Ordering::Relaxed);
+    assert_eq!(
+        sides(&session.lfs_locks(id).unwrap()),
+        [("Art/Boat.psd", true), ("Art/Pier.psd", false)]
+    );
 }
 
 #[test]

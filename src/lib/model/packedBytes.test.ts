@@ -41,6 +41,13 @@ describe("writePacked / readPacked", () => {
     expect(back.meshes[0].attributes[0].array.byteOffset % 8).toBe(0);
   });
 
+  it("keeps every kind of array three.js makes", () => {
+    const packed = model();
+    const arrays = [Int32Array, Uint32Array, Int16Array, Int8Array].map((Kind) => new Kind([1, 2, 3]));
+    packed.meshes[0].attributes = arrays.map((array, i) => ({ name: `a${i}`, array, itemSize: 3, normalized: false }));
+    expect(readPacked(writePacked(packed))).toEqual(packed);
+  });
+
   it("refuses bytes it didn't write", () => {
     expect(() => readPacked(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9]).buffer)).toThrow("not a packed model");
   });

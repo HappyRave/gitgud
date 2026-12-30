@@ -474,6 +474,41 @@ mod tests {
     }
 
     #[test]
+    fn a_write_that_leaves_a_file_s_times_out_of_date_in_the_index_updates_them() {
+        let session = Session::default();
+        let repo = TestRepo::init();
+        repo.write("a.txt", "a\n").commit_all("init");
+        let id = session.open_watched(repo.path(), |_| {}).unwrap().id;
+        let until = Instant::now() + std::time::Duration::from_secs(10);
+        let wait = |what: &str, done: &dyn Fn() -> bool| {
+            while !done() {
+                assert!(Instant::now() < until, "{what}");
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+        };
+        wait("the status is never kept", &|| {
+            session.repo_status(id).unwrap();
+            let kept = lock(&session.get(id).unwrap().slot.status)
+                .as_ref()
+                .is_some_and(|c| !c.stale_stats);
+            kept && lock(&session.index_stat_refreshes).is_empty()
+        });
+
+        session
+            .exclusive_job(id, "Stage by content", false, |_, _| {
+                let blob = repo.git(&["rev-parse", "HEAD:a.txt"]);
+                let entry = format!("100644,{},a.txt", blob.trim());
+                repo.git(&["update-index", "--cacheinfo", &entry]);
+                assert!(!repo.git(&["diff-files", "--name-only"]).is_empty());
+                Ok(((), Touched::Paths(vec!["a.txt".into()])))
+            })
+            .unwrap();
+        wait("the index keeps the old times", &|| {
+            repo.git(&["diff-files", "--name-only"]).is_empty()
+        });
+    }
+
+    #[test]
     fn a_refresh_says_whether_refs_or_config_moved() {
         let session = Session::default();
         let repo = TestRepo::init();

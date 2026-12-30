@@ -27,14 +27,14 @@ flowchart TB
 - **State classes over fat components:** Complex state lives in plain `.svelte.ts` classes under `src/lib/<domain>/` (`OpenTabs`, `Library`, `Activities`, `WorkingSelection`, `PropertyTable`, `PartialDownloads`, `ProposedMessages`). Components consume them via `repoTab()` / `getRepoTab()` context.
 - **Getter-safe facade:** `createRepoActions` merges domain action objects using `Object.defineProperties` + `Object.getOwnPropertyDescriptors` so reactive getters are never eagerly evaluated by object spread.
 - **Reactivity discipline:** Large arrays/maps replaced wholesale use `$state.raw` (`RepoNavigation.detail`, `PartialDownloads.plan`/`draft`, `JobsDrawer`, `staging.svelte.ts`).
-- **Stale-response guards:** Every async effect uses `whileFresh` / `whileFreshAfter` (`src/lib/whileFresh.ts`) or monotonic sequence counters (`RepoSession.read`, `RepoNavigation.{keepSeq,inspectSeq,revealSeq}`, `FindBar`, `PushDialog`, `SidePick`, `PartialDownloads.#seq`, `updates.svelte.ts`).
+- **Stale-response guards:** Every async effect uses `whileFresh` / `whileFreshAfter` (`src/lib/whileFresh.ts`) or monotonic sequence counters (`RepoSession.read`, `RepoNavigation.{keepSeq,pickSeq}`, `FindBar`, `PushDialog`, `SidePick`, `PartialDownloads.#seq`, `updates.svelte.ts`).
 - **Structured proposal tracking:** `ProposedMessages` tracks staged proposal messages by `proposalId` returned via `Reverted.proposalId` (falling back to `action` only for pre-upgrade op-log entries on disk).
 
 ## Rendering & Performance
 
 - **Virtualized lists (`RowList.svelte`, `graph/window.ts`):** History rows (24 px fixed height) and working-copy file lists render only the visible viewport plus overscan. `changes/filter.ts` uses a linear two-pointer `matchGlob` (no catastrophic regex backtracking); `changes/rows.ts` computes folder counts bottom-up in O(N); `changes/selection.svelte.ts` uses a `Map` rank lookup.
 - **Graph canvas:** Lanes are computed in Rust (`graph::Layout`) and drawn directly on `<canvas>` alongside truncated branch labels (`middleTruncate`).
-- **Lazy viewers (`src/lib/components/viewers/`):** `FilePreview.svelte` lazy-loads viewers (`ModelViewer`, `AudioViewer`, `VideoViewer`, `ImageDiff`, `CurveViewer`, `MaterialViewer`, `TableViewer`, `FontViewer`, `PdfViewer`) through `loadLazyComponent`.
+- **Lazy viewers (`src/lib/components/viewers/`):** `FilePreview.svelte` lazy-loads viewers (`ModelViewer`, `AudioViewer`, `VideoViewer`, `CurveViewer`, `MaterialViewer`, `SpriteViewer`, `DataViewer`, `FontViewer`, `PdfViewer`) through `loadLazyComponent`.
 - **Hidden-tab lifecycle:** Mounted inactive repo tabs are hidden with `display: none` (`hidden`), which `document.visibilitychange` does not fire for. `ModelViewer`, `AudioViewer`, and `VideoViewer` each attach an `IntersectionObserver` to stop WebGL rendering or media playback immediately when hidden.
 - **Three.js 3D pipeline (`src/lib/model/`, `src/lib/lfs/clay.ts`):**
   - `ModelCache` disposes replaced models/materials; `open.ts` and `load.ts` dispose unshared roots on abort or error.

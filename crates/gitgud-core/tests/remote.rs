@@ -300,6 +300,29 @@ fn honors_branch_rebase_pull_ff_true_and_matching_remote_override_push_info() {
 }
 
 #[test]
+fn a_changed_remote_is_the_one_used_at_once() {
+    let repo = TestRepo::init();
+    repo.write("a.txt", "a\n").commit_all("init");
+    let session = Session::default();
+    let id = session.open(repo.path()).unwrap().id;
+    let remote = || {
+        let repo = session.get(id).unwrap().repo;
+        (repo.primary_remote(), repo.primary_remote_url())
+    };
+    let is = |name: &str, url: &str| (Some(name.to_owned()), Some(url.to_owned()));
+    let (one, two) = ("https://example.com/one.git", "https://example.com/two.git");
+
+    session.remote_add(id, "origin", one).unwrap();
+    assert_eq!(remote(), is("origin", one));
+    session.remote_set_url(id, "origin", two, false).unwrap();
+    assert_eq!(remote(), is("origin", two));
+    session.remote_rename(id, "origin", "upstream").unwrap();
+    assert_eq!(remote(), is("upstream", two));
+    session.remote_remove(id, "upstream").unwrap();
+    assert_eq!(remote(), (None, None));
+}
+
+#[test]
 fn up_to_date_pull_emits_updating_view_and_keeps_repo_caches() {
     let (local, _origin, _other) = with_remote();
     let session = Session::default();

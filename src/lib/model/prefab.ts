@@ -51,7 +51,7 @@ export interface PrefabContext {
   /** Where gitgud keeps a model file's parsed meshes under `key`; without it nothing is kept. */
   geometryUrl?: (key: string) => string;
   loadTexture?: LoadTexture;
-  /** When false, materials are built fresh and never stored in `modelCache.materials`. */
+  /** When false, no material or terrain made here is ever given to another viewer. */
   shareMaterials?: boolean;
   /** Where to report the progress of the file `key`. */
   progress?: (key: string) => (step: Step) => void;
@@ -268,6 +268,7 @@ export function buildPrefab(scene: ModelScene, materials: ModelMaterial[], ctx: 
               imageUrl: ctx.imageUrl,
               info,
               loadTexture,
+              shareMaterials: ctx.shareMaterials,
               name: fileName(path),
               onProgress: report,
               geometryOnly: true,
@@ -323,7 +324,8 @@ export function buildPrefab(scene: ModelScene, materials: ModelMaterial[], ctx: 
         name: fileName(ref.path),
         onProgress: report,
       });
-    return ref.key ? modelCache.model(`terrain:${ref.key}|${prefs.textureMax}`, load) : load();
+    const own = ctx.shareMaterials === false ? "|own" : "";
+    return ref.key ? modelCache.model(`terrain:${ref.key}|${prefs.textureMax}${own}`, load) : load();
   };
 
   const fallback = new MeshStandardMaterial({ color: "#bbbbbb", name: "(no material)" });

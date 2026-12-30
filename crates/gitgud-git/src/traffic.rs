@@ -103,9 +103,10 @@ pub(crate) fn count_command(dir: Option<&Path>, moved: Moved) {
     TRAFFIC.count(root.as_deref(), kind, moved);
 }
 
-/// Counts the bytes gitgud moves, and keeps [`KEEP_DAYS`] days of totals per repo.
+/// Counts the bytes gitgud moves, and keeps [`KEEP_DAYS`] days of totals per repo. The second
+/// lock is held by the save under way.
 #[derive(Default)]
-pub struct Traffic(Mutex<State>);
+pub struct Traffic(Mutex<State>, Mutex<()>);
 
 #[derive(Default)]
 struct State {
@@ -113,6 +114,8 @@ struct State {
     total: Moved,
     saved: Vec<Entry>,
     unsaved: Vec<Entry>,
+    /// Being added to the file, and not yet in `saved`.
+    saving: Vec<Entry>,
     path: Option<PathBuf>,
     changes: Option<mpsc::Sender<()>>,
 }
@@ -161,7 +164,7 @@ impl Traffic {
         let mut days = {
             let state = lock(&self.0);
             let mut days = state.saved.clone();
-            for entry in &state.unsaved {
+            for entry in state.saving.iter().chain(&state.unsaved) {
                 merge(&mut days, entry.clone());
             }
             days
@@ -242,25 +245,29 @@ impl Traffic {
     /// Adds what was counted since the last save to the file, which another gitgud may have
     /// written to meanwhile.
     pub fn save(&self) {
-        let (path, pending) = {
-            let mut state = lock(&self.0);
-            let Some(path) = state.path.clone().filter(|_| !state.unsaved.is_empty()) else {
-                return;
-            };
-            (path, std::mem::take(&mut state.unsaved))
+        let _one_at_a_time = lock(&self.1);
+        let Some((path, pending)) = self.start_saving() else {
+            return;
         };
-        match save_to(&path, &pending, local_day()) {
-            Ok(days) => {
-                lock(&self.0).saved = days;
-            }
+        let written = save_to(&path, &pending, local_day());
+        let mut state = lock(&self.0);
+        state.saving.clear();
+        match written {
+            Ok(days) => state.saved = days,
             Err(e) => {
                 eprintln!("gitgud: cannot save the network totals: {e}");
-                let mut state = lock(&self.0);
                 for entry in pending {
                     merge(&mut state.unsaved, entry);
                 }
             }
         }
+    }
+
+    fn start_saving(&self) -> Option<(PathBuf, Vec<Entry>)> {
+        let mut state = lock(&self.0);
+        let path = state.path.clone().filter(|_| !state.unsaved.is_empty())?;
+        state.saving = std::mem::take(&mut state.unsaved);
+        Some((path, state.saving.clone()))
     }
 }
 
@@ -504,6 +511,17 @@ mod tests {
         next.keep(path);
         assert_eq!(next.repos()[0].today.down, 7);
         assert_eq!(next.total(), Moved::default(), "of an earlier run");
+    }
+
+    #[test]
+    fn what_is_being_saved_still_counts() {
+        let dir = tempfile::tempdir().unwrap();
+        let t = Arc::new(Traffic::default());
+        t.keep(dir.path().join("traffic.json"));
+        t.count(Some("C:/boat"), JobKind::Fetch, Moved::down(3));
+        let _under_way = t.start_saving().unwrap();
+        t.count(Some("C:/boat"), JobKind::Fetch, Moved::down(4));
+        assert_eq!(t.repos()[0].today.down, 7);
     }
 
     #[test]

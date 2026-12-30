@@ -114,6 +114,25 @@ fn tabs_wait_for_a_flush_or_the_next_save() {
 }
 
 #[test]
+fn a_library_file_that_is_gone_loads_its_backup() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("library.json");
+    let repos = [TestRepo::init(), TestRepo::init()];
+    let store = LibraryStore::load(file.clone()).unwrap();
+    add(&store, repos[0].path(), "Work");
+    add(&store, repos[1].path(), "Work");
+    drop(store);
+    std::fs::remove_file(&file).unwrap();
+
+    let store = LibraryStore::load(file.clone()).unwrap();
+    assert_eq!(store.existing_paths().unwrap().len(), 1);
+    assert!(!file.exists(), "written by the next save");
+    add(&store, repos[1].path(), "Work");
+    let reread = LibraryStore::load(file).unwrap();
+    assert_eq!(reread.existing_paths().unwrap().len(), 2);
+}
+
+#[test]
 fn a_library_file_left_broken_by_a_crash_loads_its_backup() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("library.json");

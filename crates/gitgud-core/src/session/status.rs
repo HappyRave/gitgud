@@ -662,6 +662,20 @@ mod tests {
         let session = Session::default();
         let id = session.open_watched(repo.path(), |_| {}).unwrap().id;
         let open = session.get(id).unwrap();
+        let wait_for_refresh = || {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !lock(&session.index_stat_refreshes).is_empty() {
+                assert!(Instant::now() < deadline, "the refresh never ends");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        };
+        // Opening may have started one of its own.
+        wait_for_refresh();
+        let _paused = open.slot.watch(RepoWatcher::pause);
+        // Git only needs the lock when an entry's times are out of date, as this leaves them.
+        let blob = repo.git(&["rev-parse", "HEAD:a.txt"]);
+        let entry = format!("100644,{},a.txt", blob.trim());
+        repo.git(&["update-index", "--cacheinfo", &entry]);
         let dirty = open.slot.watch(RepoWatcher::dirty).unwrap();
         let epoch = lock(&dirty).epoch();
         let key = status_key(&open.repo);
@@ -674,10 +688,7 @@ mod tests {
         let index_lock = open.repo.gix().git_dir().join("index.lock");
         std::fs::write(&index_lock, b"busy").unwrap();
         session.maybe_refresh_index_stats(&open, dirty, epoch, key);
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while !lock(&session.index_stat_refreshes).is_empty() && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(20));
-        }
+        wait_for_refresh();
         let _ = std::fs::remove_file(&index_lock);
         assert!(
             lock(&open.slot.status).as_ref().unwrap().stale_stats,

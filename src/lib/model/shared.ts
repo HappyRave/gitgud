@@ -1,6 +1,6 @@
 import type { ModelMaterial } from "$lib/api";
 import { type ModelCache, modelCache } from "./cache";
-import { type LoadedModel, type LoadSource, loadModel } from "./load";
+import { geometryWorker, type LoadedModel, type LoadSource, loadModel } from "./load";
 import { withBase } from "./materials";
 import { prefs } from "$lib/prefs.svelte";
 
@@ -37,7 +37,8 @@ export function loadShared(src: LoadSource, cache: ModelCache = modelCache): Pro
   if (!src.info?.key) {
     return loadModel(src);
   }
-  const key = `${src.kind}|${src.geometryOnly ? "geo" : src.url}|${prefs.textureMax}|${JSON.stringify({ ...src.info, materials: src.info.materials.map(withBase) })}`;
+  const own = src.shareMaterials === false && !geometryWorker(src) ? "|own" : "";
+  const key = `${src.kind}${own}|${src.geometryOnly ? "geo" : src.url}|${prefs.textureMax}|${JSON.stringify({ ...src.info, materials: src.info.materials.map(withBase) })}`;
   const promise = cache.model(key, () => loadModel({ ...src, signal: undefined })).then((m) => {
     if (!src.signal?.aborted) {
       src.onProgress?.({ phase: "done" });

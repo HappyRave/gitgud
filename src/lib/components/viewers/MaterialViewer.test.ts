@@ -47,6 +47,16 @@ describe("MaterialViewer", () => {
     expect(screen.getByTestId("stub")).toHaveAttribute("data-path", "Assets/Art/boat.fbx");
   });
 
+  it("compares two materials on one mesh, not each material's own file in its place", async () => {
+    mockCommands({ material_view: () => material({}, []), asset_users: () => ["Assets/Boats/Tug.prefab"] });
+    const sides = { before: { ...HEAD, path: "Assets/M/hull.mat" }, after: { ...DISK, path: "Assets/M/deck.mat" } };
+    render(MaterialViewer, { repoId: 1, path: "Assets/M/hull.mat", ...sides });
+    expect(await screen.findByTestId("stub")).toHaveAttribute("data-sides", "Assets/M/hull.mat Assets/M/deck.mat");
+    await fireEvent.click(await screen.findByRole("radio", { name: "Your mesh" }));
+    expect(screen.getByTestId("stub")).toHaveAttribute("data-path", "Assets/Boats/Tug.prefab");
+    expect(screen.getByTestId("stub")).toHaveAttribute("data-sides", "");
+  });
+
   it("picks which texture of a custom shader shows as the base map, remembered per shader", async () => {
     const slot = (property: string) => ({ property, path: `T/${property}.png`, key: null, tiling: [1, 1] as [number, number], offset: [0, 0] as [number, number] });
     const mozaic = () => {

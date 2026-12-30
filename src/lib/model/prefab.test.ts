@@ -263,6 +263,24 @@ describe("assemblePrefab", () => {
     expect(broken.missing).toEqual(["Assets/Island.asset: not a Unity binary file"]);
   });
 
+  it("with materials of its own, shares no terrain or OBJ with the other viewers", async () => {
+    const scene: ModelScene = {
+      nodes: [
+        node("Ground", { mesh: { type: "terrain", path: "Assets/Own.asset", key: "blob-own-terrain" } }),
+        node("Rock", { mesh: { type: "asset", path: "Assets/own.obj", name: null, id: null, scale: 1 } }),
+      ],
+      missing: [],
+      clips: [],
+    };
+    const info = async (): Promise<ModelInfo> => ({ ...(await ctx.info()), kind: "obj", key: "blob-own-obj" });
+    const loads = async (shareMaterials?: false) => {
+      vi.mocked(loadModel).mockClear();
+      await assemblePrefab(scene, [], { ...ctx, info, shareMaterials });
+      return vi.mocked(loadModel).mock.calls.length;
+    };
+    expect([await loads(), await loads(false), await loads(), await loads(false)]).toEqual([2, 2, 0, 0]);
+  });
+
   it("keeps a model file's parsed meshes under its content, kind and parser version", async () => {
     vi.mocked(loadModel).mockClear();
     const scene: ModelScene = {

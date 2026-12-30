@@ -18,6 +18,102 @@ export async function clayKey(info: ModelInfo): Promise<string> {
   return `clay|${hex}|${CLAY_VERSION}`;
 }
 
+/** A prefab's picture as an object URL, null when it has no mesh to draw; `whole` when no mesh failed to load. */
+export interface Picture {
+  url: string | null;
+  whole: boolean;
+}
+
+/** One repo's pictures for the session. Their object URLs are freed as they're replaced, and all on `close`. */
+export class RepoPictures {
+  readonly #asked = new Map<string, Promise<Picture>>();
+  readonly #urls = new Map<string, string>();
+  readonly #keys = new Map<string, string>();
+  readonly #partial = new Map<string, string>();
+  #closed = false;
+
+  /** The picture of `path`, made once with `make`; one drawn without some of its meshes, or failed, is made again. */
+  get(path: string, make: () => Promise<Picture>): Promise<Picture> {
+    const asked = this.#asked.get(path);
+    if (asked) {
+      return asked;
+    }
+    const made = make();
+    const forget = () => {
+      if (this.#asked.get(path) === made) {
+        this.#asked.delete(path);
+      }
+    };
+    this.#asked.set(path, made);
+    made.then((p) => !p.whole && forget(), forget);
+    return made;
+  }
+
+  /** The URL already made for the content `key`, which `path` now has. */
+  known(path: string, key: string): string | null {
+    const old = this.#keys.get(path);
+    this.#keys.set(path, key);
+    // A copy of the prefab may still show the old content.
+    if (old && old !== key && ![...this.#keys.values()].includes(old)) {
+      this.#free(this.#urls, old);
+    }
+    const url = this.#urls.get(key) ?? null;
+    if (url) {
+      this.#free(this.#partial, path);
+    }
+    return url;
+  }
+
+  /** Makes `png` the picture of `path`; under the content `key` when it was drawn whole. */
+  add(path: string, key: string | null, png: Blob | null): string | null {
+    if (this.#closed) {
+      return null;
+    }
+    const url = png?.size ? URL.createObjectURL(png) : null;
+    if (key || url) {
+      this.#free(this.#partial, path);
+    }
+    if (url) {
+      const [map, at] = key ? [this.#urls, key] : [this.#partial, path];
+      this.#free(map, at);
+      map.set(at, url);
+    }
+    return url;
+  }
+
+  close() {
+    this.#closed = true;
+    for (const url of [...this.#urls.values(), ...this.#partial.values()]) {
+      URL.revokeObjectURL(url);
+    }
+  }
+
+  #free(urls: Map<string, string>, at: string) {
+    const url = urls.get(at);
+    if (url) {
+      URL.revokeObjectURL(url);
+      urls.delete(at);
+    }
+  }
+}
+
+const byRepo = new Map<number, RepoPictures>();
+
+export function picturesOf(repoId: number): RepoPictures {
+  let pictures = byRepo.get(repoId);
+  if (!pictures) {
+    pictures = new RepoPictures();
+    byRepo.set(repoId, pictures);
+  }
+  return pictures;
+}
+
+/** Frees the pictures of a repo that closed. */
+export function forgetPictures(repoId: number) {
+  byRepo.get(repoId)?.close();
+  byRepo.delete(repoId);
+}
+
 /** Kept pictures share the disk cache the viewers keep parsed meshes in. */
 function url(repoId: number, key: string): string {
   return protocolUrl("geometry", new URLSearchParams({ repo: String(repoId), key }));

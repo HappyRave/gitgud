@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { launchApp } from "./app.ts";
 import { TestRepo } from "./repo.ts";
+import { until } from "./wait.ts";
 
 const posix = (p: string) => p.replaceAll("\\", "/");
 
@@ -59,15 +60,10 @@ test("Cancel stops a hanging fetch and every process it started", async (t) => {
   await page.keyboard.press("Control+Shift+F");
   await page.getByRole("button", { name: /^Jobs: Fetch/ }).waitFor();
   let started: string[] = [];
-  for (let i = 0; i < 100 && started.length < 2; i++) {
-    await page.waitForTimeout(100);
-    try {
-      started = readFileSync(pids, "utf8").split(/\s+/).filter(Boolean);
-    } catch {
-      // not written yet
-    }
-  }
-  assert.equal(started.length, 2, "the hanging remote started");
+  await until(() => {
+    started = existsSync(pids) ? readFileSync(pids, "utf8").split(/\s+/).filter(Boolean) : [];
+    return started.length === 2;
+  }, "the hanging remote started");
 
   await page.keyboard.press("Control+J");
   const jobs = page.getByRole("region", { name: "Jobs" });
@@ -76,9 +72,8 @@ test("Cancel stops a hanging fetch and every process it started", async (t) => {
   await jobs.getByRole("button", { name: "Cancel" }).click();
 
   await page.getByRole("status").filter({ hasText: "Fetch cancelled" }).waitFor({ timeout: 5_000 });
-  await page.waitForTimeout(300);
   for (const pid of started) {
-    const listed = execFileSync("tasklist", ["/FI", `PID eq ${pid}`, "/NH"], { encoding: "utf8" });
-    assert.ok(!listed.includes(pid), `process ${pid} survived the cancel`);
+    const gone = () => !execFileSync("tasklist", ["/FI", `PID eq ${pid}`, "/NH"], { encoding: "utf8" }).includes(pid);
+    await until(gone, `process ${pid} ended with the cancel`, 5_000);
   }
 });

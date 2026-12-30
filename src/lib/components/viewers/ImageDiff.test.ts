@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import ImageDiff from "./ImageDiff.svelte";
 
 // The heatmap's worker, as the image diff drives it.
-const heatmap = vi.hoisted(() => ({ pairs: 0, paints: [] as [string, number][], stopped: 0 }));
+const heatmap = vi.hoisted(() => ({ pairs: 0, paints: [] as [string, number][], stopped: 0, fail: null as Promise<never> | null }));
 vi.mock("$lib/viewers/heatmapWorker", () => ({
   HeatmapWorker: class {
     setPair() {
@@ -12,6 +12,7 @@ vi.mock("$lib/viewers/heatmapWorker", () => ({
     }
     async paint(channel: string, gain: number) {
       heatmap.paints.push([channel, gain]);
+      await heatmap.fail;
       return { bitmap: { close() {} }, changed: 2, maxDelta: 40 };
     }
     stop() {
@@ -182,6 +183,37 @@ describe("ImageDiff", () => {
     // Leaving Diff ends the worker and the pixels it holds.
     await fireEvent.click(screen.getByRole("radio", { name: "Side by side" }));
     expect(heatmap.stopped).toBe(1);
+    vi.restoreAllMocks();
+  });
+
+  it("tries the pixel diff again on coming back to it, and never shows another pair's failure", async () => {
+    let fail = (_: Error) => {};
+    const failing = () => (heatmap.fail = new Promise<never>((_, reject) => (fail = reject)));
+    const shown = vi.fn();
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+      transferFromImageBitmap: shown,
+    } as unknown as ReturnType<HTMLCanvasElement["getContext"]>);
+    const view = render(ImageDiff, { before: BEFORE, after: AFTER });
+    await load(screen.getByAltText("HEAD"), 8, 8);
+    await load(screen.getByAltText("On disk"), 8, 8);
+
+    failing();
+    await fireEvent.click(screen.getByRole("radio", { name: "Diff" }));
+    fail(new Error("out of memory"));
+    expect(await screen.findByText("out of memory")).toBeInTheDocument();
+
+    await fireEvent.click(screen.getByRole("radio", { name: "Side by side" }));
+    failing();
+    await fireEvent.click(screen.getByRole("radio", { name: "Diff" }));
+    expect(screen.queryByText("out of memory")).toBeNull();
+
+    heatmap.fail = null;
+    await view.rerender({ before: BEFORE, after: { label: "Other", url: `${AFTER.url}&v=2` } });
+    await load(screen.getByAltText("Other"), 8, 8);
+    await vi.waitFor(() => expect(shown).toHaveBeenCalledTimes(1));
+    fail(new Error("the old pair's"));
+    await new Promise((r) => setTimeout(r));
+    expect(screen.queryByText("the old pair's")).toBeNull();
     vi.restoreAllMocks();
   });
 

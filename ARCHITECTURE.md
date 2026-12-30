@@ -10,7 +10,7 @@ flowchart LR
     Agent["Coding Agent (Claude / Codex / Cursor)"] --> CLI["gitgud-cli (CLI & stdio MCP)"]
 
     WebView -- "tauri-specta IPC (~151 cmds)" --> Tauri["src-tauri (Tauri 2 Shell)"]
-    WebView -- "gitgud:// custom protocol (split pool)" --> Protocol["Protocol Server (fast / slow lanes)"]
+    WebView -- "gitgud:// custom protocol (split pool)" --> Protocol["Protocol Server (fast / slow / download lanes)"]
     Tauri --> Core["gitgud-core (Session, Keeper, Library, Hosting)"]
     Protocol --> Core
 
@@ -35,9 +35,9 @@ flowchart LR
 | Media pipeline | `crates/gitgud-media/` | 13 `.rs` | Bounded decoders for images/DDS, audio (Symphonia), video, fonts (WOFF2/Brotli), tables, `DiskCache`, `open_copies` |
 | Unity pipeline | `crates/gitgud-unity/` | 47 `.rs` | DoS-hardened YAML loader, `UnityAssetInfo`, GUID index, 3-way `unity_merge`, Smart Merge, 3D model extraction, `partial_lfs` |
 | Application core | `crates/gitgud-core/` | 36 `.rs` (+ 42 integration tests) | `Session`, `Keeper`, `Tasks`, `LibraryStore`, `Hosting`, SSH, clone, launch, vitals (no Tauri dependency) |
-| Agent binary | `crates/gitgud-cli/` | 2 `.rs` (+ 1 integration test) | Read/proposal/lock CLI & stdio MCP server (`2024-11-05` & `2025-06-18`); depends on `gitgud-git` only |
+| Agent binary | `crates/gitgud-cli/` | 2 `.rs` (+ 1 integration test) | Read/proposal/lock CLI & stdio MCP server (`2024-11-05` to `2025-06-18`); depends on `gitgud-git` only |
 | Desktop shell | `src-tauri/` | 19 `.rs` | Tauri 2 host, typed command adapters (`JobError`), bounded split `ProtocolPool`, updater, `bindings.rs` contract test |
-| Frontend | `src/` | 374 files (+ 209 Vitest files) | Svelte 5 runes UI, virtualized graph/working-copy lists, Three.js `ModelStage`, lazy viewers |
+| Frontend | `src/` | 374 files (+ 213 Vitest files) | Svelte 5 runes UI, virtualized graph/working-copy lists, Three.js `ModelStage`, lazy viewers |
 | End-to-end | `e2e/` | 29 `.test.ts` | Playwright over WebView2 CDP against the real debug binary |
 | Website | `site/` | standalone SvelteKit | Static GitHub Pages site with its own lockfile |
 
@@ -47,7 +47,7 @@ flowchart LR
 2. **One writer per repo + crash-safe `OpLog`.** Every mutating command passes through `Session::write*`, pausing the file watcher, recording before/after refs, index, and (for destructive ops) scoped work-tree snapshots under private per-worktree refs so `git gc` retains them.
 3. **Typed IPC contract.** `src-tauri/src/bindings.rs` exports `src/lib/api/bindings.ts` via `tauri-specta`, collapsing phased `_Serialize`/`_Deserialize` pairs and failing CI on any drift. All `session_cmd!` and job-backed commands return `JobError` so banners link directly to the failing job log.
 4. **Domain-isolated crates.** Logic lives in the lowest crate that owns its dependencies: `gitgud-cli` links only `gitgud-git`; `gitgud-media` has no Unity logic; `gitgud-core` has no Tauri dependency. One deliberate exception is `unity_meta.rs` in `gitgud-git` so `.meta` pairing stays atomic with staging/hunk ops without duplicating index logic.
-5. **Bounded resources everywhere.** Custom `gitgud://` requests use a bounded split `ProtocolPool` (fast local lane vs slow/LFS lane, returning HTTP `503` when saturated); diff/reversion reads inspect object headers before loading blobs; image/font/YAML decoders enforce explicit byte, pixel, and nesting limits.
+5. **Bounded resources everywhere.** Custom `gitgud://` requests use a bounded split `ProtocolPool` (quick local reads, heavy decodes and LFS downloads each in a lane, returning HTTP `503` when saturated); diff/reversion reads inspect object headers before loading blobs; image/font/YAML decoders enforce explicit byte, pixel, and nesting limits.
 
 ## Documentation Index
 

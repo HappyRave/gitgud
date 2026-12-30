@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { LoadProgress } from "./progress";
 
 describe("LoadProgress", () => {
@@ -48,6 +48,20 @@ describe("LoadProgress", () => {
     expect(seen).toEqual(["Waiting for mesh0 and 499 more…"]);
     p.report("mesh0", { phase: "done" });
     expect(frames).toHaveLength(1);
+  });
+
+  it("says nothing more once cancelled, until a new step", () => {
+    vi.useFakeTimers();
+    const p = new LoadProgress();
+    const seen: string[] = [];
+    p.onchange = (s) => seen.push(s.label);
+    p.report("a", { phase: "request", name: "a.fbx" });
+    p.cancel();
+    vi.advanceTimersByTime(1000);
+    expect(seen).toEqual([]);
+    p.report("a", { phase: "parse" });
+    vi.advanceTimersByTime(1000);
+    expect(seen).toEqual(["Opening in three.js…"]);
   });
 
   it("can't measure a download without a size", () => {

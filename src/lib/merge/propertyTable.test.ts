@@ -76,6 +76,13 @@ describe("PropertyTable", () => {
     expect(table.clashes.length).toBe(400);
   });
 
+  it("shows the next step of clashes when the last one shown gets its pick", async () => {
+    const { table } = await setup(Array.from({ length: 450 }, (_, i) => clash(`r${i}`)));
+    table.choose(table.rows[199], "yours");
+    expect(table.current?.id).toBe("r200");
+    expect(table.clashes.length).toBe(400);
+  });
+
   it("stays inside the list at both ends", async () => {
     const { table } = await setup([clash("a"), taken("c")]);
     expect(table.move(-1)).toBe("a");

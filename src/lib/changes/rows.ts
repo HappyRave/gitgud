@@ -187,10 +187,12 @@ interface Node {
   metas: Entry[];
 }
 
+/** What's inside a folder: its span of the tree's items and paths, and their totals. */
 interface NodeSummary {
-  items: Item[];
-  metas: Entry[];
-  paths: string[];
+  items: [from: number, to: number];
+  paths: [from: number, to: number];
+  /** Folders' own `.meta`s inside, this one's included. */
+  metas: number;
   added: number;
   removed: number;
   eolOnly: boolean;
@@ -216,13 +218,25 @@ function treeRows(items: Item[], pane: PaneKind, o: PaneOptions): Row[] {
     foldFolderMetas(root);
   }
   const summaries = new Map<Node, NodeSummary>();
+  // Each folder's files side by side, so a row takes its own in one slice.
+  const allItems: Item[] = [];
+  const allPaths: string[] = [];
   const summarize = (node: Node): NodeSummary => {
-    const items: Item[] = [...node.items];
-    const metas: Entry[] = [...node.metas];
+    const firstItem = allItems.length;
+    const firstPath = allPaths.length;
+    let metas = node.metas.length;
     let added = 0;
     let removed = 0;
     let eolOnly = true;
+    for (const meta of node.metas) {
+      allPaths.push(meta.path);
+    }
     for (const item of node.items) {
+      allItems.push(item);
+      allPaths.push(item.entry.path);
+      if (item.meta) {
+        allPaths.push(item.meta.path);
+      }
       const s = statOf(o.stats, item.entry, pane);
       if (s && !s.binary && !s.eolOnly) {
         added += s.added;
@@ -232,19 +246,20 @@ function treeRows(items: Item[], pane: PaneKind, o: PaneOptions): Row[] {
     }
     for (const child of node.dirs.values()) {
       const cs = summarize(child);
-      for (const it of cs.items) {
-        items.push(it);
-      }
-      for (const m of cs.metas) {
-        metas.push(m);
-      }
+      metas += cs.metas;
       added += cs.added;
       removed += cs.removed;
       eolOnly &&= cs.eolOnly;
     }
-    eolOnly = items.length > 0 && metas.length === 0 && eolOnly;
-    const paths = [...metas.map((m) => m.path), ...items.flatMap(itemPaths)];
-    const summary = { items, metas, paths, added, removed, eolOnly };
+    eolOnly &&= allItems.length > firstItem && metas === 0;
+    const summary: NodeSummary = {
+      items: [firstItem, allItems.length],
+      paths: [firstPath, allPaths.length],
+      metas,
+      added,
+      removed,
+      eolOnly,
+    };
     summaries.set(node, summary);
     return summary;
   };
@@ -258,10 +273,23 @@ function treeRows(items: Item[], pane: PaneKind, o: PaneOptions): Row[] {
         dir = dir.dirs.values().next().value!;
         name += `/${dir.name}`;
       }
-      const { items: inside, paths, added, removed, eolOnly } = summaries.get(dir)!;
+      const { items, paths, added, removed, eolOnly } = summaries.get(dir)!;
       const key = `${pane}:${dir.path}`;
       const open = o.folds.get(key) ?? (!eolOnly && !o.folded);
-      rows.push({ kind: "dir", key, path: dir.path, name, depth, open, items: inside, hasMeta: dir.metas.length > 0, paths, added, removed, eolOnly });
+      rows.push({
+        kind: "dir",
+        key,
+        path: dir.path,
+        name,
+        depth,
+        open,
+        items: allItems.slice(...items),
+        hasMeta: dir.metas.length > 0,
+        paths: allPaths.slice(...paths),
+        added,
+        removed,
+        eolOnly,
+      });
       if (open) {
         walk(dir, depth + 1);
       }
@@ -289,6 +317,18 @@ function foldFolderMetas(node: Node) {
   for (const child of node.dirs.values()) {
     foldFolderMetas(child);
   }
+}
+
+/** The fold keys of folder `row` and of every folder under it on the way to `paths`, which it holds. */
+export function foldersDownTo(row: Extract<Row, { kind: "dir" }>, paths: readonly string[]): Set<string> {
+  const pane = row.key.slice(0, -row.path.length);
+  const keys = new Set([row.key]);
+  for (const path of paths) {
+    for (let at = path.indexOf("/", row.path.length + 1); at > 0; at = path.indexOf("/", at + 1)) {
+      keys.add(pane + path.slice(0, at));
+    }
+  }
+  return keys;
 }
 
 /** The files the arrow keys walk, in drawn order, over the given panes' lists (folded folders skipped). */

@@ -535,9 +535,11 @@ fn primitive(r: &mut Reader<'_>, ty: &str) -> Result<Value, Error> {
     })
 }
 
-/// Most elements an array's capacity is reserved for up front: its count comes from
-/// the file, so the bytes run out first when it lies.
-const MAX_RESERVE: usize = 1 << 20;
+/// Elements to reserve room for in an array said to hold `count`, which a file can lie
+/// about: each takes at least one of the `left` bytes.
+fn reserve(count: usize, left: usize) -> usize {
+    count.min(left).min(1 << 20)
+}
 
 /// Reads `ty.nodes[at]`.
 fn read_node(r: &mut Reader<'_>, ty: &SerializedType, at: usize) -> Result<Value, Error> {
@@ -573,7 +575,7 @@ fn read_node(r: &mut Reader<'_>, ty: &SerializedType, at: usize) -> Result<Value
                 bulk_numbers(r, &el.ty, n)?
             }
         } else {
-            let mut out = Vec::with_capacity(n.min(MAX_RESERVE));
+            let mut out = Vec::with_capacity(reserve(n, r.bytes.len() - r.pos));
             for _ in 0..n {
                 let before = r.pos;
                 out.push(read_node(r, ty, element)?);
@@ -937,6 +939,13 @@ mod tests {
     }
 
     #[test]
+    fn an_arrays_room_is_bounded_by_the_bytes_left() {
+        assert_eq!(reserve(3, 100), 3);
+        assert_eq!(reserve(i32::MAX as usize, 100), 100);
+        assert_eq!(reserve(i32::MAX as usize, 1 << 30), 1 << 20);
+    }
+
+    #[test]
     fn an_array_of_empty_elements_with_a_huge_count_is_refused() {
         let empty = Type {
             class_id: 156,
@@ -976,6 +985,35 @@ mod tests {
         let mut gone = f.first_of(156).unwrap();
         gone.start = bytes.len() + 16;
         assert!(f.read(gone).is_err());
+    }
+
+    #[test]
+    fn padding_is_counted_from_the_object_s_start() {
+        let object = Object {
+            path_id: 1,
+            type_ix: 0,
+            data: data(),
+        };
+        let mut bytes = file(22, &[thing()], &[object], &[]);
+        let start = bytes.len().next_multiple_of(4) + 2;
+        bytes.resize(start, 0);
+        bytes.extend(data());
+        let f = SerializedFile::parse(&bytes).unwrap();
+        let listed = f.first_of(156).unwrap();
+        let moved = ObjectInfo { start, ..listed };
+        assert_eq!(f.read(moved).unwrap(), f.read(listed).unwrap());
+    }
+
+    #[test]
+    fn a_big_unsigned_number_in_an_array_stays_positive() {
+        let bytes = u64::MAX.to_le_bytes();
+        let mut r = Reader {
+            bytes: &bytes,
+            pos: 0,
+            big: false,
+        };
+        let read = bulk_numbers(&mut r, "UInt64", 1).unwrap();
+        assert_eq!(read.numbers(), [u64::MAX as f32]);
     }
 
     #[test]

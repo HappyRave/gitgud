@@ -115,4 +115,10 @@ mod tests {
         assert_eq!(&small[84..88], b"DXT5", "alpha keeps BC3");
         assert_eq!((word(&small, 4), word(&small, 3)), (32, 32));
     }
+
+    #[test]
+    fn an_image_without_pixels_is_not_encoded() {
+        assert_eq!(bc_dds(&rgba(0, 8, 255), 1024), None);
+        assert_eq!(bc_dds(&rgba(8, 0, 255), 0), None);
+    }
 }

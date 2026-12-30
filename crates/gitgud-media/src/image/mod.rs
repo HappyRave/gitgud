@@ -605,14 +605,17 @@ mod tests {
             PreviewTexture::Original(small.clone()),
             "small enough: the image as it is"
         );
-        let tga = preview_texture(&r, "t.tga", b"tga pointer".to_vec(), 512, false, |_| {
-            Ok(tga(16, 4))
-        })
-        .unwrap();
+        let small_tga = |read: &dyn Fn(Vec<u8>) -> Result<Vec<u8>, Error>| {
+            preview_texture(&r, "t.tga", b"tga pointer".to_vec(), 512, false, read).unwrap()
+        };
+        let shown = small_tga(&|_| Ok(tga(16, 4)));
         assert!(
-            matches!(&tga, PreviewTexture::Original(p) if p.starts_with(b"\x89PNG")),
+            matches!(&shown, PreviewTexture::Original(p) if p.starts_with(b"\x89PNG")),
             "a small TGA comes as PNG"
         );
+        assert_eq!(small_tga(&never), shown);
+        forget_shrunk();
+        assert_eq!(small_tga(&never), shown, "from disk");
     }
 
     #[test]
@@ -667,21 +670,39 @@ mod tests {
                 .contains("too little data")
         );
 
-        let mut psd = b"8BPS".to_vec();
-        psd.extend_from_slice(&1u16.to_be_bytes());
-        psd.extend_from_slice(&[0u8; 6]);
-        psd.extend_from_slice(&4u16.to_be_bytes());
-        psd.extend_from_slice(&4096u32.to_be_bytes());
-        psd.extend_from_slice(&4096u32.to_be_bytes());
-        psd.extend_from_slice(&8u16.to_be_bytes());
-        psd.extend_from_slice(&3u16.to_be_bytes());
-        psd.extend_from_slice(&[0u8; 12]);
-        psd.extend_from_slice(&1u16.to_be_bytes());
-        assert!(
-            decode_psd_to_png(&psd)
-                .unwrap_err()
-                .contains("too little data")
-        );
+        let psd = |width: u32, lines: &[u8]| {
+            let mut psd = b"8BPS".to_vec();
+            psd.extend_from_slice(&1u16.to_be_bytes());
+            psd.extend_from_slice(&[0u8; 6]);
+            psd.extend_from_slice(&4u16.to_be_bytes());
+            psd.extend_from_slice(&4096u32.to_be_bytes());
+            psd.extend_from_slice(&width.to_be_bytes());
+            psd.extend_from_slice(&8u16.to_be_bytes());
+            psd.extend_from_slice(&3u16.to_be_bytes());
+            psd.extend_from_slice(&[0u8; 12]);
+            psd.extend_from_slice(&1u16.to_be_bytes());
+            psd.extend_from_slice(lines);
+            decode_psd_to_png(&psd).unwrap_err()
+        };
+        assert!(psd(4096, &[]).contains("too little data"));
+        let empty_lines = [0u8; 4 * 4096 * 2];
+        assert!(psd(1000, &empty_lines).contains("too little data"));
+        let long_lines = [0xffu8; 4 * 4096 * 2];
+        assert!(psd(1000, &long_lines).contains("truncated PackBits"));
+    }
+
+    #[test]
+    fn a_long_strip_within_the_pixel_limit_decodes() {
+        let mut tiff = Cursor::new(Vec::new());
+        DynamicImage::new_rgb8(10_000, 20)
+            .write_to(&mut tiff, ImageFormat::Tiff)
+            .unwrap();
+        assert!(decode_tiff_to_png(tiff.get_ref()).is_ok());
+        let mut hdr = Cursor::new(Vec::new());
+        DynamicImage::new_rgb32f(10_000, 20)
+            .write_to(&mut hdr, ImageFormat::Hdr)
+            .unwrap();
+        assert!(decode_hdr_format_to_png(hdr.get_ref(), ImageFormat::Hdr).is_ok());
     }
 
     #[test]

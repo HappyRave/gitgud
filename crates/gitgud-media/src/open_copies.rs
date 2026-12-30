@@ -14,16 +14,78 @@ fn open_copies_dir() -> PathBuf {
 
 /// Extensions that execute code or open shell handlers directly when handed to the OS.
 const BLOCKED_OPEN_EXTS: &[&str] = &[
-    "exe", "bat", "cmd", "com", "pif", "scr", "msi", "msp", "mst", "ps1", "psm1", "psd1", "vbs",
-    "vbe", "js", "jse", "wsf", "wsh", "hta", "lnk", "url", "reg", "msc", "cpl", "jar", "inf",
-    "scf", "sh", "command", "app", "dmg", "pkg", "appimage", "desktop", "dll", "ocx",
+    "exe",
+    "bat",
+    "cmd",
+    "com",
+    "pif",
+    "scr",
+    "msi",
+    "msp",
+    "mst",
+    "ps1",
+    "psm1",
+    "psd1",
+    "vbs",
+    "vbe",
+    "js",
+    "jse",
+    "wsf",
+    "wsh",
+    "hta",
+    "lnk",
+    "url",
+    "reg",
+    "msc",
+    "cpl",
+    "jar",
+    "inf",
+    "scf",
+    "sh",
+    "command",
+    "app",
+    "dmg",
+    "pkg",
+    "appimage",
+    "desktop",
+    "dll",
+    "ocx",
+    "py",
+    "pyw",
+    "pyz",
+    "pyzw",
+    "wsc",
+    "sct",
+    "chm",
+    "xll",
+    "gadget",
+    "application",
+    "appref-ms",
+    "settingcontent-ms",
+    "msix",
+    "msixbundle",
+    "appx",
+    "appxbundle",
+    "appinstaller",
+    "diagcab",
 ];
 
-fn is_blocked_open_extension(ext: &str) -> bool {
-    let trimmed = ext.trim_end_matches(['.', ' ']);
-    BLOCKED_OPEN_EXTS
+/// Refuses `name`, a file's, when opening it in its default app would run it.
+///
+/// # Errors
+/// [`Error::Refused`] for executable or script files.
+pub fn ensure_opens_safely(name: &str) -> Result<(), Error> {
+    let clean = name.trim_end_matches(['.', ' ']);
+    let ext = clean.rsplit_once('.').map_or("", |(_, ext)| ext);
+    if BLOCKED_OPEN_EXTS
         .iter()
-        .any(|blocked| trimmed.eq_ignore_ascii_case(blocked))
+        .any(|blocked| ext.eq_ignore_ascii_case(blocked))
+    {
+        return Err(Error::Refused(format!(
+            "refusing to open executable or script file {name} in its default app"
+        )));
+    }
+    Ok(())
 }
 
 /// Writes `bytes` as a read-only copy named after `path` (with `label` in the name, so
@@ -36,13 +98,9 @@ pub fn write_open_copy(path: &str, label: &str, bytes: &[u8]) -> Result<PathBuf,
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or("file");
+    ensure_opens_safely(name)?;
     let clean_name = name.trim_end_matches(['.', ' ']);
     let (stem, ext) = clean_name.rsplit_once('.').unwrap_or((clean_name, ""));
-    if is_blocked_open_extension(ext) {
-        return Err(Error::Refused(format!(
-            "refusing to open executable or script file {name} in its default app"
-        )));
-    }
     let safe: String = label
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
@@ -145,6 +203,16 @@ mod tests {
     }
 
     #[test]
+    fn files_of_the_same_name_in_two_folders_are_open_side_by_side() {
+        let _one = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let [a, b] = ["Boats", "Cars"]
+            .map(|dir| write_open_copy(&format!("{dir}/horn.wav"), "HEAD", dir.as_bytes()));
+        assert_eq!(std::fs::read(a.unwrap()).unwrap(), b"Boats");
+        assert_eq!(std::fs::read(b.unwrap()).unwrap(), b"Cars");
+        clean_open_copies();
+    }
+
+    #[test]
     fn refuses_executable_and_script_extensions() {
         let _one = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         for bad in [
@@ -158,6 +226,9 @@ mod tests {
             "macro.vbs",
             "drop.msi",
             "tool.sh",
+            "build.py",
+            "setup.msix",
+            "open.appref-ms",
         ] {
             let err = write_open_copy(bad, "HEAD", b"payload").unwrap_err();
             assert!(matches!(err, Error::Refused(_)), "{bad}: {err:?}");

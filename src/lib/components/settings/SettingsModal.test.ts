@@ -285,6 +285,23 @@ describe("SettingsModal", () => {
     view.destroy();
   });
 
+  it("reads once when first opened after it was mounted closed", async () => {
+    const calls = mockCommands({
+      ...SETTINGS,
+      remote_list: () => [{ name: "origin", url: "one", pushUrl: null, transport: "https", swapped: null, web: null }],
+    });
+    const view = mountLive(SettingsModal, { onclose: () => {}, open: false, activeRepoId: 1 } as ComponentProps<typeof SettingsModal>);
+    await tick();
+    expect(calls).toEqual([]);
+    view.props.open = true;
+    expect(await screen.findByDisplayValue("one")).toBeInTheDocument();
+    await vi.waitFor(() => expect(calls.some((c) => c.cmd === "cache_stats")).toBe(true));
+    for (const cmd of ["remote_list", "git_inventory", "unity_repo_setup"]) {
+      expect(calls.filter((c) => c.cmd === cmd), cmd).toHaveLength(1);
+    }
+    view.destroy();
+  });
+
   it("hides the main-branch check without a repo", async () => {
     mockCommands({
       ...SETTINGS,

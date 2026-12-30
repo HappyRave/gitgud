@@ -232,4 +232,19 @@ mod tests {
         runs.stop();
         assert_eq!(stopped([&before, &after, &again, &next]), [true; 4]);
     }
+
+    #[test]
+    fn closing_a_repo_stops_everything_running_for_it() {
+        let slot = RepoSlot::default();
+        let runs = [(); 7].map(|()| Cancel::default());
+        slot.prediction.start(&runs[0]);
+        slot.lfs_plan.start(&runs[1]);
+        slot.follow_plan.start(&runs[2]);
+        slot.warming.start(&runs[3]);
+        slot.finding.start(&runs[4]);
+        slot.measuring.start(&runs[5]);
+        slot.scene_lfs.start(&Version::Head, &runs[6]);
+        slot.shut();
+        assert_eq!(runs.each_ref().map(Cancel::is_cancelled), [true; 7]);
+    }
 }

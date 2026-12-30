@@ -686,6 +686,23 @@ PrefabInstance:
     }
 
     #[test]
+    fn a_list_s_quoted_text_with_a_colon_is_a_value_not_a_field() {
+        let doc = |second: &str| {
+            format!(
+                "--- !u!114 &1\nMonoBehaviour:\n  lines:\n  - \"Captain: ahoy\"\n  - 'Crew: {second}'\n"
+            )
+        };
+        assert_eq!(
+            changed_props(&doc("aye"), &doc("no")),
+            vec![(
+                "lines[1]".into(),
+                Some("'Crew: aye'".into()),
+                Some("'Crew: no'".into())
+            )]
+        );
+    }
+
+    #[test]
     fn overrides_of_one_property_on_different_objects_stay_apart() {
         let doc = |first: &str| {
             format!(

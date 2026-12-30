@@ -26,6 +26,14 @@ beforeEach(() => {
 });
 
 describe("SpriteViewer", () => {
+  it("draws a side's own file when it isn't the viewer's", async () => {
+    mockCommands({ sprite_sheet: () => ({ mode: "single", before: [], after: [], changes: [] }) });
+    render(SpriteViewer, { repoId: 1, path: "UI/HUD.png", before: { ...HEAD, path: "UI/Old.png" }, after: DISK });
+    const src = async (name: string) => new URL((await screen.findByRole<HTMLImageElement>("img", { name })).src).searchParams.get("path");
+    expect(await src("HEAD texture")).toBe("UI/Old.png");
+    expect(await src("On disk texture")).toBe("UI/HUD.png");
+  });
+
   it("draws each version's slices tinted by change and always shows a changed 9-slice border", async () => {
     const calls = mockCommands({
       sprite_sheet: () => ({

@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::hash::Hash;
 
 use serde::Serialize;
 
@@ -448,17 +449,13 @@ impl<'a> Engine<'a> {
         let (t_keys, t_map) = index_entries(&t.entries);
         let b_map = b.map(|m| index_entries(&m.entries).1);
 
-        let mut keys = o_keys;
-        let mut seen_keys: HashSet<(&str, usize)> = keys.iter().copied().collect();
-        let mut prev: Option<(&str, usize)> = None;
-        for key in t_keys {
-            if seen_keys.insert(key) {
-                let after = prev
-                    .and_then(|p| keys.iter().position(|x| *x == p))
-                    .map_or(0, |i| i + 1);
-                keys.insert(after, key);
-            }
-            prev = Some(key);
+        // Theirs' own keys go where theirs has them: after the last key both have.
+        let added = grouped_by_anchor(&t_keys, |k| o_map.contains_key(k), |_| true);
+        let added_after = |anchor| added.get(&anchor).into_iter().flatten().map(|k| **k);
+        let mut keys: Vec<(&str, usize)> = added_after(None).collect();
+        for key in &o_keys {
+            keys.push(*key);
+            keys.extend(added_after(Some(key)));
         }
         let mut entries = Vec::new();
         for key @ (k, occ) in keys {
@@ -655,32 +652,11 @@ impl<'a> Engine<'a> {
             .collect();
         let common: HashSet<&String> = oc.iter().collect();
         let bc: Vec<String> = bl.iter().filter(|k| common.contains(k)).cloned().collect();
-        let o_add: Vec<String> = o_inc
-            .iter()
-            .filter(|k| !t_set.contains(k))
-            .cloned()
-            .collect();
-        let t_add: Vec<String> = t_inc
-            .iter()
-            .filter(|k| !o_set.contains(k))
-            .cloned()
-            .collect();
-        let anchors = |list: &[String], adds: &[String]| -> Vec<(Option<String>, String)> {
-            adds.iter()
-                .map(|a| {
-                    let at = list.iter().position(|x| x == a).unwrap_or(0);
-                    let anchor = list[..at]
-                        .iter()
-                        .rev()
-                        .find(|x| common.contains(x))
-                        .cloned();
-                    (anchor, a.clone())
-                })
-                .collect()
-        };
-        let (oa, ta) = (anchors(&ol, &o_add), anchors(&tl, &t_add));
+        let [oa, ta] = [&ol, &tl].map(|list| {
+            grouped_by_anchor(list, |k| common.contains(k), |k| included.contains_key(k))
+        });
         let order_clash = oc != tc && bc != oc && bc != tc;
-        let shared_anchor = oa.iter().any(|(a, _)| ta.iter().any(|(b, _)| a == b));
+        let shared_anchor = oa.keys().any(|a| ta.contains_key(a));
 
         let assemble = |first: Side| -> Vec<String> {
             let base_order = if order_clash && first == Side::Theirs {
@@ -698,11 +674,12 @@ impl<'a> Engine<'a> {
                 (&ta, &oa)
             };
             let added_after = |anchor: Option<&String>, out: &mut Vec<String>| {
-                for list in [fa, sa] {
+                for adds in [fa, sa] {
                     out.extend(
-                        list.iter()
-                            .filter(|(a, _)| a.as_ref() == anchor)
-                            .map(|(_, k)| k.clone()),
+                        adds.get(&anchor)
+                            .into_iter()
+                            .flatten()
+                            .map(|k| (*k).clone()),
                     );
                 }
             };
@@ -743,6 +720,24 @@ impl<'a> Engine<'a> {
             .collect();
         Some(list_val(items, indent))
     }
+}
+
+/// The items of `list` that are `kept` and not `anchor`s, by the last anchor before them.
+fn grouped_by_anchor<K: Eq + Hash>(
+    list: &[K],
+    is_anchor: impl Fn(&K) -> bool,
+    kept: impl Fn(&K) -> bool,
+) -> HashMap<Option<&K>, Vec<&K>> {
+    let mut groups: HashMap<Option<&K>, Vec<&K>> = HashMap::new();
+    let mut anchor = None;
+    for item in list {
+        if is_anchor(item) {
+            anchor = Some(item);
+        } else if kept(item) {
+            groups.entry(anchor).or_default().push(item);
+        }
+    }
+    groups
 }
 
 type IndexedEntries<'a> = (Vec<(&'a str, usize)>, HashMap<(&'a str, usize), &'a Val>);

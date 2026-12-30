@@ -423,9 +423,20 @@ fn approving_what_undoes_a_commit_waits_for_a_yes() {
     assert_eq!(repo.git(&["show", "HEAD:a.txt"]), "old\n");
 }
 
-/// The commit goes through, then git can't write the file.
+fn hook(repo: &TestRepo, name: &str, script: &str) {
+    let path = repo.path().join(".git/hooks").join(name);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+}
+
+/// git can't write the file.
 #[test]
-fn an_approval_taken_back_leaves_the_proposal_open() {
+fn an_approval_taken_back_commits_nothing_and_leaves_the_proposal_open() {
     let repo = TestRepo::init();
     repo.write("a.txt", "a\n").commit_all("base");
     repo.write("a.txt", "a agent\n");
@@ -433,27 +444,42 @@ fn an_approval_taken_back_leaves_the_proposal_open() {
     let opened = repo::open(repo.path()).unwrap();
     let id = propose(&opened, &git, "a.txt");
     repo.git(&["checkout", "-q", "--", "a.txt"]);
-    let hooks = repo.path().join(".git/hooks");
-    std::fs::create_dir_all(&hooks).unwrap();
-    std::fs::write(
-        hooks.join("post-commit"),
-        "#!/bin/sh\ngit config filter.bad.smudge false\ngit config filter.bad.required true\n\
-         mkdir -p .git/info\necho '*.txt filter=bad' > .git/info/attributes\n",
-    )
-    .unwrap();
-    #[cfg(unix)]
-    std::process::Command::new("chmod")
-        .arg("+x")
-        .arg(hooks.join("post-commit"))
-        .status()
-        .unwrap();
+    repo.git(&["config", "filter.bad.clean", "cat"]);
+    repo.git(&["config", "filter.bad.smudge", "grep -v agent"]);
+    repo.git(&["config", "filter.bad.required", "true"]);
+    repo.write(".git/info/attributes", "*.txt filter=bad\n");
     let session = Session::default();
     let sid = session.open(repo.path()).unwrap().id;
     session.proposal_approve(sid, &id, None, &[]).unwrap_err();
-    let status = gitgud_core::proposals::get_proposal(&opened, &id)
-        .unwrap()
-        .status;
+    let status = get_proposal(&opened, &id).unwrap().status;
     assert!(status.is_open(), "{status:?}");
+    assert_eq!(repo.git(&["log", "-1", "--format=%s"]).trim(), "base");
+    assert_eq!(repo.git(&["diff", "--cached", "--name-only"]), "");
+    let disk = std::fs::read_to_string(repo.path().join("a.txt")).unwrap();
+    assert_eq!(disk, "a\n");
+}
+
+#[test]
+fn commit_hooks_see_an_approved_proposal_s_files() {
+    let repo = TestRepo::init();
+    repo.write("a.txt", "a\n").commit_all("base");
+    repo.write("a.txt", "a agent\n");
+    let git = GitCli::new(&locate().unwrap());
+    let opened = repo::open(repo.path()).unwrap();
+    let id = propose(&opened, &git, "a.txt");
+    repo.git(&["checkout", "-q", "--", "a.txt"]);
+    let session = Session::default();
+    let sid = session.open(repo.path()).unwrap().id;
+
+    hook(&repo, "pre-commit", "cat a.txt >&2; exit 1");
+    let err = session.proposal_approve(sid, &id, None, &[]).unwrap_err();
+    assert!(err.to_string().contains("a agent"), "{err}");
+    assert_eq!(repo.git(&["status", "--porcelain"]), "", "taken back");
+    assert!(get_proposal(&opened, &id).unwrap().status.is_open());
+
+    hook(&repo, "pre-commit", "grep -q agent a.txt");
+    session.proposal_approve(sid, &id, None, &[]).unwrap();
+    assert_eq!(repo.git(&["show", "HEAD:a.txt"]), "a agent\n");
 }
 
 #[test]

@@ -1,4 +1,5 @@
-export const REPO = "HappyRave/gitgud";
+import { REPO, summaryOf } from "../../../scripts/release/changelog.ts";
+
 export const REPO_URL = `https://github.com/${REPO}`;
 
 export type Release = {
@@ -46,11 +47,7 @@ export function parseReleases(json: unknown, prerelease = false): Release[] {
 
 /** The first plain paragraph of the notes, on one line without markdown emphasis. */
 export function summary(body: string): string {
-  const para = body
-    .trim()
-    .split(/\r?\n\s*\r?\n/)
-    .find((p) => !/^\s*[#|>-]/.test(p));
-  return para?.replace(/\*\*|`/g, "").replace(/\s+/g, " ").trim() ?? "";
+  return summaryOf(body).replace(/\*\*|`/g, "");
 }
 
 const DROPPED = /^##\s+(downloads|verification)\b/i;
@@ -80,50 +77,42 @@ export function formatDate(iso: string): string {
   return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 }
 
-const releaseCache = new WeakMap<typeof fetch, Map<boolean, Promise<{ releases: Release[]; dev: Release[] }>>>();
+export type Releases = { releases: Release[]; dev: Release[] };
 
 /** Reads the releases and dev builds from the GitHub API across pages; fails the build when it can't. */
-export async function fetchAll(fetcher: typeof fetch, token?: string): Promise<{ releases: Release[]; dev: Release[] }> {
-  const hasToken = Boolean(token);
-  let byAuth = releaseCache.get(fetcher);
-  if (!byAuth) {
-    byAuth = new Map();
-    releaseCache.set(fetcher, byAuth);
-  }
-  const cached = byAuth.get(hasToken);
-  if (cached) {
-    return cached;
-  }
-  const work = (async () => {
-    const all: GhRelease[] = [];
-    for (let page = 1; page <= 10; page++) {
-      const res = await fetcher(`https://api.github.com/repos/${REPO}/releases?per_page=100&page=${page}`, {
-        headers: { accept: "application/vnd.github+json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
-      });
-      if (!res.ok) {
-        throw new Error(`GitHub releases: HTTP ${res.status} ${await res.text()}`);
-      }
-      const batch: unknown = await res.json();
-      if (!Array.isArray(batch)) {
-        throw new Error(`GitHub releases: expected a list, got ${typeof batch}`);
-      }
-      all.push(...(batch as GhRelease[]));
-      const link = res.headers?.get?.("link") ?? "";
-      if (batch.length < 100 || (link && !link.includes('rel="next"'))) {
-        break;
-      }
+export async function readReleases(fetcher: typeof fetch, token?: string): Promise<Releases> {
+  const all: GhRelease[] = [];
+  for (let page = 1; page <= 10; page++) {
+    const res = await fetcher(`https://api.github.com/repos/${REPO}/releases?per_page=100&page=${page}`, {
+      headers: { accept: "application/vnd.github+json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    });
+    if (!res.ok) {
+      throw new Error(`GitHub releases: HTTP ${res.status} ${await res.text()}`);
     }
-    const releases = parseReleases(all);
-    if (releases.length === 0) {
-      throw new Error("GitHub releases: no published release");
+    const batch: unknown = await res.json();
+    if (!Array.isArray(batch)) {
+      throw new Error(`GitHub releases: expected a list, got ${typeof batch}`);
     }
-    return { releases, dev: parseReleases(all, true).filter((r) => /-dev\.\d+$/.test(r.tag)) };
-  })();
-  byAuth.set(hasToken, work);
-  work.catch(() => byAuth!.delete(hasToken));
-  return work;
+    all.push(...(batch as GhRelease[]));
+    const link = res.headers?.get?.("link") ?? "";
+    if (batch.length < 100 || (link && !link.includes('rel="next"'))) {
+      break;
+    }
+  }
+  const releases = parseReleases(all);
+  if (releases.length === 0) {
+    throw new Error("GitHub releases: no published release");
+  }
+  return { releases, dev: parseReleases(all, true).filter((r) => /-dev\.\d+$/.test(r.tag)) };
 }
 
-export async function fetchReleases(fetcher: typeof fetch, token?: string): Promise<Release[]> {
-  return (await fetchAll(fetcher, token)).releases;
+let shared: Promise<Releases> | null = null;
+
+/** `readReleases` once for every page of the build: SvelteKit hands each `load` its own `fetch`. */
+export function fetchAll(fetcher: typeof fetch, token?: string): Promise<Releases> {
+  shared ??= readReleases(fetcher, token).catch((err) => {
+    shared = null;
+    throw err;
+  });
+  return shared;
 }

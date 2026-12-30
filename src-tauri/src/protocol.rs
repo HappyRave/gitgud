@@ -9,40 +9,100 @@ use std::time::{Duration, Instant};
 use tauri::Url;
 use tauri::http::{Response, StatusCode, header};
 
-type Task = Box<dyn FnOnce() + Send + 'static>;
+/// One `gitgud://` request.
+pub(crate) struct Asked {
+    pub method: String,
+    pub uri: String,
+    pub range: Option<String>,
+    pub origin: Option<String>,
+    pub body: Vec<u8>,
+    pub arrived: Instant,
+}
 
-/// Bounded, lazily started split worker pool for `gitgud://` requests.
-/// Separates fast local reads (`/file`, `/geometry`, `/ref`, `/audio`) from
-/// heavy/LFS-fetching routes (`/image`, `/model`) so slow transfers never starve
-/// local reads, and bounds each queue to prevent unbounded memory growth.
+/// What answers a request, from what is on this PC unless told it may download: `None` when
+/// it must.
+type Answerer = Box<dyn Fn(&Asked, bool) -> Option<Response<Vec<u8>>> + Send>;
+
+struct Task {
+    asked: Asked,
+    answer: Answerer,
+    respond: Box<dyn FnOnce(Response<Vec<u8>>) + Send>,
+}
+
+type Lane = mpsc::SyncSender<Task>;
+
+struct Lanes {
+    fast: Lane,
+    slow: Lane,
+}
+
+/// Bounded, lazily started worker pool for `gitgud://` requests, in three lanes: quick local
+/// reads (`/file`, `/geometry`, `/ref`, `/audio`), heavy ones (`/image`, `/model`), and the
+/// requests of either that turn out to need an LFS download, so files already here never wait
+/// behind one.
 #[derive(Default)]
 pub(crate) struct ProtocolPool {
-    lanes: OnceLock<(mpsc::SyncSender<Task>, mpsc::SyncSender<Task>)>,
+    lanes: OnceLock<Lanes>,
 }
 
 /// Per lane. A big scene asks for all its textures at once, and one refused isn't asked again.
 const PROTOCOL_QUEUE_CAP: usize = 4096;
+/// LFS downloads at once, each its own git-lfs.
+const DOWNLOAD_WORKERS: usize = 4;
 
 impl ProtocolPool {
-    pub(crate) fn spawn_for(&self, uri: &str, task: impl FnOnce() + Send + 'static) -> bool {
-        let (fast, slow) = self.lanes.get_or_init(|| {
+    /// Has `asked` answered on a worker by `answer`, and the reply given to `respond`: a 503
+    /// when too many wait already.
+    pub(crate) fn serve(
+        &self,
+        asked: Asked,
+        answer: impl Fn(&Asked, bool) -> Option<Response<Vec<u8>>> + Send + 'static,
+        respond: impl FnOnce(Response<Vec<u8>>) + Send + 'static,
+    ) {
+        let lanes = self.lanes.get_or_init(|| {
             let total =
                 std::thread::available_parallelism().map_or(8, |n| (n.get() * 2).clamp(8, 16));
             let fast_workers = (total / 2).max(4);
             let slow_workers = (total - fast_workers).max(4);
-            (
-                start_workers("fast", fast_workers),
-                start_workers("slow", slow_workers),
-            )
-        });
-        let tx = if is_slow_route(uri) { slow } else { fast };
-        match tx.try_send(Box::new(task)) {
-            Ok(()) => true,
-            Err(mpsc::TrySendError::Full(_)) => false,
-            Err(mpsc::TrySendError::Disconnected(_)) => {
-                eprintln!("gitgud: no thread left to answer a file request");
-                false
+            let downloads = start_workers("download", DOWNLOAD_WORKERS, None);
+            Lanes {
+                fast: start_workers("fast", fast_workers, Some(&downloads)),
+                slow: start_workers("slow", slow_workers, Some(&downloads)),
             }
+        });
+        let lane = if is_slow_route(&asked.uri) {
+            &lanes.slow
+        } else {
+            &lanes.fast
+        };
+        Task {
+            asked,
+            answer: Box::new(answer),
+            respond: Box::new(respond),
+        }
+        .queue(lane);
+    }
+}
+
+impl Task {
+    fn queue(self, lane: &Lane) {
+        let refused = match lane.try_send(self) {
+            Ok(()) => return,
+            Err(mpsc::TrySendError::Full(task)) => task,
+            Err(mpsc::TrySendError::Disconnected(task)) => {
+                eprintln!("gitgud: no thread left to answer a file request");
+                task
+            }
+        };
+        (refused.respond)(service_unavailable(refused.asked.origin.as_deref()));
+    }
+
+    /// Answers here, or in the lane for `downloads` when that takes one.
+    fn run(self, downloads: Option<&Lane>) {
+        match ((self.answer)(&self.asked, downloads.is_none()), downloads) {
+            (Some(reply), _) => (self.respond)(reply),
+            (None, Some(downloads)) => self.queue(downloads),
+            (None, None) => (self.respond)(service_unavailable(self.asked.origin.as_deref())),
         }
     }
 }
@@ -52,7 +112,7 @@ fn is_slow_route(uri: &str) -> bool {
     matches!(path.as_deref(), Some("/image" | "/model"))
 }
 
-pub(crate) fn service_unavailable(origin: Option<&str>) -> Response<Vec<u8>> {
+fn service_unavailable(origin: Option<&str>) -> Response<Vec<u8>> {
     let mut reply = Response::builder();
     if let Some(ao) = allowed_origin(origin) {
         reply = reply.header(header::ACCESS_CONTROL_ALLOW_ORIGIN, ao);
@@ -66,18 +126,18 @@ pub(crate) fn service_unavailable(origin: Option<&str>) -> Response<Vec<u8>> {
         .expect("503 response")
 }
 
-fn start_workers(lane: &'static str, workers: usize) -> mpsc::SyncSender<Task> {
+fn start_workers(lane: &'static str, workers: usize, downloads: Option<&Lane>) -> Lane {
     let (tx, rx) = mpsc::sync_channel::<Task>(PROTOCOL_QUEUE_CAP);
     let rx = Arc::new(Mutex::new(rx));
     for i in 0..workers {
-        let rx = rx.clone();
+        let (rx, downloads) = (rx.clone(), downloads.cloned());
         let started = std::thread::Builder::new()
             .name(format!("gitgud-protocol-{lane}-{i}"))
             .spawn(move || {
                 loop {
                     let next = lock(&rx).recv();
                     let Ok(task) = next else { break };
-                    task();
+                    task.run(downloads.as_ref());
                 }
             });
         if let Err(e) = started {
@@ -106,10 +166,42 @@ const RANGE_CHUNK: u64 = 4 * 1024 * 1024;
 /// `/geometry?repo=1&key=<key>` answers a model file's meshes as the viewer packed
 /// them (404 when none were kept); a POST with the packed bytes as body keeps them.
 ///
-/// `arrived` is when the request came in; the `Server-Timing` header gives `queue`
-/// (waiting for a thread), `read` (the file's bytes as stored), `shrink` (texture work,
-/// reading an LFS object, waiting for a decode slot and decoding included when the
-/// texture wasn't kept) and `total`.
+/// The `Server-Timing` header gives `queue` (waiting for a thread), `read` (the file's bytes
+/// as stored), `shrink` (texture work, reading an LFS object, waiting for a decode slot and
+/// decoding included when the texture wasn't kept) and `total`.
+///
+/// `None` when it takes an LFS download and `download` doesn't allow one.
+pub(crate) fn answer(
+    session: &Session,
+    asked: &Asked,
+    download: bool,
+) -> Option<Response<Vec<u8>>> {
+    let cors_origin = allowed_origin(asked.origin.as_deref());
+    if asked.method == "OPTIONS" {
+        return Some(preflight(cors_origin));
+    }
+    let started = Instant::now();
+    let mut steps = Steps {
+        queue: started - asked.arrived,
+        ..Default::default()
+    };
+    let answer = guarded(|| read(session, asked, download, &mut steps));
+    if !download
+        && matches!(&answer, Err(e) if e.kind == Some(NOT_DOWNLOADED))
+        && Url::parse(&asked.uri).is_ok_and(|url| may_fetch(&url))
+    {
+        return None;
+    }
+    let timing = format!(
+        "queue;dur={:.1}, read;dur={:.1}, shrink;dur={:.1}, total;dur={:.1}",
+        ms(steps.queue),
+        ms(steps.read),
+        ms(steps.shrink),
+        ms(started.elapsed()),
+    );
+    Some(response(answer, cors_origin, timing))
+}
+
 fn allowed_origin(origin: Option<&str>) -> Option<&'static str> {
     match origin? {
         "http://tauri.localhost" => Some("http://tauri.localhost"),
@@ -123,47 +215,30 @@ fn allowed_origin(origin: Option<&str>) -> Option<&'static str> {
     }
 }
 
-pub fn respond_timed(
-    session: &Session,
-    method: &str,
-    uri: &str,
-    range: Option<&str>,
-    origin: Option<&str>,
-    body: &[u8],
-    arrived: Instant,
-) -> Response<Vec<u8>> {
-    let cors_origin = allowed_origin(origin);
-    if method == "OPTIONS" {
-        let Some(ao) = cors_origin else {
-            return Response::builder()
-                .status(StatusCode::FORBIDDEN)
-                .header(header::VARY, "Origin")
-                .body(Vec::new())
-                .expect("static headers are valid");
-        };
+fn preflight(cors_origin: Option<&'static str>) -> Response<Vec<u8>> {
+    let Some(ao) = cors_origin else {
         return Response::builder()
-            .status(StatusCode::NO_CONTENT)
-            .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, ao)
+            .status(StatusCode::FORBIDDEN)
             .header(header::VARY, "Origin")
-            .header(header::ACCESS_CONTROL_ALLOW_METHODS, "GET, POST, OPTIONS")
-            .header(header::ACCESS_CONTROL_ALLOW_HEADERS, "Content-Type, Range")
-            .header(header::ACCESS_CONTROL_MAX_AGE, "86400")
             .body(Vec::new())
             .expect("static headers are valid");
-    }
-    let started = Instant::now();
-    let mut steps = Steps {
-        queue: started - arrived,
-        ..Default::default()
     };
-    let answer = guarded(|| read(session, method, uri, range, body, &mut steps));
-    let timing = format!(
-        "queue;dur={:.1}, read;dur={:.1}, shrink;dur={:.1}, total;dur={:.1}",
-        ms(steps.queue),
-        ms(steps.read),
-        ms(steps.shrink),
-        ms(started.elapsed()),
-    );
+    Response::builder()
+        .status(StatusCode::NO_CONTENT)
+        .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, ao)
+        .header(header::VARY, "Origin")
+        .header(header::ACCESS_CONTROL_ALLOW_METHODS, "GET, POST, OPTIONS")
+        .header(header::ACCESS_CONTROL_ALLOW_HEADERS, "Content-Type, Range")
+        .header(header::ACCESS_CONTROL_MAX_AGE, "86400")
+        .body(Vec::new())
+        .expect("static headers are valid")
+}
+
+fn response(
+    answer: Answer,
+    cors_origin: Option<&'static str>,
+    timing: String,
+) -> Response<Vec<u8>> {
     match answer {
         Ok(Reply {
             bytes,
@@ -298,6 +373,27 @@ fn guarded(read: impl FnOnce() -> Answer) -> Answer {
 }
 
 #[cfg(test)]
+fn respond_timed(
+    session: &Session,
+    method: &str,
+    uri: &str,
+    range: Option<&str>,
+    origin: Option<&str>,
+    body: &[u8],
+    arrived: Instant,
+) -> Response<Vec<u8>> {
+    let asked = Asked {
+        method: method.to_owned(),
+        uri: uri.to_owned(),
+        range: range.map(str::to_owned),
+        origin: origin.map(str::to_owned),
+        body: body.to_vec(),
+        arrived,
+    };
+    answer(session, &asked, true).expect("downloads are allowed")
+}
+
+#[cfg(test)]
 pub fn respond(session: &Session, uri: &str) -> Response<Vec<u8>> {
     respond_timed(
         session,
@@ -346,16 +442,18 @@ fn bad(message: &str) -> ErrReply {
     ErrReply::plain(StatusCode::BAD_REQUEST, message.to_owned())
 }
 
-/// The answer to one request.
-fn read(
-    session: &Session,
-    method: &str,
-    uri: &str,
-    range: Option<&str>,
-    body: &[u8],
-    steps: &mut Steps,
-) -> Answer {
-    let url = Url::parse(uri).map_err(|e| bad(&e.to_string()))?;
+/// `X-Gitgud-Error` for an LFS object that isn't here.
+const NOT_DOWNLOADED: &str = "notDownloaded";
+
+/// `fetch=0`: nothing is downloaded (the LFS dialog's clay pictures).
+fn may_fetch(url: &Url) -> bool {
+    !url.query_pairs().any(|(k, v)| k == "fetch" && v == "0")
+}
+
+/// The answer to one request, downloading only when `download` allows.
+fn read(session: &Session, asked: &Asked, download: bool, steps: &mut Steps) -> Answer {
+    let (method, range) = (asked.method.as_str(), asked.range.as_deref());
+    let url = Url::parse(&asked.uri).map_err(|e| bad(&e.to_string()))?;
     let param = |name: &str| {
         url.query_pairs()
             .find(|(k, _)| k == name)
@@ -367,7 +465,7 @@ fn read(
     if url.path() == "/geometry" {
         let key = param("key").ok_or_else(|| bad("missing key"))?;
         return if method == "POST" {
-            keep_geometry(session, repo, &key, body)
+            keep_geometry(session, repo, &key, &asked.body)
         } else {
             kept_geometry(session, repo, &key, steps)
         };
@@ -396,10 +494,9 @@ fn read(
         max,
         bc: param("gpu").as_deref() == Some("bc"),
     });
-    // `fetch=0`: nothing is downloaded (the LFS dialog's clay pictures).
-    let fetch = param("fetch").as_deref() != Some("0");
+    let fetch = download && may_fetch(&url);
     let reply = match url.path() {
-        "/file" => serve_file(session, repo, &path, &version, range, steps)?,
+        "/file" => serve_file(session, repo, &path, &version, range, fetch, steps)?,
         "/model" => {
             let (bytes, mime) = if let Some(ids) = param("meshes") {
                 let ids: Vec<&str> = ids.split(',').filter(|s| !s.is_empty()).collect();
@@ -427,7 +524,9 @@ fn read(
             Reply::whole(bytes, mime)
         }
         "/audio" => {
-            let bytes = timed(&mut steps.read, || session.audio_wav(repo, &path, &version))?;
+            let bytes = timed(&mut steps.read, || {
+                session.audio_wav(repo, &path, &version, fetch)
+            })?;
             Reply::whole(bytes, "audio/wav")
         }
         "/ref" => {
@@ -435,19 +534,16 @@ fn read(
             let path = timed(&mut steps.read, || {
                 session.resolve_model_ref(repo, &path, &reference, &version)
             })?;
-            if let Some(mime) = image_type(&path) {
-                serve_image(session, repo, &path, &version, mime, shrink, steps)?
+            if image_type(&path).is_some() {
+                serve_image(session, repo, &path, &version, shrink, fetch, steps)?
             } else {
                 let bytes = timed(&mut steps.read, || {
-                    session.file_bytes(repo, &path, &version)
+                    session.file_bytes(repo, &path, &version, fetch)
                 })?;
                 Reply::whole(bytes, "application/octet-stream")
             }
         }
-        "/image" => {
-            let mime = image_type(&path).ok_or_else(|| bad("not an image"))?;
-            serve_image(session, repo, &path, &version, mime, shrink, steps)?
-        }
+        "/image" => serve_image(session, repo, &path, &version, shrink, fetch, steps)?,
         other => {
             return Err(ErrReply::plain(
                 StatusCode::NOT_FOUND,
@@ -456,7 +552,7 @@ fn read(
         }
     };
     Ok(Reply {
-        immutable: fetch && matches!(version, Version::Commit(_) | Version::Parent(_)),
+        immutable: may_fetch(&url) && matches!(version, Version::Commit(_) | Version::Parent(_)),
         ..reply
     })
 }
@@ -491,6 +587,7 @@ fn serve_file(
     path: &str,
     version: &Version,
     range: Option<&str>,
+    fetch: bool,
     steps: &mut Steps,
 ) -> Answer {
     let (bytes, part) = if let Some((start, end)) = range.and_then(byte_range) {
@@ -507,7 +604,7 @@ fn serve_file(
                 })?,
         };
         let got = timed(&mut steps.read, || {
-            session.file_range(repo, path, version, start, asked.min(RANGE_CHUNK))
+            session.file_range(repo, path, version, start, asked.min(RANGE_CHUNK), fetch)
         })?;
         if start >= got.total || got.bytes.is_empty() {
             let actual = if got.bytes.is_empty() && start < got.total {
@@ -526,7 +623,9 @@ fn serve_file(
         let total = got.total.max(got.start + got.bytes.len() as u64);
         (got.bytes, Some((got.start, total)))
     } else {
-        let bytes = timed(&mut steps.read, || session.file_bytes(repo, path, version))?;
+        let bytes = timed(&mut steps.read, || {
+            session.file_bytes(repo, path, version, fetch)
+        })?;
         (bytes, None)
     };
     Ok(Reply {
@@ -548,12 +647,15 @@ fn serve_image(
     repo: u32,
     path: &str,
     version: &Version,
-    mime: &'static str,
     shrink: Option<Shrink>,
+    fetch: bool,
     steps: &mut Steps,
 ) -> Answer {
+    let mime = image_type(path).ok_or_else(|| bad("not an image"))?;
     let Some(Shrink { max, bc }) = shrink else {
-        let bytes = timed(&mut steps.read, || session.image_bytes(repo, path, version))?;
+        let bytes = timed(&mut steps.read, || {
+            session.image_bytes(repo, path, version, fetch)
+        })?;
         return Ok(Reply::whole(bytes, mime));
     };
     // Kept textures are found by the file as stored, so a hit decodes nothing.
@@ -561,7 +663,7 @@ fn serve_image(
         session.stored_image(repo, path, version)
     })?;
     let texture = timed(&mut steps.shrink, || {
-        session.preview_texture(repo, path, stored, max, bc)
+        session.preview_texture(repo, path, stored, max, bc, fetch)
     })?;
     Ok(match texture {
         PreviewTexture::Dds(dds) => Reply::whole(dds, "image/vnd-ms.dds"),
@@ -573,7 +675,7 @@ fn serve_image(
 fn fail(e: Error) -> ErrReply {
     let (status, kind) = match e {
         // Tells the viewers to offer "Fetch".
-        Error::NotDownloaded(_) => (StatusCode::FAILED_DEPENDENCY, Some("notDownloaded")),
+        Error::NotDownloaded(_) => (StatusCode::FAILED_DEPENDENCY, Some(NOT_DOWNLOADED)),
         Error::NotInVersion(_) => (StatusCode::NOT_FOUND, Some("notInVersion")),
         Error::Refused(_) | Error::UnknownRepo(_) => (StatusCode::NOT_FOUND, None),
         _ => (StatusCode::INTERNAL_SERVER_ERROR, None),
@@ -590,6 +692,17 @@ fn fail(e: Error) -> ErrReply {
 mod tests {
     use super::*;
     use gitgud_core::testing::TestRepo;
+
+    fn asked(route: &str) -> Asked {
+        Asked {
+            method: "GET".to_owned(),
+            uri: format!("http://gitgud.localhost{route}"),
+            range: None,
+            origin: Some("http://tauri.localhost".to_owned()),
+            body: Vec::new(),
+            arrived: Instant::now(),
+        }
+    }
 
     fn body(r: &Response<Vec<u8>>) -> String {
         String::from_utf8_lossy(r.body()).into_owned()
@@ -1196,14 +1309,100 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         for _ in 0..1000 {
             let (held, tx) = (held.clone(), tx.clone());
-            let uri = "http://gitgud.localhost/image?repo=1&path=a.png";
-            assert!(pool.spawn_for(uri, move || {
-                let _ = lock(&held).recv();
-                tx.send(()).unwrap();
-            }));
+            pool.serve(
+                asked("/image?repo=1&path=a.png"),
+                move |_, _| {
+                    let _ = lock(&held).recv();
+                    Some(Response::new(Vec::new()))
+                },
+                move |r| tx.send(r.status()).unwrap(),
+            );
         }
         drop((release, tx));
-        assert_eq!(rx.iter().count(), 1000);
+        let answered: Vec<_> = rx.iter().collect();
+        assert_eq!(answered, vec![StatusCode::OK; 1000]);
+    }
+
+    #[test]
+    fn files_already_here_never_wait_behind_downloads() {
+        let pool = ProtocolPool::default();
+        let (release, held) = mpsc::channel::<()>();
+        let held = Arc::new(Mutex::new(held));
+        let (tx, rx) = mpsc::channel();
+        for route in ["/file", "/image"].iter().cycle().take(200) {
+            let (held, tx) = (held.clone(), tx.clone());
+            pool.serve(
+                asked(&format!("{route}?repo=1&path=away.png")),
+                move |_, download| {
+                    download.then(|| {
+                        let _ = lock(&held).recv();
+                        Response::new(b"downloaded".to_vec())
+                    })
+                },
+                move |r| tx.send(r.into_body()).unwrap(),
+            );
+        }
+        for route in ["/file", "/image"] {
+            let tx = tx.clone();
+            pool.serve(
+                asked(&format!("{route}?repo=1&path=here.png")),
+                |_, _| Some(Response::new(b"here".to_vec())),
+                move |r| tx.send(r.into_body()).unwrap(),
+            );
+            let first = rx.recv_timeout(Duration::from_secs(10)).unwrap();
+            assert_eq!(first, b"here", "{route}");
+        }
+        drop((release, tx));
+        assert_eq!(rx.iter().filter(|b| b == b"downloaded").count(), 200);
+    }
+
+    #[test]
+    fn only_a_request_whose_lfs_object_is_away_asks_for_a_download() {
+        let repo = TestRepo::init();
+        let pointer = format!(
+            "version https://git-lfs.github.com/spec/v1\noid sha256:{}\nsize 10\n",
+            "a".repeat(64)
+        );
+        for path in ["a.png", "a.wav", "a.fbx", "a.bin"] {
+            repo.write(path, &pointer);
+        }
+        repo.write("m.gltf", "{}").write("here.png", "\u{89}PNG");
+        repo.commit_all("one");
+        let session = Session::default();
+        let id = session.open(repo.path()).unwrap().id;
+        let local = |route: &str| {
+            let sep = if route.contains('?') { '&' } else { '?' };
+            answer(
+                &session,
+                &asked(&format!("{route}{sep}repo={id}&at=head")),
+                false,
+            )
+            .map(|r| r.status())
+        };
+
+        for route in [
+            "/image?path=a.png",
+            "/image?path=a.png&max=64",
+            "/file?path=a.bin",
+            "/audio?path=a.wav",
+            "/model?path=a.fbx",
+            "/ref?path=m.gltf&ref=a.png",
+            "/ref?path=m.gltf&ref=a.bin",
+        ] {
+            assert_eq!(local(route), None, "{route}");
+            assert_eq!(
+                local(&format!("{route}&fetch=0")),
+                Some(StatusCode::FAILED_DEPENDENCY),
+                "{route}, told not to download"
+            );
+        }
+        assert_eq!(local("/image?path=here.png"), Some(StatusCode::OK));
+        assert_eq!(local("/file?path=gone.bin"), Some(StatusCode::NOT_FOUND));
+        let part = Asked {
+            range: Some("bytes=0-3".to_owned()),
+            ..asked(&format!("/file?repo={id}&at=head&path=a.bin"))
+        };
+        assert!(answer(&session, &part, false).is_none(), "a range of it");
     }
 
     #[test]
@@ -1230,15 +1429,19 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         for i in 0..4 {
             let tx = tx.clone();
-            let uri = if i % 2 == 0 {
-                "http://gitgud.localhost/file?repo=1&path=a.wav"
+            let route = if i % 2 == 0 {
+                "/file?repo=1&path=a.wav"
             } else {
-                "http://gitgud.localhost/image?repo=1&path=a.png"
+                "/image?repo=1&path=a.png"
             };
-            assert!(pool.spawn_for(uri, move || {
-                let name = std::thread::current().name().unwrap_or("").to_owned();
-                tx.send(name).unwrap();
-            }));
+            pool.serve(
+                asked(route),
+                |_, _| Some(Response::new(Vec::new())),
+                move |_| {
+                    let name = std::thread::current().name().unwrap_or("").to_owned();
+                    tx.send(name).unwrap();
+                },
+            );
         }
         drop(tx);
 

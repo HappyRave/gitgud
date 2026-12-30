@@ -6,6 +6,7 @@ import { join } from "node:path";
 import type { Page } from "playwright-core";
 import { launchApp } from "./app.ts";
 import { bigRepo, skyhop, skyhopPrefabs } from "./demo.ts";
+import { LOADING, still } from "./wait.ts";
 
 // Screenshots for the website (site/static/shots/<name>-<dark|light>.png), taken from the debug build
 // on the demo repos. Run: pnpm tauri build --debug --no-bundle, then node e2e/site-shots.ts [name...]
@@ -40,8 +41,7 @@ async function shoot(page: Page, name: string, clip?: Clip) {
   for (const theme of ["dark", "light"] as const) {
     await page.emulateMedia({ colorScheme: theme });
     await page.waitForFunction((t) => document.documentElement.dataset.theme === t, theme);
-    await page.waitForTimeout(400);
-    await page.waitForFunction(() => !document.querySelector(".ripple"));
+    await still(page, ".ripple");
     await page.screenshot({ path: join(OUT, `${name}-${theme}.png`), clip });
   }
   console.log("shot", name);
@@ -51,7 +51,7 @@ async function open(repo: string, ready: string) {
   const app = await launchApp({ GITGUD_OPEN: repo });
   await app.page.setViewportSize({ width: 1440, height: 900 });
   await app.page.getByText(ready, { exact: true }).first().waitFor(WAIT);
-  await app.page.waitForTimeout(800);
+  await still(app.page, LOADING);
   return app;
 }
 
@@ -77,13 +77,14 @@ try {
   await page.getByText("Wind zones push the player sideways", { exact: true }).click();
   await page.keyboard.press("Control+F");
   await page.keyboard.type("jump");
-  await page.waitForTimeout(600);
+  await page.getByRole("search").getByText(/ of \d/).waitFor(WAIT);
+  await page.getByRole("search").locator(".scan").waitFor({ state: "detached", ...WAIT });
   await shoot(page, "history", { x: 214, y: 72, width: 704, height: 528 });
 
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   await page.keyboard.press("Control+K");
-  await page.waitForTimeout(400);
+  await page.getByPlaceholder(/Type a command/).waitFor(WAIT);
   await shoot(page, "palette");
   await page.keyboard.press("Escape");
 
@@ -110,8 +111,8 @@ try {
     // The progress sits in the strip; a small window keeps it readable on a card.
     await page.setViewportSize(CARD);
     await page.getByRole("button", { name: "Fetch" }).click();
-    await page.getByRole("button", { name: /^Jobs: Fetch/ }).getByText(/Receiving/).waitFor(WAIT);
-    await page.waitForTimeout(3000);
+    const fetching = page.getByRole("button", { name: /^Jobs: Fetch.*Receiving/ });
+    await fetching.getByText(/^[2-9]\d%$/).waitFor(WAIT);
     await shoot(page, "sync");
     await page.keyboard.press("Control+J");
     await page.getByRole("region", { name: "Jobs" }).getByRole("button", { name: "Cancel" }).click();
@@ -133,7 +134,7 @@ try {
     await page.getByRole("menuitem", { name: "Merge into main…" }).click();
     await page.getByRole("dialog").getByRole("button", { name: /Merge/ }).click();
     await page.getByLabel("Merge by property for Assets/Prefabs/Player.prefab").getByRole("table", { name: "Changes" }).waitFor(WAIT);
-    await page.waitForTimeout(600);
+    await page.getByRole("button", { name: /^Jobs: / }).waitFor({ state: "detached", ...WAIT });
     await shoot(page, "unity");
   }
 } finally {

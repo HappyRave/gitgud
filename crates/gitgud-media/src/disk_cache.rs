@@ -220,8 +220,10 @@ fn write(file: &Path, bytes: &[u8]) {
     }
 }
 
-/// Files in `dir` with their last use and size; none when it doesn't exist.
+/// Files in `dir` with their last use and size; none when it doesn't exist. Leaves out a
+/// temporary file that may still be written, not one a crash left behind.
 fn files(dir: &Path) -> Vec<(PathBuf, SystemTime, u64)> {
+    const WRITTEN_WITHIN: std::time::Duration = std::time::Duration::from_secs(3600);
     let Ok(entries) = fs::read_dir(dir) else {
         return Vec::new();
     };
@@ -229,11 +231,10 @@ fn files(dir: &Path) -> Vec<(PathBuf, SystemTime, u64)> {
         .flatten()
         .filter_map(|e| {
             let m = e.metadata().ok().filter(fs::Metadata::is_file)?;
-            Some((
-                e.path(),
-                m.modified().unwrap_or(SystemTime::UNIX_EPOCH),
-                m.len(),
-            ))
+            let (path, used) = (e.path(), m.modified().unwrap_or(SystemTime::UNIX_EPOCH));
+            let being_written = path.extension().is_some_and(|e| e == "tmp")
+                && used.elapsed().map_or(true, |age| age < WRITTEN_WITHIN);
+            (!being_written).then_some((path, used, m.len()))
         })
         .collect()
 }
@@ -311,6 +312,31 @@ mod tests {
         cache.put_geometry("k", b"x");
         cache.clear().unwrap();
         assert_eq!(cache.stats(), DiskStats::default());
+    }
+
+    #[test]
+    fn a_file_being_written_is_neither_counted_nor_pruned_and_one_left_behind_is() {
+        let repo = TestRepo::init();
+        let r = gitgud_git::repo::open(repo.path()).unwrap();
+        let cache = DiskCache::new(&r);
+        cache.put_texture(1, Some(&[0; 100]));
+        let [writing, left] = [2, 3].map(|key| {
+            let tmp = cache.texture_file(key).with_extension("tex.1-0.tmp");
+            fs::write(&tmp, [0; 10]).unwrap();
+            tmp
+        });
+        fs::File::options()
+            .write(true)
+            .open(&left)
+            .unwrap()
+            .set_modified(SystemTime::now() - std::time::Duration::from_secs(2 * 3600))
+            .unwrap();
+        assert_eq!(cache.stats().bytes, 110);
+        cache.prune(100);
+        assert!(writing.exists() && !left.exists());
+        cache.prune(0);
+        assert!(writing.exists());
+        assert_eq!(cache.texture(1), None);
     }
 
     #[test]

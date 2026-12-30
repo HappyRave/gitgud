@@ -248,9 +248,10 @@
     }
   }
 
-  // Off Diff mode the worker and its pixels go.
+  // Off Diff mode the worker and its pixels go, and a failure: coming back tries again.
   $effect(() => {
     if (mode !== "diff") {
+      diffError = null;
       untrack(stopHeatmap);
     }
   });
@@ -277,14 +278,12 @@
     }
     if (!heat || heat.b !== bImg || heat.a !== aImg || heat.w !== w || heat.h !== h) {
       diffError = null;
-      heat ??= { worker: new HeatmapWorker(), b: bImg, a: aImg, w, h };
-      Object.assign(heat, { b: bImg, a: aImg, w, h });
-      void heat.worker.setPair(bImg, aImg, w, h)?.catch((err) => {
-        diffError = err instanceof Error ? err.message : String(err);
-        diffStats = null;
-      });
+      const fresh = { worker: heat?.worker ?? new HeatmapWorker(), b: bImg, a: aImg, w, h };
+      heat = fresh;
+      void fresh.worker.setPair(bImg, aImg, w, h)?.catch((err) => failed(fresh, err));
     }
-    heat.worker.paint(ch, gain).then(
+    const asked = heat;
+    asked.worker.paint(ch, gain).then(
       (map) => {
         if (!map) {
           return;
@@ -305,12 +304,17 @@
           sizeDiff: bInfo.w !== aInfo.w || bInfo.h !== aInfo.h ? `${bInfo.w}×${bInfo.h} → ${aInfo.w}×${aInfo.h}` : null,
         };
       },
-      (err) => {
-        diffError = err instanceof Error ? err.message : String(err);
-        diffStats = null;
-      },
+      (err) => failed(asked, err),
     );
   });
+
+  /** Says why the pair `asked` can't be compared, unless another replaced it. */
+  function failed(asked: typeof heat, err: unknown) {
+    if (heat === asked) {
+      diffError = err instanceof Error ? err.message : String(err);
+      diffStats = null;
+    }
+  }
 </script>
 
 <svg class="filters" aria-hidden="true" width="0" height="0">

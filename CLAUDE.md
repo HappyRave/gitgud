@@ -30,7 +30,7 @@ crates/gitgud-cli/      CLI + stdio MCP server binary (`gitgud-cli`) for coding 
 src-tauri/              thin Tauri shell
   src/lib.rs            app setup, blocking()/with_job_error()/with_job_error_app(), specta builder, protocol mount
   src/commands/         git, jobs, keeper, lfs, library, media, merge, repo, ssh, tools, unity (+ mod.rs macros; session_cmd! returns JobError)
-  src/protocol.rs       custom `gitgud://` protocol server on a dedicated bounded split fast/slow ProtocolPool (HTTP 503 on saturation)
+  src/protocol.rs       custom `gitgud://` protocol server on a dedicated bounded ProtocolPool with fast, slow and download lanes (HTTP 503 on saturation)
   src/updater.rs        Release / Dev channel updater commands
   src/bindings.rs       tauri-specta export test (`bindings_are_up_to_date`, collapses phased `_Serialize`/`_Deserialize` pairs)
   src/tests/            domain-split IPC tests (git, library, media, merge, repo, tools, unity_lfs)

@@ -237,3 +237,21 @@ pub(super) fn common_parent<'a>(repos: impl Iterator<Item = &'a Path>) -> Option
     }
     Some(common.into_iter().collect())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_scan_thread_that_panics_does_not_leave_the_others_waiting() {
+        let (q, cv) = (Mutex::new((Vec::new(), 1)), std::sync::Condvar::new());
+        std::thread::scope(|s| {
+            let scanning = s.spawn(|| {
+                let _active = ActiveGuard { q: &q, cv: &cv };
+                panic!("on purpose");
+            });
+            assert!(scanning.join().is_err());
+        });
+        assert_eq!(lock(&q).1, 0);
+    }
+}

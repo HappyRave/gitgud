@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { CheckoutOption, Opened, ProposalSummary, PullOutcome, Row } from "$lib/api";
+import type { CheckoutOption, Commands, Opened, ProposalSummary, PullOutcome, Row } from "$lib/api";
 import { LfsFollow } from "$lib/lfs/follow.svelte";
 import { Conflicts } from "$lib/merge/conflicts.svelte";
 import { Failure } from "$lib/failure";
@@ -566,6 +566,68 @@ describe("a repo tab", () => {
     await second;
     expect(session.error?.message).toBe("could not read from remote");
     expect(session.retry?.label).toBe("Retry push");
+  });
+
+  it("deleting on the remote says delete when it's cancelled or fails, not push", async () => {
+    let failure: unknown = { kind: "cancelled", message: "cancelled" };
+    const refuse = () => Promise.reject(failure);
+    mockCommands({ remote_tag_op: refuse, branch_op: refuse });
+    const deletes = [
+      ({ actions }: ReturnType<typeof makeTab>) => actions.confirmDeleteRemoteTag({ kind: "deleteRemoteTag", remote: "origin", tag: "v1" }),
+      ({ actions }: ReturnType<typeof makeTab>) => actions.confirmDeleteBranch({ kind: "deleteBranch", type: "remote", branch: "feat", remote: "origin" }),
+    ];
+    for (const run of deletes) {
+      const tab = makeTab();
+      failure = { kind: "cancelled", message: "cancelled" };
+      run(tab);
+      await vi.waitFor(() => expect(tab.session.notice).toBe("Delete cancelled"));
+      failure = "could not read from remote";
+      run(tab);
+      await vi.waitFor(() => expect(tab.session.retry?.label).toBe("Retry delete"));
+    }
+  });
+
+  it("a row picked while the graph looks for a commit keeps the selection", async () => {
+    let found = (_: number | null) => {};
+    mockCommands({ graph_row_of: () => new Promise<number | null>((resolve) => (found = resolve)) });
+    const { nav } = makeTab();
+    const { revealRow } = (nav as unknown as { deps: { revealRow: ReturnType<typeof vi.fn> } }).deps;
+    const settle = () => new Promise((r) => setTimeout(r));
+
+    for (const later of [() => nav.selectRow(sampleRow()), () => nav.showProposal("p1"), () => nav.selectStashFromDrawer({ id: "s".repeat(40), index: 0 })]) {
+      nav.revealInGraph("c".repeat(40));
+      await settle();
+      later();
+      found(4);
+      await settle();
+      expect(revealRow).not.toHaveBeenCalled();
+    }
+
+    nav.inspectCommit("d".repeat(40));
+    await settle();
+    const older = found;
+    nav.revealInGraph("e".repeat(40));
+    await settle();
+    older(1);
+    found(6);
+    await settle();
+    expect(revealRow.mock.calls).toEqual([[6]]);
+  });
+
+  it("Abort operation stops what is under way: the rebase, the cherry-pick, or the merge", async () => {
+    const calls = mockCommands({ repo_merge_op: () => game(), repo_state: () => repoState() });
+    const { commands, session } = makeTab();
+    const run = async (state: { rebasing?: object; sequencer?: object; merging?: object }) => {
+      calls.length = 0;
+      Object.assign(session, { rebasing: null, sequencer: null, merging: null, ...state });
+      commands.handleErrorFix("abortMerge");
+      await vi.waitFor(() => expect(calls.length).toBeGreaterThan(0));
+      await vi.waitFor(() => expect(session.busy).toBe(false));
+      return calls.flatMap((c) => (c.cmd === "repo_merge_op" ? [(c.args as Commands["repo_merge_op"]["args"]).op] : []));
+    };
+    expect(await run({ rebasing: {} })).toEqual([{ kind: "rebaseStep", step: "abort" }]);
+    expect(await run({ sequencer: { kind: "cherryPick" } })).toEqual([{ kind: "sequencerStep", step: "abort" }]);
+    expect(await run({ merging: {} })).toEqual([{ kind: "mergeAbort" }]);
   });
 
   it("a push hands its files to unlock along, and names the ones still locked", async () => {

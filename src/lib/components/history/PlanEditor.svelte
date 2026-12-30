@@ -330,7 +330,13 @@
         aria-selected={i === selected}
         tabindex="-1"
         draggable={!editing(row, i)}
-        ondragstart={() => (dragFrom = i)}
+        ondragstart={(e) => {
+          if (e.target instanceof HTMLTextAreaElement) {
+            return;
+          }
+          dragFrom = i;
+          e.dataTransfer?.setDragImage(e.currentTarget, e.offsetX, e.offsetY);
+        }}
         ondragover={(e) => e.preventDefault()}
         ondrop={(e) => {
           e.preventDefault();
@@ -342,7 +348,8 @@
         }}
         onclick={() => (selected = i)}
       >
-        <span class="grip"><Icon name="grip" /></span>
+        <!-- While its message is edited, a row moves by its grip: elsewhere a drag selects text. -->
+        <span class="grip" draggable={editing(row, i)}><Icon name="grip" /></span>
         <span class="act {row.action}" title="{a.label} ({a.key})"><b>{a.key}</b>{a.label}</span>
         <span class="ab mono">{row.commit.shortId}</span>
         <span class="t cut" title={row.commit.subject}>{row.commit.subject}</span>

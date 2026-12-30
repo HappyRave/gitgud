@@ -274,24 +274,29 @@ pub fn lfs_locks_list(git: &GitCli, repo: &Repo) -> Result<Vec<LfsLock>, Error> 
     let verify = ["lfs", "locks", "--verify", "--json"];
     let (code, stdout, stderr) = git.run_status(repo.root(), &verify, None)?;
     if code == 0 {
-        return parse_verified_locks_json(&stdout);
+        // git-lfs says "none", and that all went well, when the server refuses to verify.
+        let verified = parse_verified_locks_json(&stdout)?;
+        if !verified.is_empty() {
+            return Ok(verified);
+        }
+    } else {
+        let verify_msg = crate::cli::failure_message(&stdout, &stderr);
+        let lower = verify_msg.to_ascii_lowercase();
+        if lower.contains("is not a git command") || lower.contains("invalid remote name") {
+            return Ok(Vec::new());
+        }
+        let verify_unsupported = lower.contains("404")
+            || lower.contains("405")
+            || lower.contains("501")
+            || lower.contains("not implemented")
+            || lower.contains("not supported")
+            || lower.contains("unknown flag")
+            || lower.contains("unknown shorthand flag");
+        if !verify_unsupported {
+            return Err(crate::cli::command_error(&verify, verify_msg));
+        }
     }
-    let verify_msg = crate::cli::failure_message(&stdout, &stderr);
-    let lower = verify_msg.to_ascii_lowercase();
-    if lower.contains("is not a git command") || lower.contains("invalid remote name") {
-        return Ok(Vec::new());
-    }
-    let verify_unsupported = lower.contains("404")
-        || lower.contains("405")
-        || lower.contains("501")
-        || lower.contains("not implemented")
-        || lower.contains("not supported")
-        || lower.contains("unknown flag")
-        || lower.contains("unknown shorthand flag");
-    if !verify_unsupported {
-        return Err(crate::cli::command_error(&verify, verify_msg));
-    }
-    // Servers without the verify endpoint: matched by name, as before.
+    // Servers without the verify endpoint: matched by name.
     let (code, stdout, stderr) = git.run_status(repo.root(), &["lfs", "locks", "--json"], None)?;
     if code != 0 {
         let msg = crate::cli::failure_message(&stdout, &stderr);

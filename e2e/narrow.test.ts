@@ -3,6 +3,7 @@ import { test } from "node:test";
 import type { Locator } from "playwright-core";
 import { launchApp } from "./app.ts";
 import { TestRepo } from "./repo.ts";
+import { still } from "./wait.ts";
 
 /** R14 Reflow: every size down to the 340 × 240 minimum keeps its panes reachable and nothing scrolls sideways. */
 test("the window reflows down to 340 × 240: drawer, stack, one pane at a time", async (t) => {
@@ -19,7 +20,7 @@ test("the window reflows down to 340 × 240: drawer, stack, one pane at a time",
   const at = async (width: number, height: number) => {
     await page.setViewportSize({ width, height });
     await page.waitForFunction(([w, h]) => innerWidth === w && innerHeight === h, [width, height]);
-    await page.waitForTimeout(200);
+    await still(page);
     const { layout, scroll } = await page.evaluate(() => ({
       layout: document.querySelector<HTMLElement>(".body[data-layout]")?.dataset.layout,
       scroll: document.documentElement.scrollWidth,
@@ -60,7 +61,8 @@ test("at 853 × 533, text at 150 % in the default window, the bars, the commit b
   const { page } = app;
   await page.setViewportSize({ width: 853, height: 533 });
   await page.getByRole("list", { name: "Staged" }).waitFor({ timeout: 10_000 });
-  await page.waitForTimeout(200);
+  await page.waitForFunction(() => innerWidth === 853 && innerHeight === 533);
+  await still(page);
 
   const box = async (name: string, target: Locator) => {
     const at = await target.boundingBox();
@@ -85,8 +87,9 @@ test("at 853 × 533, text at 150 % in the default window, the bars, the commit b
   const settings = page.getByRole("dialog", { name: "Settings" });
   const close = settings.getByRole("button", { name: "Close" });
   const top = await inside("Settings' Close", close);
+  await settings.locator(".content").evaluate((el) => el.addEventListener("scrollend", () => (el.dataset.scrolled = ""), { once: true }));
   await settings.getByRole("navigation").getByRole("button", { name: "Coding Agents" }).click();
-  await page.waitForTimeout(800);
+  await settings.locator(".content[data-scrolled]").waitFor({ timeout: 10_000 });
   assert.deepEqual(await inside("Settings' Close", close), top, "the title bar stays when a section is picked");
   const card = await box("Settings", settings);
   const content = await box("the sections", settings.locator(".content"));

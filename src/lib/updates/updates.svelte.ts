@@ -39,11 +39,12 @@ let headsSeq = 0;
 
 /**
  * Looks for a newer build on the chosen channel and offers it. The startup check (`manual` false)
- * skips the version the user skipped and only logs its errors; a manual one always offers and reports.
+ * skips the version the user skipped and only logs its errors; a manual one always offers and reports,
+ * in place of a check still running.
  */
 export async function checkForUpdates(manual: boolean) {
   // The backend installs what it last found: a timed check must not change it under an offer.
-  if (updates.checking || (!manual && updates.offer)) {
+  if (!manual && (updates.checking || updates.offer)) {
     return;
   }
   const mine = ++checkSeq;
@@ -123,19 +124,27 @@ export async function chooseChannel(channel: Channel) {
 
 /** Asks the release channel for the older release to go back to; the popup then confirms it. */
 export async function offerGoingBack() {
+  const mine = ++checkSeq;
   updates.checking = true;
   updates.result = null;
   try {
     const found = await updateCheck(true, "release", true);
+    if (mine !== checkSeq) {
+      return;
+    }
     if (found) {
       updates.offer = found;
     } else {
       updates.result = "There is no older release to go back to.";
     }
   } catch (e) {
-    updates.result = String(e);
+    if (mine === checkSeq) {
+      updates.result = String(e);
+    }
   } finally {
-    updates.checking = false;
+    if (mine === checkSeq) {
+      updates.checking = false;
+    }
   }
 }
 

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { launchApp } from "./app.ts";
+import { launchApp, webviewPid } from "./app.ts";
 import { TestRepo } from "./repo.ts";
 
 /** Commits in a repo whose hook takes `seconds`, and clicks Close `times` once it runs. */
@@ -37,6 +37,14 @@ test("closing during a commit waits for it", async (t) => {
   await ended;
   assert.equal(repo.git("log", "-1", "--format=%s").trim(), "slow one");
   assert.equal(existsSync(join(repo.path, ".git/gitgud/oplog/pending.json")), false);
+});
+
+test("the window's WebView2 is found by its folder, and gone once the app is closed", async (t) => {
+  const app = await launchApp();
+  t.after(() => app.close());
+  assert.ok(webviewPid(app.profile), "running");
+  await app.close();
+  assert.equal(webviewPid(app.profile), undefined);
 });
 
 test("closing a second time leaves at once", async (t) => {

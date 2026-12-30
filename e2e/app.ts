@@ -13,6 +13,8 @@ const CLOSE_TIMEOUT_MS = 60_000;
 
 export interface App {
   page: Page;
+  /** Its throwaway folder, deleted by `close`. */
+  profile: string;
   /** Its exit code, once it has ended by itself. */
   exited: Promise<number | null>;
   close(): Promise<void>;
@@ -91,6 +93,7 @@ export async function launchApp(env: Record<string, string> = {}, exe = EXE): Pr
         }
       }
       await new Promise((r) => setTimeout(r, 200));
+      webview ??= webviewPid(profile);
       if (webview) {
         killTree(webview, "msedgewebview2.exe");
       }
@@ -102,7 +105,7 @@ export async function launchApp(env: Record<string, string> = {}, exe = EXE): Pr
     page = await firstPage(browser);
     open.add(page);
     await drawn(page, !!env.GITGUD_OPEN);
-    return { page, exited, close };
+    return { page, profile, exited, close };
   } catch (err) {
     await close();
     throw err;
@@ -158,6 +161,15 @@ async function browserPid(browser: Browser): Promise<number | undefined> {
   const { processInfo } = await session.send("SystemInfo.getProcessInfo");
   await session.detach();
   return processInfo.find((p) => p.type === "browser")?.id;
+}
+
+/** The WebView2 browser that runs on `profile`, for when DevTools couldn't say. */
+export function webviewPid(profile: string): number | undefined {
+  const script = `Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" |
+    Where-Object { $_.CommandLine -like '*${basename(profile)}*' -and $_.CommandLine -notlike '*--type=*' } |
+    ForEach-Object ProcessId`;
+  const { stdout } = spawnSync("powershell", ["-NoProfile", "-Command", script], { encoding: "utf8" });
+  return Number.parseInt(stdout, 10) || undefined;
 }
 
 /** By name too, in case Windows gave the pid to another program. */

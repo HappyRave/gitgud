@@ -219,10 +219,14 @@ export function createBranchingActions(
       });
     },
     confirmDeleteRemoteTag: ({ remote, tag: name }: AskOf<"deleteRemoteTag">) => {
-      return deps.session.network("push", async (id) => {
-        await deleteRemoteTag(id, remote, name);
-        return `Deleted tag ${name} on ${remote}`;
-      });
+      return deps.session.network(
+        "push",
+        async (id) => {
+          await deleteRemoteTag(id, remote, name);
+          return `Deleted tag ${name} on ${remote}`;
+        },
+        "Delete",
+      );
     },
     runRestack: (topBranch: string, onto: string) => {
       return write(
@@ -250,14 +254,18 @@ export function createBranchingActions(
       if (a.type === "remote" && a.remote) {
         const remote = a.remote;
         const { session } = deps;
-        void session.network("push", async (id) => {
-          const next = await deleteRemoteBranch(id, remote, a.branch);
-          if (!session.current(id)) {
-            return null;
-          }
-          await session.presentRefs(next);
-          return `Deleted ${remote}/${a.branch}`;
-        });
+        void session.network(
+          "push",
+          async (id) => {
+            const next = await deleteRemoteBranch(id, remote, a.branch);
+            if (!session.current(id)) {
+              return null;
+            }
+            await session.presentRefs(next);
+            return `Deleted ${remote}/${a.branch}`;
+          },
+          "Delete",
+        );
       } else {
         void write((id) => deleteBranch(id, a.branch, true), `Deleted ${a.branch} · Ctrl+Z undoes it`, `Deleting ${a.branch}…`);
       }

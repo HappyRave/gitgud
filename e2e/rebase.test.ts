@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { launchApp } from "./app.ts";
 import { TestRepo } from "./repo.ts";
+import { until } from "./wait.ts";
 
 test("rebase onto a branch, resolve the stopped step, continue, then undo it all", async (t) => {
   const repo = new TestRepo();
@@ -36,11 +37,18 @@ test("rebase onto a branch, resolve the stopped step, continue, then undo it all
   assert.equal(repo.git("log", "--format=%s", "main..feature").trim(), "f2\nf1");
   assert.equal(repo.git("show", "feature:a.txt"), "1\nM\nF\n3\n");
 
+  const undid = page.getByRole("status").getByText(/^Undid: /);
+  let last = "";
   for (let i = 0; i < 3; i++) {
     await page.keyboard.press("Control+z");
-    await page.waitForTimeout(500);
+    await until(async () => {
+      const now = (await undid.allInnerTexts())[0] ?? last;
+      const done = now !== last;
+      last = now;
+      return done;
+    }, `undo ${i + 1}, after "${last}"`);
   }
-  await page.getByRole("status").getByText("Undid: Rebase onto main", { exact: false }).waitFor({ timeout: 10_000 });
+  assert.match(last, /^Undid: Rebase onto main/);
   assert.equal(repo.git("rev-parse", "feature").trim(), before);
   assert.equal(repo.git("symbolic-ref", "HEAD").trim(), "refs/heads/feature");
 });

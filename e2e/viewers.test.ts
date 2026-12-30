@@ -7,6 +7,7 @@ import type { Page } from "playwright-core";
 import { launchApp } from "./app.ts";
 import { TestRepo } from "./repo.ts";
 import { box, UNITY_HEADER } from "./unity.ts";
+import { LOADING, still, until } from "./wait.ts";
 
 const WAIT = { timeout: 20_000 };
 const FONTS = "C:/Windows/Fonts";
@@ -160,6 +161,7 @@ async function spills(page: Page) {
 }
 
 async function shot(page: Page, name: string) {
+  await still(page, `.viewer ${LOADING}`);
   await page.screenshot({ path: join("e2e", "out", `viewer-${name}.png`) });
   assert.deepEqual(await spills(page), [], `the ${name} viewer spills over the status lane`);
 }
@@ -216,16 +218,14 @@ test("R7 viewers on real files", async (t) => {
   await open(page, "Assets/Art/Hull.mat");
   await page.getByText("+_NORMALMAP").waitFor(WAIT);
   await page.getByRole("application", { name: "3D preview of Assets/Art/Hull.mat" }).getByText("On disk").waitFor(WAIT);
-  await page.waitForTimeout(1500);
   await shot(page, "material");
 
   await open(page, "Assets/Audio/Horn.wav");
   const au = page.getByRole("application", { name: "Sound preview of Assets/Audio/Horn.wav" });
   await au.getByText("On disk · 2.85 s").waitFor(WAIT);
   await au.getByRole("button", { name: "Play" }).click();
-  await page.waitForTimeout(600);
+  await au.getByRole("button", { name: "Pause" }).waitFor(WAIT);
   await au.getByRole("radio", { name: "A", exact: true }).click();
-  await page.waitForTimeout(400);
   await shot(page, "audio");
   await au.getByRole("button", { name: "Pause" }).click();
 
@@ -235,12 +235,10 @@ test("R7 viewers on real files", async (t) => {
 
   await open(page, "Docs/GDD.pdf");
   await page.getByText("pages matched by their text").waitFor(WAIT);
-  await page.waitForTimeout(1500);
   await shot(page, "pdf");
 
   await open(page, "Assets/UI/HUD.png.meta");
   await page.getByText("Sprite sheet · 3 slices").waitFor(WAIT);
-  await page.waitForTimeout(800);
   await shot(page, "sprites");
 
   await open(page, "Assets/Anims/Bob.anim");
@@ -252,7 +250,6 @@ test("R7 viewers on real files", async (t) => {
   await sc.getByText("On disk").waitFor(WAIT);
   await sc.getByRole("radio", { name: "Changes" }).click();
   await sc.getByRole("radio", { name: "Merged" }).click();
-  await page.waitForTimeout(800);
   await shot(page, "scene");
 
   if (media) {
@@ -260,7 +257,7 @@ test("R7 viewers on real files", async (t) => {
     const vid = page.getByRole("application", { name: "Video preview of Assets/Video/Tutorial.webm" });
     await vid.getByText("Find where frames differ").waitFor(WAIT);
     await vid.getByRole("button", { name: "Play" }).click();
-    await page.waitForTimeout(1200);
+    await until(async () => +(await vid.getByLabel("Position").inputValue()) > 0, "the video plays");
     await vid.getByRole("button", { name: "Pause" }).click();
     await vid.getByRole("button", { name: "Find where frames differ" }).click();
     await vid.getByText(/frames differ in|every sampled frame matches/).waitFor({ timeout: 90_000 });
@@ -281,7 +278,10 @@ test("R7 viewers on real files", async (t) => {
       return !!v && v.src.includes("/file?") && v.readyState >= 1 && v.duration > 0;
     }, null, WAIT);
     await mp4.getByLabel("Position").fill("500");
-    await page.waitForTimeout(800);
+    await page.waitForFunction(() => {
+      const v = document.querySelector<HTMLVideoElement>('[aria-label="Video preview of Assets/Video/Intro.mp4"] video');
+      return !!v && !v.seeking && v.currentTime > 0 && v.readyState >= 2;
+    }, null, WAIT);
     await shot(page, "video-mp4");
   }
 
@@ -289,8 +289,9 @@ test("R7 viewers on real files", async (t) => {
   await page.setViewportSize({ width: 900, height: 760 });
   for (const path of ["Assets/Audio/Horn.wav", "Assets/Anims/Bob.anim"]) {
     await open(page, path);
+    await page.locator(".fbar .file b").getByText(path.split("/").at(-1)!).waitFor(WAIT);
     await page.locator(".viewer input").first().waitFor(WAIT);
-    await page.waitForTimeout(500);
+    await still(page, `.viewer ${LOADING}`);
     const fit = await page.evaluate(() => {
       const right = document.querySelector(".viewer")!.getBoundingClientRect().right;
       const name = document.querySelector(".fbar .file b")!;

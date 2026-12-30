@@ -100,6 +100,29 @@ describe("PlanEditor", () => {
     expect(onstart.mock.calls[0][0].rows[0].message).toBe("Move blimp camera right");
   });
 
+  it("a row whose message is edited moves by its grip, and a drag inside the message doesn't move it", async () => {
+    const { lastSteps, onpreview } = setup();
+    press("r");
+    const box = await screen.findByRole("textbox", { name: "Message of 3493748" });
+    await waitFor(() => expect(onpreview).toHaveBeenCalled());
+    const [first, , last] = rows();
+    const order = () => rows().map((r) => r.querySelector(".mono")!.textContent);
+    expect(first).toHaveAttribute("draggable", "false");
+
+    await fireEvent.dragStart(box);
+    await fireEvent.drop(last);
+    expect(order()).toEqual(["3493748", "6bb2f7d", "4592a21"]);
+
+    const grip = first.querySelector(".grip")!;
+    expect(grip).toHaveAttribute("draggable", "true");
+    const setDragImage = vi.fn();
+    await fireEvent.dragStart(grip, { dataTransfer: { setDragImage } });
+    expect(setDragImage.mock.calls[0][0]).toBe(first);
+    await fireEvent.drop(last);
+    expect(order()).toEqual(["6bb2f7d", "4592a21", "3493748"]);
+    await waitFor(() => expect(lastSteps().map((s) => s.id.slice(0, 7))).toEqual(order()));
+  });
+
   it("S on the fixup opens the combined message; D drops; Alt+↑ moves", async () => {
     const { lastSteps } = setup();
     press("ArrowDown");

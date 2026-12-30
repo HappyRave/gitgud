@@ -45,7 +45,7 @@ pub fn check_file_integrity(
         return Vec::new();
     }
     let mut issues = Vec::new();
-    let mut defined_counts: BTreeMap<String, usize> = BTreeMap::new();
+    let mut defined_counts: BTreeMap<&str, usize> = BTreeMap::new();
     for raw in content.lines() {
         let line = raw.trim_end_matches('\r');
         if let Some((_, fid, _)) = parse_doc_header(line) {
@@ -57,7 +57,7 @@ pub fn check_file_integrity(
             issues.push(UnityIntegrityIssue {
                 path: path.to_owned(),
                 kind: IntegrityKind::DuplicateFileId,
-                file_id: Some(fid.clone()),
+                file_id: Some((*fid).to_owned()),
                 detail: format!("Duplicate fileID &{fid} ({count} occurrences) in {path}"),
             });
         }
@@ -113,7 +113,7 @@ pub fn check_file_integrity(
                     });
                 }
             } else if fid != "0"
-                && !defined_counts.contains_key(&fid)
+                && !defined_counts.contains_key(fid.as_str())
                 && reported_missing_fid.insert(fid.clone())
             {
                 issues.push(UnityIntegrityIssue {
@@ -146,7 +146,7 @@ fn hierarchy_problems(content: &str) -> Vec<(String, String)> {
     for line in content.lines() {
         let reference = |text: &str| parse_inline_ref(text).map(|(fid, _)| fid);
         if let Some((_, fid, _)) = parse_doc_header(line) {
-            doc = fid;
+            doc = fid.to_owned();
         } else if let Some(parent) = line.strip_prefix("  m_Father:").and_then(reference) {
             father.insert(doc.clone(), parent);
         } else if in_children && let Some(child) = line.strip_prefix("  - ").and_then(reference) {

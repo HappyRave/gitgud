@@ -84,12 +84,13 @@ pub fn meta_guid(text: &str) -> Option<String> {
     })
 }
 
-pub fn parse_doc_header(line: &str) -> Option<(u32, String, bool)> {
+/// `--- !u!<class> &<fileID>[ stripped]` → (class, fileID, stripped).
+pub fn parse_doc_header(line: &str) -> Option<(u32, &str, bool)> {
     let rest = line.strip_prefix("--- !u!")?;
     let (cls_s, after_cls) = rest.split_once('&')?;
     let class_id = cls_s.trim().parse::<u32>().ok()?;
     let mut parts = after_cls.split_whitespace();
-    let file_id = parts.next()?.to_owned();
+    let file_id = parts.next()?;
     let stripped = parts.any(|p| p == "stripped");
     Some((class_id, file_id, stripped))
 }

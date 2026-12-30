@@ -126,6 +126,15 @@ mod tests {
     }
 
     #[test]
+    fn a_panic_on_one_item_reaches_the_caller() {
+        let mapped = std::panic::catch_unwind(|| {
+            map_bounded(&[1, 2, 3], 2, |n| assert_ne!(*n, 2, "item two"));
+        });
+        let why = mapped.unwrap_err().downcast::<String>().unwrap();
+        assert!(why.contains("item two"), "{why}");
+    }
+
+    #[test]
     fn a_burst_of_requests_runs_once_more_after_the_run_under_way() {
         let work = Coalesced::default();
         assert!(work.ask());

@@ -461,7 +461,7 @@ fn meta_pairing_respects_operation_side_and_preserves_drafts_on_config_reload() 
     let err = session.resolve_property_merge(sid, asset, &[]).unwrap_err();
     assert!(matches!(err, Error::Refused(_)));
     let preview = session
-        .file_bytes(sid, asset, &gitgud_core::image::Version::Draft)
+        .file_bytes(sid, asset, &gitgud_core::image::Version::Draft, false)
         .unwrap();
     assert!(!preview.is_empty());
 }

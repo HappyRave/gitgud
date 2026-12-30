@@ -1,9 +1,9 @@
-use std::collections::HashSet;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
 use crate::cli::{GitCli, command_error, failure_message};
+use crate::diff::find_commit;
 use crate::repo::{EntryKind, Error, Repo, read_err};
 
 /// Options for creating or amending a commit (spec §3.2).
@@ -229,14 +229,12 @@ impl Repo {
         limit: usize,
     ) -> Result<Vec<String>, Error> {
         let repo = self.gix();
-        let Some(tip) = resolve_oid(&repo, tip_ref)? else {
-            return Ok(Vec::new());
-        };
-        let Some(exclude) = resolve_oid(&repo, exclude_ref)? else {
+        let (Ok(tip), Ok(exclude)) = (find_commit(&repo, tip_ref), find_commit(&repo, exclude_ref))
+        else {
             return Ok(Vec::new());
         };
         let mut out = Vec::new();
-        for info in crate::repo::rev_walk_excluding(&repo, tip, [exclude])?.take(limit) {
+        for info in crate::repo::rev_walk_excluding(&repo, tip.id, [exclude.id])?.take(limit) {
             out.push(info?.id.to_string());
         }
         Ok(out)
@@ -286,40 +284,4 @@ impl Repo {
         git.run_env(self.root(), &full, Some(stdin.as_bytes()), env)
             .map(drop)
     }
-}
-
-fn resolve_oid(repo: &gix::Repository, spec: &str) -> Result<Option<gix::ObjectId>, Error> {
-    let trimmed = spec.trim();
-    if trimmed.is_empty() {
-        return Ok(None);
-    }
-    if trimmed == "HEAD" {
-        return Ok(repo.head_id().ok().map(gix::Id::detach));
-    }
-    let candidates = [
-        trimmed.to_owned(),
-        format!("refs/heads/{trimmed}"),
-        format!("refs/tags/{trimmed}"),
-        format!("refs/remotes/{trimmed}"),
-    ];
-    let mut seen = HashSet::new();
-    for name in candidates {
-        if !seen.insert(name.clone()) {
-            continue;
-        }
-        if let Ok(Some(mut r)) = repo.try_find_reference(&name)
-            && let Ok(oid) = r.peel_to_id()
-        {
-            return Ok(Some(oid.detach()));
-        }
-    }
-    if let Ok(oid) = gix::ObjectId::from_hex(trimmed.as_bytes()) {
-        return Ok(Some(oid));
-    }
-    Ok(repo
-        .rev_parse_single(trimmed)
-        .ok()
-        .and_then(|id| id.object().ok())
-        .and_then(|obj| obj.peel_to_commit().ok())
-        .map(|commit| commit.id))
 }

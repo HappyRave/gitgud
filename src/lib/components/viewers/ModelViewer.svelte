@@ -133,6 +133,7 @@
         status = s;
       }
     };
+    signal.addEventListener("abort", () => progress.cancel(), { once: true });
     const piece = (o: Object3D) => {
       if (token === seq) {
         stage?.added(o);

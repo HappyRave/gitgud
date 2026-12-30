@@ -112,6 +112,25 @@ describe("HistoryEdits", () => {
     expect(session.notice).toBe(`Dropped "subject ${"d".repeat(40)}" · Ctrl+Z undoes it`);
   });
 
+  it("a quick edit that stops on a conflict says so, and offers no force-push yet", async () => {
+    const rebase = { headName: "main", onto: "b".repeat(40), step: 1, total: 2, conflicts: [] } as never;
+    let stopped = false;
+    const { edits, session } = await setup(
+      {
+        history_edit: () => {
+          stopped = true;
+          return opened;
+        },
+        repo_state: () => repoState(stopped ? { read: 1, rebase } : {}),
+      },
+      { name: "main", current: true, upstream: "origin/main", ahead: 0, behind: 0 },
+    );
+    await edits.edit(row("d".repeat(40)), "drop");
+    expect(session.rebasing).toEqual(rebase);
+    expect(edits.done).toBeNull();
+    expect(session.notice).toBe(`Dropped "subject ${"d".repeat(40)}" stopped on a conflict · resolve it to finish`);
+  });
+
   it("renames the tip by its commit, so Rust can refuse a moved HEAD, and refuses an empty subject", async () => {
     const { edits, calls, session } = await setup({
       commit_detail: () => ({ subject: "old", body: "why" }) as never,

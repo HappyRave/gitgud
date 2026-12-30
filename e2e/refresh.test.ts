@@ -26,9 +26,9 @@ test("files changed outside gitgud show up without a refresh button", async (t) 
   // The WIP row appears on top of the graph as the tree turned dirty.
   await page.locator(".subject .text").first().filter({ hasText: "Uncommitted changes" }).waitFor({ timeout: 5_000 });
 
-  // Ignored folders churn without effect.
-  repo.write("Library/cache.bin", "noise");
-  await page.waitForTimeout(500);
+  // Ignored folders churn without effect: a later change shows, this one doesn't.
+  repo.write("Library/cache.bin", "noise").write("Assets/later.txt", "outside\n");
+  await page.getByRole("list", { name: "Untracked" }).getByTitle("Assets/later.txt", { exact: true }).waitFor({ timeout: 5_000 });
   assert.equal(await page.getByText("Library/cache.bin").count(), 0);
 });
 

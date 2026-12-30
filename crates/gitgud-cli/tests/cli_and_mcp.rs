@@ -1,4 +1,4 @@
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Command, ExitStatus, Output, Stdio};
 use std::time::{Duration, Instant};
 
@@ -260,13 +260,36 @@ fn mcp_answers_ping_while_a_proposal_wait_blocks() {
     let rest: Vec<Value> = (0..3).map(|_| mcp.read()).collect();
     let by_id = |id: i64| rest.iter().find(|v| v["id"] == id).unwrap();
     assert_eq!(by_id(4)["error"]["code"], -32602, "no tool name");
+    let log = &by_id(5)["result"];
+    let text = log["content"][0]["text"].as_str().unwrap();
+    assert!(text.starts_with('['), "log answered: {text}");
     assert!(
-        by_id(5)["result"]["structuredContent"].is_array(),
-        "log answered"
+        log.get("structuredContent").is_none(),
+        "the protocol only takes an object there"
     );
     assert_eq!(rest[2]["id"], 2, "the wait answers last");
     assert_eq!(by_id(2)["result"]["structuredContent"]["timedOut"], true);
     mcp.close();
+}
+
+#[test]
+fn mcp_never_answers_a_cancelled_call() {
+    let repo = edited();
+    let mut mcp = Mcp::start(&repo);
+    let what = json!({ "message": "m", "paths": ["a.txt"] });
+    let id = mcp.tool("propose", &what)["structuredContent"]["id"].take();
+    mcp.start_tool(2, "proposal_wait", &json!({ "id": id, "timeoutSecs": 60 }));
+    mcp.start_tool(3, "proposal_wait", &json!({ "id": id, "timeoutSecs": 2 }));
+    let cancelled = json!({ "jsonrpc": "2.0", "method": "notifications/cancelled", "params": { "requestId": 2 } });
+    mcp.send(cancelled.to_string().as_bytes());
+    assert_eq!(mcp.read()["id"], 3, "the other one still answers");
+    mcp.request(4, "ping", &json!({}));
+    assert_eq!(mcp.read()["id"], 4);
+    drop(mcp.stdin);
+    let mut rest = String::new();
+    mcp.stdout.read_to_string(&mut rest).unwrap();
+    assert_eq!(rest, "");
+    assert!(mcp.child.wait().unwrap().success());
 }
 
 #[test]

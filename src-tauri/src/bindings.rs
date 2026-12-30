@@ -150,7 +150,8 @@ fn export_bindings_ts() -> String {
         "no commands found in MockCommandHandlers"
     );
 
-    let (types_block, commands_block) = collapse_phased_types(types_block, &commands.join("\n"));
+    let (types_block, commands_block) =
+        collapse_phased_types(types_block, &commands.join("\n"), EXTRA_PHASED_ROOTS);
 
     let lfs_bytes = gitgud_core::lfs::AUTO_FETCH_MAX_BYTES;
     let cache_bytes = gitgud_core::disk_cache::BUDGET;
@@ -167,13 +168,17 @@ struct TypeDecl {
     body: String,
 }
 
+/// The types no command's arguments or result name, in the direction they cross: those
+/// `specta_builder` registers with `typ`, and the commands' error.
 const EXTRA_PHASED_ROOTS: &[&str] = &[
+    "JobError_Serialize",
     "News_Serialize",
     "FetchManyProgress_Serialize",
     "CommitOptions_Deserialize",
 ];
 
-fn collapse_phased_types(types_block: &str, commands: &str) -> (String, String) {
+/// Panics on a root that isn't a type, or a split type that neither the commands nor the roots reach.
+fn collapse_phased_types(types_block: &str, commands: &str, roots: &[&str]) -> (String, String) {
     use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
     let Some(decls) = parse_type_decls(types_block) else {
@@ -212,8 +217,12 @@ fn collapse_phased_types(types_block: &str, commands: &str) -> (String, String) 
             queue.push_back(tok.to_owned());
         }
     }
-    for root in EXTRA_PHASED_ROOTS {
-        if by_name.contains_key(*root) && reachable.insert((*root).to_owned()) {
+    for root in roots {
+        assert!(
+            by_name.contains_key(root),
+            "EXTRA_PHASED_ROOTS names {root}, which isn't exported"
+        );
+        if reachable.insert((*root).to_owned()) {
             queue.push_back((*root).to_owned());
         }
     }
@@ -240,7 +249,10 @@ fn collapse_phased_types(types_block: &str, commands: &str) -> (String, String) 
         let ser = format!("{base}_Serialize");
         let de = format!("{base}_Deserialize");
         match (reachable.contains(&ser), reachable.contains(&de)) {
-            (true, false) | (false, false) => {
+            (false, false) => {
+                panic!("{base} is exported but never used: add {ser} or {de} to EXTRA_PHASED_ROOTS")
+            }
+            (true, false) => {
                 dropped.insert(base.clone());
                 dropped.insert(de);
                 rename_to.insert(ser.clone(), base.clone());
@@ -614,6 +626,24 @@ fn bindings_are_up_to_date() {
     );
 }
 
+const NEWS: &str = "export type News = News_Serialize | News_Deserialize;
+
+export type News_Deserialize = { a?: string };
+
+export type News_Serialize = { a: string };";
+
+#[test]
+#[should_panic(expected = "News is exported but never used")]
+fn a_registered_type_missing_from_the_roots_fails() {
+    collapse_phased_types(NEWS, "", &[]);
+}
+
+#[test]
+#[should_panic(expected = "names Gone_Serialize")]
+fn a_root_that_is_no_longer_exported_fails() {
+    collapse_phased_types(NEWS, "", &["News_Serialize", "Gone_Serialize"]);
+}
+
 #[test]
 fn collapse_phased_types_handles_uni_optional_and_asymmetric_pairs() {
     let types = r#"export type Out = Out_Serialize | Out_Deserialize;
@@ -641,7 +671,7 @@ export type Asym_Deserialize = string | string[];
 export type Asym_Serialize = string;"#;
 
     let cmds = "  f: { args: { x: In_Deserialize; y: BiOpt_Deserialize; z: Asym_Deserialize }; result: { o: Out_Serialize; b: BiOpt_Serialize; a: Asym_Serialize } };";
-    let (out_types, out_cmds) = collapse_phased_types(types, cmds);
+    let (out_types, out_cmds) = collapse_phased_types(types, cmds, &[]);
 
     assert!(
         out_types.contains("export type Out = { a: string | null };"),

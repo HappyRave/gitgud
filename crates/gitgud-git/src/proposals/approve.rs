@@ -39,7 +39,8 @@ enum Then<'a> {
 
 /// Approves a proposal: replays its selected files/patch onto current HEAD using `--3way` if
 /// HEAD moved, preserves non-conflicting unstaged changes, commits via real `git commit` (so
-/// hooks/signing run), updates proposal status, and cleans up the hidden ref.
+/// hooks/signing run), updates proposal status, and cleans up the hidden ref. A failure can
+/// leave its files on disk: run it through the op log, which takes them back.
 ///
 /// # Errors
 /// [`Error::Refused`] or [`Error::Command`] on conflict/empty message/invalid path;
@@ -161,6 +162,8 @@ fn approve(
         }
         let applied = gix::open(root).map_err(read_err)?;
         let plan = plan_sync(repo, git, &applied, &paths, &was_staged)?;
+        // Before the commit: its hooks read the files on disk.
+        sync_worktree(root, git, &applied, plan)?;
         let mut message = prop.message.as_str();
         if let Then::Commit { message: typed, .. } = then {
             message = typed
@@ -169,15 +172,13 @@ fn approve(
                 .unwrap_or(message);
             git.run(root, &["commit", "-F", "-"], Some(message.as_bytes()))?;
         }
-        Ok((applied, plan, message.to_owned()))
+        Ok(message.to_owned())
     };
-    let (applied, sync_plan, message) = finish().inspect_err(|_| {
+    let message = finish().inspect_err(|_| {
         if let Err(e) = unstage() {
             eprintln!("gitgud: the proposal is still staged, its index can't be reset: {e}");
         }
     })?;
-
-    sync_worktree(root, git, &applied, sync_plan)?;
 
     prop.status = ProposalStatus::Approved;
     prop.staged = matches!(then, Then::Leave);

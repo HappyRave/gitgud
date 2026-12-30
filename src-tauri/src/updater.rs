@@ -90,9 +90,42 @@ pub fn wanted(current: &Version, remote: &Version, want: Want) -> bool {
     }
 }
 
+/// What the newest question got for an answer, whichever order the answers come in.
+struct Newest<T> {
+    asked: u64,
+    found: Option<T>,
+}
+
+impl<T> Newest<T> {
+    const fn new() -> Self {
+        Self {
+            asked: 0,
+            found: None,
+        }
+    }
+
+    /// Numbers a question, for its `answer`.
+    fn ask(&mut self) -> u64 {
+        self.asked += 1;
+        self.asked
+    }
+
+    /// Keeps `found`, unless another question was asked since.
+    fn answer(&mut self, asked: u64, found: Option<T>) {
+        if asked == self.asked {
+            self.found = found;
+        }
+    }
+}
+
 /// The update found by the last check, kept for `update_install`.
-#[derive(Default)]
-pub struct PendingUpdate(Mutex<Option<Update>>);
+pub struct PendingUpdate(Mutex<Newest<Update>>);
+
+impl Default for PendingUpdate {
+    fn default() -> Self {
+        Self(Mutex::new(Newest::new()))
+    }
+}
 
 #[derive(Serialize, Debug, PartialEq, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -191,10 +224,11 @@ pub async fn update_check<R: Runtime>(
         return Ok(None);
     }
     let want = if older { Want::Older } else { Want::Newer };
+    let asked = lock(&pending.0).ask();
     let update = check(&app, channel, want).await?;
     let portable = is_portable(&exe_dir()?);
     let found = update.as_ref().map(|u| info(u, portable, channel, older));
-    *lock(&pending.0) = update;
+    lock(&pending.0).answer(asked, update);
     Ok(found)
 }
 
@@ -269,6 +303,7 @@ pub async fn update_install<R: Runtime>(
     let session = app.state::<Session>();
     ensure_no_work(&session.jobs().list()).map_err(bare)?;
     let update = lock(&pending.0)
+        .found
         .take()
         .ok_or_else(|| bare(Error::Refused("no update to install; check again".into())))?;
     let job = session.jobs().start(
@@ -322,8 +357,8 @@ pub async fn update_install<R: Runtime>(
         Err(boxed) => {
             let (update, e) = *boxed;
             let mut slot = lock(&pending.0);
-            if slot.is_none() {
-                *slot = Some(update);
+            if slot.found.is_none() {
+                slot.found = Some(update);
             }
             Err(e)
         }
@@ -381,6 +416,19 @@ mod tests {
         assert_eq!(download_step(12_000, total), 100);
         assert_eq!(download_step(5 << 20, None), 5);
         assert_eq!(download_step(5, Some(0)), 0);
+    }
+
+    #[test]
+    fn install_takes_what_the_newest_check_found_not_the_last_to_answer() {
+        let mut pending = Newest::new();
+        let dev = pending.ask();
+        let release = pending.ask();
+        pending.answer(release, Some("0.9.1"));
+        pending.answer(dev, Some("0.9.2-dev.4"));
+        assert_eq!(pending.found, Some("0.9.1"));
+        let none = pending.ask();
+        pending.answer(none, None);
+        assert_eq!(pending.found, None);
     }
 
     #[test]

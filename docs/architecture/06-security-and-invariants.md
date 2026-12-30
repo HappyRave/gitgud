@@ -30,5 +30,5 @@ flowchart LR
 ## Agent Safety Invariants
 
 - `gitgud-cli` enforces a strict capability boundary at compile time by linking only `gitgud-git`.
-- MCP validates lock paths, handles protocol negotiation (`2024-11-05` / `2025-06-18`), drops notifications and cancelled replies, and on EOF gives reads 2 s to end but always lets a proposal or lock under way finish.
+- MCP validates lock paths, handles protocol negotiation (`2024-11-05` / `2025-03-26` / `2025-06-18`), drops notifications and cancelled replies, and on EOF gives reads 2 s to end but always lets a proposal or lock under way finish.
 - Agent proposals live in isolated `refs/gitgud/proposals/<id>` commits created via a temp `GIT_INDEX_FILE`; they never touch `HEAD`, the user's index, or the working tree until explicitly approved in the app.

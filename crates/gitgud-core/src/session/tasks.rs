@@ -387,6 +387,80 @@ mod tests {
     }
 
     #[test]
+    fn whoever_hears_that_a_task_waits_can_ask_about_the_tasks() {
+        use std::sync::Arc;
+
+        let session = Arc::new(Session::default());
+        let (_repos, ids) = open_repos(&session, 1);
+        let first = session.jobs.add(net("Fetch"));
+        let (slot, _) = session.start_task(ids[0], Slot::Queue(&first)).unwrap();
+        let second = session.jobs.add(net("Push main"));
+        let (heard, listening) = std::sync::mpsc::channel();
+        let asked = Arc::downgrade(&session);
+        session.jobs.set_listener(move |job, _| {
+            if job.waiting.is_some()
+                && let Some(session) = asked.upgrade()
+            {
+                let _ = heard.send(session.tasks.try_lock().is_ok());
+            }
+        });
+        std::thread::scope(|s| {
+            let waiting = s.spawn(|| session.start_task(ids[0], Slot::Queue(&second)).map(drop));
+            wait_for(&session, second.id(), "after Fetch");
+            assert_eq!(
+                listening.recv_timeout(Duration::from_secs(5)),
+                Ok(true),
+                "told while the tasks were locked"
+            );
+            drop(slot);
+            first.finish(&Ok::<(), Error>(()));
+            waiting.join().unwrap().unwrap();
+        });
+        second.finish(&Ok::<(), Error>(()));
+    }
+
+    #[test]
+    fn a_pull_that_waited_its_turn_pulls_the_branch_checked_out_by_then() {
+        use crate::remote::{PullOutcome, PullStrategy};
+        use crate::testing::rev;
+
+        let repo = TestRepo::init();
+        repo.write("a.txt", "a\n").commit_all("init");
+        let origin = tempfile::tempdir().unwrap();
+        let bare = origin.path().join("origin.git");
+        repo.git(&["clone", "-q", "--bare", ".", bare.to_str().unwrap()]);
+        repo.git(&["remote", "add", "origin", bare.to_str().unwrap()]);
+        for branch in ["side", "main"] {
+            repo.git(&["checkout", "-q", "-B", branch, "main"]);
+            repo.write(&format!("{branch}.txt"), "new\n")
+                .commit_all(branch);
+            repo.git(&["push", "-q", "-u", "origin", branch]);
+            repo.git(&["reset", "-q", "--hard", "HEAD~1"]);
+        }
+        let main = rev(&repo, "main");
+        let session = Session::default();
+        let id = session.open(repo.path()).unwrap().id;
+
+        let first = session.jobs.add(net("Fetch"));
+        let (slot, _) = session.start_task(id, Slot::Queue(&first)).unwrap();
+        let pulled = std::thread::scope(|s| {
+            let pull = s.spawn(|| session.pull(id, PullStrategy::Auto, false));
+            let until = Instant::now() + Duration::from_secs(10);
+            while !session.jobs.list().iter().any(|j| j.waiting.is_some()) {
+                assert!(Instant::now() < until, "{:?}", session.jobs.list());
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            session.checkout(id, "side").unwrap();
+            drop(slot);
+            first.finish(&Ok::<(), Error>(()));
+            pull.join().unwrap().unwrap()
+        });
+        assert_eq!(pulled.outcome, PullOutcome::FastForwarded);
+        assert_eq!(rev(&repo, "side"), rev(&repo, "origin/side"));
+        assert_eq!(rev(&repo, "main"), main);
+    }
+
+    #[test]
     fn a_queued_task_waits_for_the_one_ahead_to_end_after_its_slot_is_freed() {
         let session = Session::default();
         let (_repos, ids) = open_repos(&session, 1);

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   conflictKey,
+  findsIn,
   graphEditKey,
   isCommandPaletteKey,
   isFetchKey,
@@ -23,6 +24,31 @@ import {
   textSizeKey,
   workingKey,
 } from "./keys";
+
+describe("findsIn", () => {
+  it("Ctrl+F inside the pane goes to its field, and past it when it has none", () => {
+    const outer = document.body.appendChild(document.createElement("div"));
+    const pane = outer.appendChild(document.createElement("div"));
+    let field: HTMLInputElement | null = pane.appendChild(document.createElement("input"));
+    const input = field;
+    let past = 0;
+    outer.addEventListener("keydown", () => past++);
+    const detach = findsIn(() => field)(pane);
+    const press = (init: KeyboardEventInit) => pane.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }));
+
+    expect(press({ key: "f", ctrlKey: true })).toBe(false);
+    expect(input).toHaveFocus();
+    expect(past).toBe(0);
+    expect(press({ key: "f" })).toBe(true);
+    field = null;
+    expect(press({ key: "f", ctrlKey: true })).toBe(true);
+    field = input;
+    detach();
+    expect(press({ key: "f", ctrlKey: true })).toBe(true);
+    expect(past).toBe(3);
+    outer.remove();
+  });
+});
 
 describe("paneKey", () => {
   it("maps Ctrl+1, Ctrl+2 and Ctrl+3", () => {

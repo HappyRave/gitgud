@@ -72,18 +72,18 @@
     }
   }
 
-  function onKeydown(e: KeyboardEvent) {
-    if (e.key === "Escape") {
+  /** Escape closes the open list alone, wherever the focus is in the picker. */
+  function onEscape(e: KeyboardEvent) {
+    if (open && e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
       open = false;
-    } else {
-      picks.onkeydown(e);
     }
   }
 </script>
 
-<span class="picker" {@attach dismissOnOutside(() => (open = false), { active: () => open, escape: false })}>
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<span class="picker" onkeydown={onEscape} {@attach dismissOnOutside(() => (open = false), { active: () => open, escape: false })}>
   <button type="button" class="cur" aria-haspopup="listbox" aria-expanded={open} aria-label="{side}: {pointLabel(value)}" onclick={toggle}>
     <span class="ab {side.toLowerCase()}">{side}</span>
     <span class="lbl">{pointLabel(value)}</span>
@@ -97,7 +97,7 @@
         oninput={() => picks.go(0)}
         placeholder="Branch, tag, stash or commit hash"
         aria-label="Find a branch, tag, stash or commit for {side}"
-        onkeydown={onKeydown}
+        onkeydown={(e) => picks.onkeydown(e)}
       />
       {#if error}
         <p class="err" role="alert">{error}</p>

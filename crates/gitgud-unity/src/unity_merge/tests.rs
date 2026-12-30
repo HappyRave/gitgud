@@ -457,6 +457,33 @@ fn scene_roots_added_on_both_sides_both_stay_in_the_scene() {
 }
 
 #[test]
+fn additions_stay_after_what_they_followed_on_their_side() {
+    let (base, ours, theirs) = (
+        scene_with_roots(&[1, 2]),
+        scene_with_roots(&[5, 1, 6, 2]),
+        scene_with_roots(&[7, 1, 8, 9, 2]),
+    );
+    let m = analyzed(&base, &ours, &theirs);
+    let order = m.rows.iter().find(|r| r.kind == RowKind::Order).unwrap();
+    for (choice, expected) in [
+        (PickChoice::Yours, [5, 7, 1, 6, 8, 9, 2]),
+        (PickChoice::Theirs, [7, 5, 1, 8, 9, 6, 2]),
+    ] {
+        let out = merged(&base, &ours, &theirs, &[pick(&order.id, choice)]);
+        let roots = out.text.split("m_Roots:\n").nth(1).unwrap();
+        let expected = expected.map(|id| format!("  - {{fileID: {id}}}\n"));
+        assert_eq!(roots, expected.concat());
+    }
+
+    let fields = |names: &str| {
+        let lines: String = names.chars().map(|c| format!("  {c}: 1\n")).collect();
+        format!("--- !u!114 &1\nMonoBehaviour:\n{lines}")
+    };
+    let out = merged(&fields("abc"), &fields("abcx"), &fields("tauvbcw"), &[]);
+    assert_eq!(out.text, fields("tauvbcwx"));
+}
+
+#[test]
 fn an_object_both_sides_moved_keeps_the_picked_parent_only() {
     let scene = |father: u32, children: [&[u32]; 3]| {
         node(1, 0, children[0])
@@ -688,6 +715,43 @@ fn custom_edits_keep_spaces_flow_values_and_empty_seq_maps_valid() {
         assert_eq!(super::yaml_scalar(flow, false), flow);
     }
     assert_eq!(super::yaml_scalar("{unbalanced", true), "'{unbalanced'");
+}
+
+#[test]
+fn a_child_moved_out_by_the_side_kept_does_not_come_back_under_its_old_parent() {
+    const LINKS: &str = "  - {fileID: 201}\n  - {fileID: 301}\n";
+    let base = edit(SCENE, "  - {fileID: 201}\n", LINKS);
+    let unlinked = edit(&base, "  - {fileID: 201}\n", "");
+    let moved = edit(
+        &unlinked,
+        "m_Father: {fileID: 101}",
+        "m_Father: {fileID: 0}",
+    );
+    let deleted = unlinked[..unlinked.find("--- !u!1 &200").unwrap()].to_owned();
+    for (ours, theirs, kept) in [
+        (&moved, &deleted, PickChoice::Yours),
+        (&deleted, &moved, PickChoice::Theirs),
+    ] {
+        let rows = analyzed(&base, ours, theirs).rows;
+        let object = rows.iter().find(|r| r.kind == RowKind::Object);
+        let object = object.unwrap_or_else(|| panic!("{rows:#?}"));
+        let result = merged(&base, ours, theirs, &[pick(&object.id, kept)]);
+        assert_eq!(result.text, moved);
+    }
+}
+
+#[test]
+fn a_key_written_twice_gets_a_row_for_each() {
+    let doc = |a: u32, b: u32| format!("--- !u!114 &1\nMonoBehaviour:\n  tag: {a}\n  tag: {b}\n");
+    let (base, ours, theirs) = (doc(1, 2), doc(3, 4), doc(5, 6));
+    let m = analyzed(&base, &ours, &theirs);
+    let ids: Vec<&str> = m.rows.iter().map(|r| r.id.as_str()).collect();
+    assert_eq!(ids, ["1/tag", "1/tag#1"]);
+    let picks = [
+        pick("1/tag", PickChoice::Yours),
+        pick("1/tag#1", PickChoice::Theirs),
+    ];
+    assert_eq!(merged(&base, &ours, &theirs, &picks).text, doc(3, 6));
 }
 
 /// Round-trips every Unity YAML file under `GITGUD_UNITY_CORPUS` (a Unity project).

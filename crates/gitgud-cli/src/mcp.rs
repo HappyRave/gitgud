@@ -22,14 +22,36 @@ const MAX_CONCURRENT_TOOLS: usize = 16;
 /// How long a read may go on once the input closed; a tool that writes always finishes.
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
 const WRITING_TOOLS: [&str; 4] = ["propose", "withdraw", "locks_lock", "locks_unlock"];
-const PROTOCOL_V1: &str = "2024-11-05";
-const PROTOCOL_V2: &str = "2025-06-18";
+/// The MCP versions spoken, the newest last: the one offered to a client that asks for another.
+const PROTOCOLS: [&str; 3] = ["2024-11-05", "2025-03-26", STRUCTURED_SINCE];
+/// The first version with `structuredContent`.
+const STRUCTURED_SINCE: &str = "2025-06-18";
 
-type ConfigStamp = Option<(SystemTime, u64)>;
+/// When a config file was written and its size; `None` for one that isn't there.
+type Stamp = Option<(SystemTime, u64)>;
+type Configs = Vec<(PathBuf, Stamp)>;
 
-fn config_stamp(repo: &Repo) -> ConfigStamp {
-    let meta = std::fs::metadata(repo.gix().common_dir().join("config")).ok()?;
+fn stamp(file: &Path) -> Stamp {
+    let meta = std::fs::metadata(file).ok()?;
     Some((meta.modified().ok()?, meta.len()))
+}
+
+/// Every config file `repo` was opened with, the machine's and the user's included, and
+/// those of its own that may appear.
+fn config_stamps(repo: &Repo) -> Configs {
+    let gix = repo.gix();
+    let mut files = vec![
+        gix.common_dir().join("config"),
+        gix.git_dir().join("config.worktree"),
+    ];
+    for section in gix.config_snapshot().plumbing().sections() {
+        if let Some(path) = &section.meta().path
+            && !files.contains(path)
+        {
+            files.push(path.clone());
+        }
+    }
+    files.into_iter().map(|f| (f.clone(), stamp(&f))).collect()
 }
 
 #[derive(Debug)]
@@ -39,10 +61,10 @@ struct JsonRpcReq {
     params: Value,
 }
 
-/// The repository a server answers for, kept open and refreshed when `.git/config` changes.
+/// The repository a server answers for, kept open and refreshed when a git config changes.
 pub(crate) struct Ctx {
     root: PathBuf,
-    repo: Mutex<(Arc<Repo>, ConfigStamp)>,
+    repo: Mutex<(Arc<Repo>, Configs)>,
     git: GitCli,
     structured_content: AtomicBool,
 }
@@ -50,11 +72,11 @@ pub(crate) struct Ctx {
 impl Ctx {
     pub(crate) fn open(repo_root: &Path) -> Result<Self, String> {
         let (opened, git) = crate::open_repo_and_git(repo_root)?;
-        let stamp = config_stamp(&opened);
+        let configs = config_stamps(&opened);
         let root = opened.root().to_owned();
         Ok(Self {
             root,
-            repo: Mutex::new((Arc::new(opened), stamp)),
+            repo: Mutex::new((Arc::new(opened), configs)),
             git,
             structured_content: AtomicBool::new(true),
         })
@@ -62,11 +84,10 @@ impl Ctx {
 
     fn repo(&self) -> Result<Arc<Repo>, String> {
         let mut guard = lock(&self.repo);
-        let now = config_stamp(&guard.0);
-        if now != guard.1 {
+        if guard.1.iter().any(|(file, was)| stamp(file) != *was) {
             let fresh = repo::open(&self.root).map_err(|e| e.to_string())?;
-            let fresh_stamp = config_stamp(&fresh);
-            *guard = (Arc::new(fresh), fresh_stamp);
+            let configs = config_stamps(&fresh);
+            *guard = (Arc::new(fresh), configs);
         } else {
             guard.0.invalidate_index_cache();
         }
@@ -266,13 +287,13 @@ fn handle_request(ctx: &Ctx, req: JsonRpcReq, cancel: &AtomicBool) -> Option<Val
 
     let reply = match req.method.as_str() {
         "initialize" => {
-            let negotiated = if req.params["protocolVersion"].as_str() == Some(PROTOCOL_V1) {
-                ctx.structured_content.store(false, Ordering::Release);
-                PROTOCOL_V1
-            } else {
-                ctx.structured_content.store(true, Ordering::Release);
-                PROTOCOL_V2
-            };
+            let asked = req.params["protocolVersion"].as_str();
+            let negotiated = PROTOCOLS
+                .into_iter()
+                .find(|known| asked == Some(known))
+                .unwrap_or(STRUCTURED_SINCE);
+            ctx.structured_content
+                .store(negotiated == STRUCTURED_SINCE, Ordering::Release);
             Ok(json!({
                 "protocolVersion": negotiated,
                 "capabilities": { "tools": {} },
@@ -302,7 +323,8 @@ fn call_tool(ctx: &Ctx, name: &str, args: &Value, cancel: &AtomicBool) -> Value 
             let mut result = json!({
                 "content": [{ "type": "text", "text": serde_json::to_string_pretty(&payload).unwrap_or_default() }],
             });
-            if ctx.structured_content.load(Ordering::Acquire) {
+            // The protocol wants an object there: a list is only in the text.
+            if payload.is_object() && ctx.structured_content.load(Ordering::Acquire) {
                 result["structuredContent"] = payload;
             }
             result
@@ -541,46 +563,59 @@ mod tests {
     }
 
     #[test]
-    fn protocol_version_gates_structured_content_and_refreshes_repo_on_config_change() {
+    fn the_protocol_version_agreed_on_decides_about_structured_content() {
         let repo = gitgud_git::testing::TestRepo::init();
         repo.write("a.txt", "a\n").commit_all("init");
         let ctx = Ctx::open(repo.path()).unwrap();
         let cancel = AtomicBool::new(false);
-
-        let init_v1 = handle_request(
-            &ctx,
-            JsonRpcReq {
+        for (asked, agreed, structured) in [
+            ("2024-11-05", "2024-11-05", false),
+            ("2025-03-26", "2025-03-26", false),
+            ("2025-06-18", "2025-06-18", true),
+            ("2099-01-01", "2025-06-18", true),
+        ] {
+            let req = JsonRpcReq {
                 id: Some(json!(1)),
                 method: "initialize".into(),
-                params: json!({ "protocolVersion": PROTOCOL_V1 }),
-            },
-            &cancel,
-        )
-        .unwrap();
-        assert_eq!(init_v1["result"]["protocolVersion"], PROTOCOL_V1);
-        let r1 = call_tool(&ctx, "log", &json!({ "limit": 1 }), &cancel);
-        assert!(r1.get("structuredContent").is_none());
+                params: json!({ "protocolVersion": asked }),
+            };
+            let reply = handle_request(&ctx, req, &cancel).unwrap();
+            assert_eq!(reply["result"]["protocolVersion"], agreed, "{asked}");
+            let status = call_tool(&ctx, "status", &json!({}), &cancel);
+            assert_eq!(
+                status["structuredContent"].is_object(),
+                structured,
+                "{asked}"
+            );
+            let log = call_tool(&ctx, "log", &json!({ "limit": 1 }), &cancel);
+            assert!(log.get("structuredContent").is_none(), "{asked}: a list");
+        }
+    }
 
-        let init_v2 = handle_request(
-            &ctx,
-            JsonRpcReq {
-                id: Some(json!(2)),
-                method: "initialize".into(),
-                params: json!({ "protocolVersion": PROTOCOL_V2 }),
-            },
-            &cancel,
-        )
-        .unwrap();
-        assert_eq!(init_v2["result"]["protocolVersion"], PROTOCOL_V2);
-        let r2 = call_tool(&ctx, "log", &json!({ "limit": 1 }), &cancel);
-        assert!(r2.get("structuredContent").is_some());
-
-        let before = Arc::as_ptr(&ctx.repo().unwrap());
-        let cfg = repo.path().join(".git/config");
-        let mut content = std::fs::read(&cfg).unwrap();
-        content.push(b'\n');
-        std::fs::write(&cfg, content).unwrap();
-        let after = Arc::as_ptr(&ctx.repo().unwrap());
-        assert_ne!(before, after, "config change must reopen repo");
+    #[test]
+    fn a_changed_git_config_reopens_the_repo() {
+        let repo = gitgud_git::testing::TestRepo::init();
+        let extra = repo.path().join("extra.config");
+        std::fs::write(&extra, "").unwrap();
+        repo.git(&["config", "include.path", extra.to_str().unwrap()]);
+        std::fs::write(&extra, "[core]\n\tabbrev = 9\n").unwrap();
+        let ctx = Ctx::open(repo.path()).unwrap();
+        let mut before = ctx.repo().unwrap();
+        assert!(
+            Arc::ptr_eq(&before, &ctx.repo().unwrap()),
+            "nothing changed"
+        );
+        for file in [
+            repo.path().join(".git/config"),
+            repo.path().join(".git/config.worktree"),
+            extra,
+        ] {
+            let mut content = std::fs::read(&file).unwrap_or_default();
+            content.push(b'\n');
+            std::fs::write(&file, content).unwrap();
+            let after = ctx.repo().unwrap();
+            assert!(!Arc::ptr_eq(&before, &after), "{}", file.display());
+            before = after;
+        }
     }
 }

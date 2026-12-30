@@ -101,6 +101,34 @@ describe("AudioViewer", () => {
     expect(onfetch).toHaveBeenCalledWith("before", meta.before);
   });
 
+  it("stops playing once its lanes are scrolled out of view", async () => {
+    const watched: Element[] = [];
+    let cross = (_: boolean) => {};
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(onchange: IntersectionObserverCallback) {
+          cross = (isIntersecting) => onchange([{ isIntersecting } as IntersectionObserverEntry], this as never);
+        }
+        observe(el: Element) {
+          watched.push(el);
+        }
+        disconnect() {}
+      },
+    );
+    mockCommands({ audio_info: () => sound() });
+    render(AudioViewer, { repoId: 1, path: "Audio/Horn.wav", before: null, after: DISK });
+    await screen.findByText("On disk · 2.00 s");
+    // An element with a box of its own: one drawn as `display: contents` never crosses anything.
+    expect(watched.map((el) => el.className)).toEqual([expect.stringContaining("lanes")]);
+
+    await fireEvent.click(screen.getByRole("button", { name: "Play" }));
+    cross(true);
+    expect(await screen.findByRole("button", { name: "Pause" })).toBeInTheDocument();
+    cross(false);
+    expect(await screen.findByRole("button", { name: "Play" })).toBeInTheDocument();
+  });
+
   it("says why a file can't be decoded", async () => {
     mockCommands({
       audio_info: () => {

@@ -78,6 +78,20 @@ export function isFindKey(event: KeyboardEvent): boolean {
   return event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey && event.key.toLowerCase() === "f";
 }
 
+/** Attached to a pane: Ctrl+F with focus inside goes to its own `field`, elsewhere it finds in the history. */
+export const findsIn = (field: () => { focus(): void } | null | undefined) => (pane: HTMLElement) => {
+  const onkeydown = (event: KeyboardEvent) => {
+    const to = isFindKey(event) ? field() : null;
+    if (to) {
+      event.preventDefault();
+      event.stopPropagation();
+      to.focus();
+    }
+  };
+  pane.addEventListener("keydown", onkeydown);
+  return () => pane.removeEventListener("keydown", onkeydown);
+};
+
 /** Ctrl+Shift+F fetches (spec §5); a modifier chord, so it works in text fields too. */
 export function isFetchKey(event: KeyboardEvent): boolean {
   return event.ctrlKey && event.shiftKey && !event.altKey && !event.metaKey && event.key.toLowerCase() === "f";

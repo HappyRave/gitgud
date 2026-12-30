@@ -365,39 +365,13 @@ pub fn open_external_url(url: &str) -> Result<(), Error> {
     spawn_os_open(std::ffi::OsStr::new(valid), "browser", true)
 }
 
-/// Extensions that execute code or open shell handlers directly when handed to the OS.
-const BLOCKED_OPEN_EXTS: &[&str] = &[
-    "exe", "bat", "cmd", "com", "pif", "scr", "msi", "msp", "mst", "ps1", "psm1", "psd1", "vbs",
-    "vbe", "js", "jse", "wsf", "wsh", "hta", "lnk", "url", "reg", "msc", "cpl", "jar", "inf",
-    "scf", "sh", "command", "app", "dmg", "pkg", "appimage", "desktop", "dll", "ocx",
-];
-
-fn is_blocked_open_extension(file: &Path) -> bool {
-    let Some(name) = file.file_name().and_then(|n| n.to_str()) else {
-        return false;
-    };
-    let clean = name.trim_end_matches(['.', ' ']);
-    let Some((_, ext)) = clean.rsplit_once('.') else {
-        return false;
-    };
-    BLOCKED_OPEN_EXTS
-        .iter()
-        .any(|blocked| ext.eq_ignore_ascii_case(blocked))
-}
-
 /// Opens `file` in the OS default application.
 ///
 /// # Errors
 /// [`Error::Refused`] for executable/script files or when the file cannot be opened.
 pub fn open_in_default_app(file: &Path) -> Result<(), Error> {
-    if is_blocked_open_extension(file) {
-        return Err(Error::Refused(format!(
-            "refusing to open executable or script file {} in its default app",
-            file.file_name()
-                .unwrap_or(file.as_os_str())
-                .to_string_lossy()
-        )));
-    }
+    let name = file.file_name().unwrap_or(file.as_os_str());
+    crate::open_copies::ensure_opens_safely(&name.to_string_lossy())?;
     #[cfg(windows)]
     let arg = std::ffi::OsString::from(quoted(file));
     #[cfg(not(windows))]
@@ -890,7 +864,7 @@ mod tests {
         assert!(reveal(dir.path(), dir.path()).program.is_absolute());
         assert_eq!(quoted(Path::new("C:\\")), "\"C:\\\\\"");
         assert_eq!(quoted(Path::new("C:\\work\\repo")), "\"C:\\work\\repo\"");
-        for bad in ["run.exe", "setup.BAT", "script.ps1", "drop.lnk", "x.vbs"] {
+        for bad in ["run.exe", "setup.BAT", "script.ps1", "drop.lnk", "x.py"] {
             let err = open_in_default_app(&dir.path().join(bad)).unwrap_err();
             assert!(matches!(err, Error::Refused(_)), "{bad}: {err:?}");
         }

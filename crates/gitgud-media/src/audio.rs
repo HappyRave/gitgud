@@ -173,15 +173,15 @@ fn decode(bytes: Vec<u8>, ext: &str, keep: bool) -> Result<Decoded, String> {
         }
         scratch.resize(buf.samples_interleaved(), 0.0);
         buf.copy_to_slice_interleaved(&mut scratch);
-        if let Some(m) = meter.as_mut() {
-            m.add_frames_f32(&scratch)
-                .map_err(|e| format!("can't measure loudness ({e})"))?;
-        }
         for s in &mut scratch {
             if !s.is_finite() {
                 *s = 0.0;
             }
             raw_peak = raw_peak.max(f64::from(*s).abs());
+        }
+        if let Some(m) = meter.as_mut() {
+            m.add_frames_f32(&scratch)
+                .map_err(|e| format!("can't measure loudness ({e})"))?;
         }
         for frame in scratch.chunks_exact(channels) {
             if in_block == 0 {
@@ -195,15 +195,6 @@ fn decode(bytes: Vec<u8>, ext: &str, keep: bool) -> Result<Decoded, String> {
                 p[1] = p[1].max(*s);
             }
             in_block = (in_block + 1) % BLOCK;
-        }
-        if in_block == 0 {
-            for b in &mut blocks {
-                if let Some(p) = b.last_mut()
-                    && (p[0] > p[1] || !p[0].is_finite() || !p[1].is_finite())
-                {
-                    *p = [0.0, 0.0];
-                }
-            }
         }
         let packet_frames = (scratch.len() / channels) as u64;
         frames = frames
@@ -357,6 +348,37 @@ mod tests {
         let quiet = read_audio(sine_wav(44_100, 1, 2.0, 0.25), "wav").unwrap();
         assert!(quiet.loudness_lufs.unwrap() < lufs - 5.0);
         assert!(read_audio(b"not audio at all".to_vec(), "wav").is_err());
+    }
+
+    /// `wav` as 32-bit float, its samples `odd` from the first on where given.
+    fn float_wav(wav: &[u8], odd: &[f32]) -> Vec<u8> {
+        let mut out = wav[..44].to_vec();
+        for (i, [lo, hi]) in wav[44..].as_chunks::<2>().0.iter().enumerate() {
+            let s = f32::from(i16::from_le_bytes([*lo, *hi])) / 32768.0;
+            out.extend_from_slice(&odd.get(i).copied().unwrap_or(s).to_le_bytes());
+        }
+        let rate = u32::from_le_bytes(out[24..28].try_into().unwrap());
+        let data_len = (out.len() - 44) as u32;
+        out[4..8].copy_from_slice(&(36 + data_len).to_le_bytes());
+        out[20..22].copy_from_slice(&3u16.to_le_bytes());
+        out[28..32].copy_from_slice(&(rate * 4).to_le_bytes());
+        out[32..34].copy_from_slice(&4u16.to_le_bytes());
+        out[34..36].copy_from_slice(&32u16.to_le_bytes());
+        out[40..44].copy_from_slice(&data_len.to_le_bytes());
+        out
+    }
+
+    #[test]
+    fn samples_that_are_no_number_count_as_silence() {
+        let wav = sine_wav(48_000, 1, 2.0, 0.5);
+        let clean = read_audio(float_wav(&wav, &[]), "wav").unwrap();
+        let odd = [f32::INFINITY, f32::NAN, f32::NEG_INFINITY];
+        let info = read_audio(float_wav(&wav, &odd), "wav").unwrap();
+        assert_eq!(info.frames, clean.frames);
+        let near = |a: Option<f64>, b: Option<f64>| (a.unwrap() - b.unwrap()).abs() < 0.1;
+        assert!(near(info.peak_dbfs, clean.peak_dbfs), "{info:?}");
+        assert!(near(info.loudness_lufs, clean.loudness_lufs));
+        assert!(info.peaks[0].iter().flatten().all(|p| p.is_finite()));
     }
 
     #[test]

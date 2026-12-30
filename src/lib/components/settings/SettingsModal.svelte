@@ -184,7 +184,7 @@
       jumping = false;
       return;
     }
-    const again = everOpened && (!prevOpen || repoId !== prevRepo);
+    const again = untrack(() => everOpened) && (!prevOpen || repoId !== prevRepo);
     everOpened = true;
     prevOpen = true;
     prevRepo = repoId;

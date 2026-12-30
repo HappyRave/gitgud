@@ -64,7 +64,7 @@ pub fn material_users(
         .into_iter()
         .map(|l| l.strip_suffix(".meta").map_or(l.clone(), str::to_owned))
         .collect();
-    users.sort_by_key(|p| (!p.ends_with(".prefab"), p.clone()));
+    users.sort_by_key(|p| (!p.to_ascii_lowercase().ends_with(".prefab"), p.clone()));
     users.truncate(MAX_USERS);
     Ok(users)
 }

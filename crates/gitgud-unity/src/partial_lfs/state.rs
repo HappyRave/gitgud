@@ -167,4 +167,28 @@ mod tests {
             ["PackA", "PackB"]
         );
     }
+
+    #[test]
+    fn saves_clean_paths_and_refuses_one_outside_the_repo() {
+        let repo = crate::testing::TestRepo::init();
+        let loaded = crate::repo::open(repo.path()).unwrap();
+        let kept = |paths: &[&str]| PartialState {
+            kept: paths.iter().map(|&p| p.into()).collect(),
+            ..PartialState::default()
+        };
+        save(
+            &loaded,
+            &kept(&[r"Assets\Boats", "./Assets/Boats/", " ", "Assets/A"]),
+        )
+        .unwrap();
+        let clean = kept(&["Assets/Boats", "Assets/A"]);
+        assert_eq!(load_state(&loaded).unwrap().unwrap(), clean);
+        for bad in ["../out", "--all", "C:/x"] {
+            assert!(
+                matches!(save(&loaded, &kept(&[bad])), Err(Error::Refused(_))),
+                "{bad}"
+            );
+        }
+        assert_eq!(load_state(&loaded).unwrap().unwrap(), clean);
+    }
 }

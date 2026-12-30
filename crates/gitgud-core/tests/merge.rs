@@ -661,6 +661,45 @@ fn undoing_the_merge_start_leaves_no_merge_behind() {
 }
 
 #[test]
+fn an_unsaved_property_merge_is_forgotten_by_every_action_that_ends_or_moves_the_merge() {
+    use gitgud_core::ops::ResetMode;
+    use gitgud_core::rebase::RebaseStep;
+    use gitgud_core::sequencer::SequencerStep;
+
+    let (repo, session, id) = diverged();
+    let forgets = |what: &str, act: &dyn Fn()| {
+        let draft = || session.get(id).unwrap().repo.draft("a.txt");
+        let open = session.get(id).unwrap().repo;
+        open.set_draft_raw("a.txt", Some(b"draft".to_vec()));
+        session.refresh(id).unwrap();
+        assert!(draft().is_some(), "a refresh keeps it before {what}");
+        act();
+        assert!(draft().is_none(), "{what}");
+    };
+    session.merge(id, "other").unwrap();
+    forgets("abort", &|| drop(session.merge_abort(id).unwrap()));
+    forgets("undo", &|| drop(session.undo(id).unwrap()));
+    forgets("redo", &|| drop(session.redo(id).unwrap()));
+    session.undo(id).unwrap();
+    session.resolve_side(id, "a.txt", Side::Yours).unwrap();
+    forgets("commit", &|| {
+        drop(session.merge_commit(id, "Merge").unwrap());
+    });
+    forgets("reset", &|| {
+        drop(session.reset(id, "HEAD~1", ResetMode::Hard).unwrap());
+    });
+    session.cherry_pick(id, "other").unwrap();
+    forgets("the end of a cherry-pick", &|| {
+        drop(session.sequencer_step(id, SequencerStep::Abort).unwrap());
+    });
+    session.rebase(id, "other").unwrap();
+    assert!(repo.path().join(".git/rebase-merge").exists());
+    forgets("the end of a rebase", &|| {
+        drop(session.rebase_step(id, RebaseStep::Abort).unwrap());
+    });
+}
+
+#[test]
 fn a_second_merge_is_refused_while_one_is_in_progress() {
     let (_repo, session, id) = diverged();
     session.merge(id, "other").unwrap();

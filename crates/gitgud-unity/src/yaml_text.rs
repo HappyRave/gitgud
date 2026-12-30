@@ -1,5 +1,7 @@
 use std::ops::Range;
 
+use crate::unity_scan::parse_doc_header;
+
 /// One `--- !u!<class_id> &<file_id>[ stripped]` document sliced zero-copy from Unity YAML.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct RawUnityDoc<'a> {
@@ -10,20 +12,6 @@ pub(crate) struct RawUnityDoc<'a> {
     pub body_range: Range<usize>,
 }
 
-/// Parses a `--- !u!<class_id> &<file_id>[ stripped]` header line without allocating.
-pub(crate) fn parse_doc_header_ref(line: &str) -> Option<(u32, &str, bool)> {
-    let rest = line.strip_prefix("--- !u!")?;
-    let (class_str, after_class) = rest.split_once(" &")?;
-    let class_id = class_str.parse::<u32>().ok()?;
-    let mut parts = after_class.split_whitespace();
-    let file_id = parts.next()?;
-    if file_id.is_empty() {
-        return None;
-    }
-    let stripped = parts.next() == Some("stripped");
-    Some((class_id, file_id, stripped))
-}
-
 /// Splits multi-document Unity YAML into zero-copy header + body byte ranges.
 pub(crate) fn split_unity_docs(text: &str) -> Vec<RawUnityDoc<'_>> {
     let mut docs = Vec::new();
@@ -31,7 +19,7 @@ pub(crate) fn split_unity_docs(text: &str) -> Vec<RawUnityDoc<'_>> {
     let mut at = 0;
     for line in text.split_inclusive('\n') {
         let trimmed = line.trim_end_matches(['\n', '\r']);
-        if let Some((class_id, file_id, stripped)) = parse_doc_header_ref(trimmed) {
+        if let Some((class_id, file_id, stripped)) = parse_doc_header(trimmed) {
             if let Some((prev_class, prev_id, prev_stripped, doc_start, body_start)) = cur.take() {
                 docs.push(RawUnityDoc {
                     class_id: prev_class,

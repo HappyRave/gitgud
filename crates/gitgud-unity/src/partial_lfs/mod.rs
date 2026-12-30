@@ -181,18 +181,19 @@ pub fn apply(
         return Ok(plan(git, repo, &PartialState::build(), cancel)?.0);
     };
     let clean_state = sanitize_state(raw_state)?;
+    let head = || repo.gix().head_id().ok().map(gix::Id::detach);
+    let planned_head = head();
     let (planned, wanted) = plan(git, repo, &clean_state, cancel)?;
     if planned.files.is_empty() {
         // Nothing in LFS: nothing to choose, and no config to leave behind.
         return Ok(planned);
     }
-    let planned_head = repo.gix().head_id().ok().map(gix::Id::detach);
-    let dehydrate: Vec<PlanFile> = planned
-        .files
-        .iter()
-        .filter(|f| f.on_disk && f.part == Part::Cloud)
-        .cloned()
-        .collect();
+    let unneeded = |plan: &LfsPlan| -> Vec<PlanFile> {
+        let mut files = plan.files.clone();
+        files.retain(|f| f.on_disk && f.part == Part::Cloud);
+        files
+    };
+    let dehydrate = unneeded(&planned);
     let ensure_unity_closed = |list: &[PlanFile]| {
         if !list.is_empty() && unity_open(repo) {
             return Err(Error::Refused(format!(
@@ -209,25 +210,26 @@ pub fn apply(
         save_state(repo, Some(&clean_state))?;
         want(git, repo, &planned, &wanted)
     })?;
+    // HEAD moved since the plan: what it uses is planned again.
+    let stale = std::cell::Cell::new(false);
     let free = || {
-        let current_head = repo.gix().head_id().ok().map(gix::Id::detach);
-        if current_head != planned_head {
-            let (fresh, _) = plan(git, repo, &clean_state, cancel)?;
-            let fresh_dehydrate: Vec<PlanFile> = fresh
-                .files
-                .iter()
-                .filter(|f| f.on_disk && f.part == Part::Cloud)
-                .cloned()
-                .collect();
-            ensure_unity_closed(&fresh_dehydrate)?;
-            let refs: Vec<&PlanFile> = fresh_dehydrate.iter().collect();
-            return to_pointers(git, repo, &refs);
+        if head() != planned_head {
+            stale.set(true);
+            return Ok(());
         }
         ensure_unity_closed(&dehydrate)?;
         let refs: Vec<&PlanFile> = dehydrate.iter().collect();
         to_pointers(git, repo, &refs)
     };
-    if let Err(err) = download(git, repo, Some(&wanted), alone, &free, on_progress, cancel) {
+    let downloaded = download(git, repo, Some(&wanted), alone, &free, on_progress, cancel);
+    let applied = downloaded.and_then(|()| {
+        if stale.get() {
+            apply(git, repo, state, alone, on_progress, cancel)
+        } else {
+            Ok(plan(git, repo, &clean_state, cancel)?.0)
+        }
+    });
+    if applied.is_err() {
         let restored = alone(&mut || {
             save_state(repo, prev_state.as_ref())?;
             match &prev_include {
@@ -238,9 +240,8 @@ pub fn apply(
         if let Err(e) = restored {
             eprintln!("gitgud: can't put the previous partial LFS choice back: {e}");
         }
-        return Err(err);
     }
-    Ok(plan(git, repo, &clean_state, cancel)?.0)
+    applied
 }
 
 /// Adds the scenes, prefabs and LFS files you changed to `state` for good, so they stay

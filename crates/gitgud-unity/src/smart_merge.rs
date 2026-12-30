@@ -527,4 +527,13 @@ mod tests {
             "{flagged:?}"
         );
     }
+
+    #[test]
+    fn a_path_with_a_percent_letter_is_passed_to_the_merge_tool_as_it_is() {
+        let sub = |tok| substitute_merge_tokens(tok, "C:/%A/base", "C:/%B/ours", "C:/%O/theirs");
+        assert_eq!(sub("%O"), "C:/%A/base");
+        assert_eq!(sub("--mine=%A"), "--mine=C:/%B/ours");
+        assert_eq!(sub("%A|%B"), "C:/%B/ours|C:/%O/theirs");
+        assert_eq!(sub("100%"), "100%");
+    }
 }

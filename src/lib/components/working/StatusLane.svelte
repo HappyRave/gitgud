@@ -18,6 +18,12 @@
   const top = $derived(notices[0] ?? null);
   const rest = $derived(notices.slice(1));
   const showList = $derived(open && rest.length > 0);
+  // A list whose notices are gone is closed: it takes no Escape, and the next notice doesn't open it.
+  $effect(() => {
+    if (rest.length === 0) {
+      open = false;
+    }
+  });
 </script>
 
 {#snippet notice(n: LaneNotice)}

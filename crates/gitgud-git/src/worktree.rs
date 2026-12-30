@@ -303,10 +303,14 @@ impl Repo {
         to_index: bool,
         build_patch: impl FnOnce(&Hunk, &[&[u8]]) -> Result<(Vec<u8>, bool), Error>,
     ) -> Result<(), Error> {
-        let v = self.versions(path, side)?;
-        let (Some(old), Some(new)) = (v.old, v.new) else {
+        let (Some(old), Some(new)) = self.versions_bounded(path, side, MAX_DIFF_BYTES)? else {
             return Err(Error::Refused(format!(
                 "{path} is new or deleted: stage or unstage the whole file"
+            )));
+        };
+        let (DiffBlob::Bytes(old), DiffBlob::Bytes(new)) = (old, new) else {
+            return Err(Error::Refused(format!(
+                "{path} is too big to split: stage or unstage the whole file"
             )));
         };
         if is_binary_or_lfs(&old) || is_binary_or_lfs(&new) {
@@ -414,16 +418,21 @@ impl Repo {
         }
     }
 
-    /// Returns every hunk (preserving exact line endings) along with its unified patch for `path` on `side`.
+    /// Returns every hunk (preserving exact line endings) along with its unified patch for `path` on `side`,
+    /// none for a binary file or one too big to diff.
     pub(crate) fn side_hunks_with_patches(
         &self,
         path: &str,
         side: Side,
     ) -> Result<Vec<(Hunk, Vec<u8>)>, Error> {
-        let v = self.versions(path, side)?;
-        let is_new = v.old.is_none();
-        let old = v.old.unwrap_or_default();
-        let new = v.new.unwrap_or_default();
+        let (old, new) = self.versions_bounded(path, side, MAX_DIFF_BYTES)?;
+        let is_new = old.is_none();
+        let empty = || DiffBlob::Bytes(Vec::new());
+        let (DiffBlob::Bytes(old), DiffBlob::Bytes(new)) =
+            (old.unwrap_or_else(empty), new.unwrap_or_else(empty))
+        else {
+            return Ok(Vec::new());
+        };
         if is_binary_or_lfs(&old) || is_binary_or_lfs(&new) {
             return Ok(Vec::new());
         }
@@ -806,6 +815,28 @@ mod tests {
         let text = String::from_utf8_lossy(&patches[0].1);
         assert!(text.contains("--- a/empty.txt\n"), "{text}");
         assert!(!text.contains("/dev/null"), "{text}");
+    }
+
+    #[test]
+    fn a_file_too_big_to_diff_has_no_hunks_and_is_staged_whole() {
+        let repo = crate::testing::TestRepo::init();
+        repo.write("big.txt", "a\n").commit_all("small");
+        repo.write("big.txt", &"b\n".repeat(MAX_DIFF_BYTES / 2 + 1));
+        let opened = crate::repo::open(repo.path()).unwrap();
+        let hunks = opened
+            .side_hunks_with_patches("big.txt", Side::Unstaged)
+            .unwrap();
+        assert!(hunks.is_empty());
+        let hunk = HunkHeader {
+            old_start: 1,
+            old_lines: 1,
+            new_start: 1,
+            new_lines: 1,
+        };
+        let err = opened
+            .stage_hunk(&crate::testing::cli(), "big.txt", hunk)
+            .unwrap_err();
+        assert!(err.to_string().contains("too big"), "{err}");
     }
 
     #[test]

@@ -4,6 +4,7 @@ import { clearDraft } from "$lib/changes/commitMessages";
 import { ProposedMessages } from "$lib/changes/proposedMessages.svelte";
 import { type Failure, failure } from "$lib/failure";
 import { jobCenter } from "$lib/jobs/center.svelte";
+import { forgetPictures } from "$lib/lfs/clayCache";
 import {
   closeRepo,
   openRepo,
@@ -334,8 +335,9 @@ export class RepoSession {
   /**
    * A fetch, pull or push: outside the write queue, cancellable, queued by the backend behind
    * the repo's running one. `run` returns the notice, or `null` when the repo changed meanwhile.
+   * `name`: what its Retry button and its cancelled notice call it.
    */
-  async network(op: TaskOp, run: (id: number) => Promise<string | null>): Promise<boolean> {
+  async network(op: TaskOp, run: (id: number) => Promise<string | null>, name = opLabel[op]): Promise<boolean> {
     if (this.#destroyed || !this.opened) {
       return false;
     }
@@ -351,7 +353,7 @@ export class RepoSession {
       }
       return true;
     } catch (err) {
-      this.failed(op, err, () => void this.network(op, run));
+      this.failed(op, err, () => void this.network(op, run, name), name);
       return false;
     } finally {
       this.#drainDeferredRefresh();
@@ -359,21 +361,21 @@ export class RepoSession {
   }
 
   /** Shows a network run's error with a way to `retry` it; a cancelled one only says so. */
-  failed(op: TaskOp, err: unknown, retry: () => void) {
-    const error = this.#showStopped(op, err);
+  failed(op: TaskOp, err: unknown, retry: () => void, name = opLabel[op]) {
+    const error = this.#showStopped(name, err);
     if (error) {
-      this.#failed = { error, retry: { label: op === "lfs" ? "Retry download" : `Retry ${op}`, run: retry } };
+      this.#failed = { error, retry: { label: op === "lfs" ? "Retry download" : `Retry ${name.toLowerCase()}`, run: retry } };
     }
   }
 
   /** The error now in the banner; null when the run was cancelled, or the tab is gone. */
-  #showStopped(op: TaskOp, err: unknown): Failure | null {
+  #showStopped(name: string, err: unknown): Failure | null {
     if (this.#destroyed) {
       return null;
     }
     const error = failure(err);
     if (error.kind === "cancelled") {
-      this.notice = `${opLabel[op]} cancelled`;
+      this.notice = `${name} cancelled`;
       return null;
     }
     this.error = error;
@@ -394,7 +396,7 @@ export class RepoSession {
     try {
       return await this.#network("lfs", run);
     } catch (err) {
-      this.#showStopped("lfs", err);
+      this.#showStopped(opLabel.lfs, err);
       throw err;
     } finally {
       this.#drainDeferredRefresh();
@@ -537,6 +539,7 @@ export class RepoSession {
 
   #close(id: number) {
     forgetRevisionFilter(id);
+    forgetPictures(id);
     closeRepo(id).catch((err) => console.error("close repo:", err));
   }
 }

@@ -272,39 +272,21 @@ fn app_with_library<R: Runtime>(builder: Builder<R>, library: Option<LibraryStor
         .manage(updater::PendingUpdate::default())
         .register_asynchronous_uri_scheme_protocol("gitgud", move |ctx, request, responder| {
             let app = ctx.app_handle().clone();
-            let uri = request.uri().to_string();
-            let method = request.method().to_string();
-            let range = request
-                .headers()
-                .get(tauri::http::header::RANGE)
-                .and_then(|v| v.to_str().ok())
-                .map(str::to_owned);
-            let origin = request
-                .headers()
-                .get(tauri::http::header::ORIGIN)
-                .and_then(|v| v.to_str().ok())
-                .map(str::to_owned);
-            let body = request.into_body();
-            let arrived = std::time::Instant::now();
-            let (route_uri, asker) = (uri.clone(), origin.clone());
-            let responder = std::sync::Arc::new(std::sync::Mutex::new(Some(responder)));
-            let worker_responder = responder.clone();
-            if !protocol_pool.spawn_for(&route_uri, move || {
-                if let Some(r) = gitgud_core::sync::lock(&worker_responder).take() {
-                    r.respond(protocol::respond_timed(
-                        &app.state::<Session>(),
-                        &method,
-                        &uri,
-                        range.as_deref(),
-                        origin.as_deref(),
-                        &body,
-                        arrived,
-                    ));
-                }
-            }) && let Some(r) = gitgud_core::sync::lock(&responder).take()
-            {
-                r.respond(protocol::service_unavailable(asker.as_deref()));
-            }
+            let (parts, body) = request.into_parts();
+            let header = |name| Some(parts.headers.get(name)?.to_str().ok()?.to_owned());
+            let asked = protocol::Asked {
+                method: parts.method.to_string(),
+                uri: parts.uri.to_string(),
+                range: header(tauri::http::header::RANGE),
+                origin: header(tauri::http::header::ORIGIN),
+                body,
+                arrived: std::time::Instant::now(),
+            };
+            protocol_pool.serve(
+                asked,
+                move |asked, download| protocol::answer(&app.state::<Session>(), asked, download),
+                move |reply| responder.respond(reply),
+            );
         })
         .invoke_handler(specta_builder::<R>().invoke_handler())
 }

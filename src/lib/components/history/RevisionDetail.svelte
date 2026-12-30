@@ -1,9 +1,9 @@
 <script lang="ts">
   import { onMount, tick, type Snippet } from "svelte";
   import type { CommitDetail, FileDiff, FileStat, UnityYamlDiff } from "$lib/api";
-  import { chipCounts, revisionEntries, revisionList, visibleFiles, type ChangesView, type Row } from "$lib/changes/rows";
+  import { chipCounts, foldersDownTo, revisionEntries, revisionList, visibleFiles, type ChangesView, type Row } from "$lib/changes/rows";
   import { revisionFilterFor } from "$lib/changes/state.svelte";
-  import { inTextField, isFindKey } from "$lib/keys";
+  import { findsIn, inTextField } from "$lib/keys";
   import { launchItems } from "$lib/launch";
   import type { ModelSide } from "$lib/model/open";
   import { clampList, commitListsHeight, SPLIT_PX } from "$lib/changes/inspector";
@@ -171,29 +171,9 @@
       filter.setFold(row.key, !row.open);
       return;
     }
-    const pane = row.key.slice(0, -row.path.length);
-    const openKeys = new Set([row.key]);
-    for (const path of paths) {
-      for (let at = path.indexOf("/", row.path.length + 1); at > 0; at = path.indexOf("/", at + 1)) {
-        openKeys.add(pane + path.slice(0, at));
-      }
-    }
-    filter.openFolds(openKeys);
+    filter.openFolds(foldersDownTo(row, paths));
     const inside = new Set(paths);
     applyPicks(applyFolderClick(order, currentPicks(), order.filter((f) => inside.has(f.path)), mods));
-  }
-
-  /** Ctrl+F with focus in the details filters their files; elsewhere it finds in the history. */
-  function filterKey(el: HTMLElement) {
-    const onkey = (e: KeyboardEvent) => {
-      if (isFindKey(e) && bar) {
-        e.preventDefault();
-        e.stopPropagation();
-        bar.focus();
-      }
-    };
-    el.addEventListener("keydown", onkey);
-    return () => el.removeEventListener("keydown", onkey);
   }
 
   function compareItems(path: string): MenuItem[] {
@@ -260,7 +240,7 @@
   class:open={overList}
   bind:this={detailEl}
   aria-label={kind}
-  {@attach filterKey}
+  {@attach findsIn(() => bar)}
 >
   <div class="ph">
     {kind} <span class="ct">· {tag}</span>

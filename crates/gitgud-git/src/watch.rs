@@ -263,24 +263,29 @@ impl RepoWatcher {
             dirty: dirty.clone(),
             held: held.clone(),
         };
-        let handler_tx = tx.clone();
+        // Asking the ignore rules can read files: the OS thread only notes what came, or its
+        // buffer overflows in a storm. The router stops with the watcher, which holds the sender.
+        let (seen_tx, seen_rx) = mpsc::channel();
+        let router_tx = tx.clone();
+        let router_pause = pause.clone();
+        std::thread::Builder::new()
+            .name("gitgud-watch-route".into())
+            .spawn(move || {
+                for (event, p) in seen_rx {
+                    filter.take(event, &router_tx, p);
+                    let after = *lock(&router_pause);
+                    if (p.paused > 0 && after.paused == 0)
+                        || (p.checking_refs > 0 && after.checking_refs == 0)
+                    {
+                        let _ = router_tx.send(Msg::PauseEnded);
+                    }
+                }
+            })
+            .map_err(read_err)?;
         let handler_pause = pause.clone();
         let handler = move |event: notify::Result<Event>| {
             let p = *lock(&handler_pause);
-            match event {
-                Ok(event) => filter.route(&event, &handler_tx, p),
-                Err(e) => {
-                    eprintln!("gitgud: watching {} failed: {e}", filter.root.display());
-                    filter.mark_full();
-                    filter.report(&handler_tx, p.paused > 0);
-                }
-            }
-            let after = *lock(&handler_pause);
-            if (p.paused > 0 && after.paused == 0)
-                || (p.checking_refs > 0 && after.checking_refs == 0)
-            {
-                let _ = handler_tx.send(Msg::PauseEnded);
-            }
+            let _ = seen_tx.send((event, p));
         };
         let watcher = Arc::new(Mutex::new(
             notify::recommended_watcher(handler).map_err(read_err)?,
@@ -448,6 +453,17 @@ impl Filter {
 
     fn mark_path(&self, path: String) {
         lock(&self.dirty).mark_path(path);
+    }
+
+    fn take(&mut self, event: notify::Result<Event>, tx: &Sender<Msg>, p: PauseState) {
+        match event {
+            Ok(event) => self.route(&event, tx, p),
+            Err(e) => {
+                eprintln!("gitgud: watching {} failed: {e}", self.root.display());
+                self.mark_full();
+                self.report(tx, p.paused > 0);
+            }
+        }
     }
 
     fn route(&mut self, event: &Event, tx: &Sender<Msg>, p: PauseState) {

@@ -38,7 +38,7 @@ export class RepoNavigation {
   selectedRow = $state<number | null>(null);
   selectedCommit = $derived(detailCommit(this.detail));
   selectedFile = $state<{ path: string; side: Side } | null>(null);
-  comparing = $state<{ a: ComparePoint; b: ComparePoint; file: string | null; key: number } | null>(null);
+  comparing = $state.raw<{ a: ComparePoint; b: ComparePoint; file: string | null; key: number } | null>(null);
   rowMenu = $state<{ row: Row; x: number; y: number } | null>(null);
   checkoutMenu = $state.raw<OpenMenu | null>(null);
   ask = $state<Ask | null>(null);
@@ -53,8 +53,8 @@ export class RepoNavigation {
 
   private compareKey = 0;
   private keepSeq = 0;
-  private inspectSeq = 0;
-  private revealSeq = 0;
+  /** Bumped by whatever picks a row or asks for one, so an older ask's answer doesn't move the selection. */
+  private pickSeq = 0;
 
   constructor(private readonly deps: RepoNavigationDeps) {}
 
@@ -207,20 +207,20 @@ export class RepoNavigation {
     const { session } = this.deps;
     this.inspector = "working";
     this.detail = { kind: "commit", id: commitId };
+    const mine = ++this.pickSeq;
     if (!session.opened) {
       return;
     }
     const id = session.opened.id;
-    const mine = ++this.inspectSeq;
     // The graph scrolls to it and selects it too; a commit the graph doesn't show stays open unselected.
     graphRowOf(id, commitId).then(
       (row) => {
-        if (mine === this.inspectSeq && row != null && session.current(id) && this.selectedCommit === commitId) {
+        if (mine === this.pickSeq && row != null && session.current(id) && this.selectedCommit === commitId) {
           this.deps.revealRow(row);
         }
       },
       (err) => {
-        if (mine === this.inspectSeq) {
+        if (mine === this.pickSeq) {
           console.error("find the picked commit:", err);
         }
       },
@@ -236,6 +236,7 @@ export class RepoNavigation {
 
   /** `focus`: the control of its view to go to. */
   showProposal = (id: string, focus?: ProposalFocus) => {
+    this.pickSeq++;
     this.deps.edits.done = null;
     this.inspector = "working";
     this.detail = { kind: "proposal", id, focus };
@@ -250,10 +251,10 @@ export class RepoNavigation {
     }
     this.sideOpen = false;
     this.shownPane = "history";
-    const mine = ++this.revealSeq;
+    const mine = ++this.pickSeq;
     graphRowOf(id, commitId).then(
       (row) => {
-        if (mine === this.revealSeq && session.current(id)) {
+        if (mine === this.pickSeq && session.current(id)) {
           if (row == null) {
             session.notice = "It isn't in the history";
           } else {
@@ -262,7 +263,7 @@ export class RepoNavigation {
         }
       },
       (err) => {
-        if (mine === this.revealSeq) {
+        if (mine === this.pickSeq) {
           session.reportError(err);
         }
       },
@@ -279,6 +280,7 @@ export class RepoNavigation {
   selectTagFromDrawer = this.fromDrawer((id: string) => this.inspectCommit(id));
   selectProposalFromDrawer = this.fromDrawer((id: string) => this.showProposal(id));
   selectStashFromDrawer = this.fromDrawer(({ id, index }: StashRef) => {
+    this.pickSeq++;
     this.detail = { kind: "stash", id, index };
     this.deps.edits.done = null;
   });
@@ -293,6 +295,7 @@ export class RepoNavigation {
     if (this.deps.edits.planning) {
       return;
     }
+    this.pickSeq++;
     if (row?.proposal) {
       this.detail = { kind: "proposal", id: row.proposal };
     } else if (row?.stash != null) {

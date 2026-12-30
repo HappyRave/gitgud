@@ -208,6 +208,18 @@ describe("CompareView", () => {
     await vi.waitFor(() => expect(calls.filter((c) => c.cmd === "compare").at(-1)?.args).toMatchObject({ b: { kind: "rev", rev: "1a2b3c4" } }));
   });
 
+  it("Escape closes an open side's list first, even with the focus on its button", async () => {
+    const { onclose } = setup();
+    await screen.findByText("feature: a");
+    const button = screen.getByRole("button", { name: "A: main" });
+    await fireEvent.click(button);
+    await fireEvent.keyDown(button, { key: "Escape" });
+    expect(screen.queryByRole("listbox", { name: "A side" })).toBeNull();
+    expect(onclose).not.toHaveBeenCalled();
+    await fireEvent.keyDown(button, { key: "Escape" });
+    expect(onclose).toHaveBeenCalled();
+  });
+
   it("lists the refs the tab read, and says what it couldn't read", async () => {
     const branch = (name: string) => ({ name, current: false, upstream: null, ahead: 0, behind: 0 });
     setup({}, { refs: { ...REFS, branches: { local: [branch("main"), branch("made-meanwhile")], remotes: [], fetched: null }, error: "bad stash ref" } });

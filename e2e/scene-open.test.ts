@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { launchApp } from "./app.ts";
 import { TestRepo } from "./repo.ts";
 import { box, UNITY_HEADER } from "./unity.ts";
+import { until } from "./wait.ts";
 
 const WAIT = { timeout: 30_000 };
 
@@ -41,7 +42,7 @@ test("a big scene is built once per side: the card's warm-up and the opening sha
   await page.getByRole("application", { name: "3D preview of Assets/Gun.prefab" }).waitFor(WAIT);
   await files.getByRole("button", { name: /Big\.unity/ }).click();
   await page.getByRole("button", { name: "Open in 3D" }).waitFor(WAIT);
-  await page.waitForTimeout(1500);
+  await until(() => sceneInfos === 2, "the card's warm-up of both sides");
   await page.getByRole("button", { name: "Open in 3D" }).click();
   await page.getByRole("application", { name: "3D preview of Assets/Scenes/Big.unity" }).waitFor(WAIT);
   await page.locator(".fbar").getByText(/ objects · /).waitFor(WAIT);

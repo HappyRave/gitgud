@@ -679,6 +679,31 @@ mod tests {
     }
 
     #[test]
+    fn columns_with_the_same_name_are_compared_each_with_its_own() {
+        let before = csv("id,name,name\n1,Skiff,Fast\n");
+        let changed = &diff_tables(Some(&before), &csv("id,name,name\n1,Skiff,Slow\n"))[0];
+        assert_eq!(changed.changed_cells, 1);
+        assert_eq!(
+            changed.rows[0].cells[1..],
+            [
+                [Some("Skiff".into()), Some("Skiff".into())],
+                [Some("Fast".into()), Some("Slow".into())]
+            ]
+        );
+        let one = csv("id,name\n1,Skiff\n");
+        let added = &diff_tables(Some(&one), &before)[0];
+        assert_eq!(
+            (added.added_columns.as_slice(), added.changed),
+            (&["name".to_owned()][..], 0)
+        );
+        let removed = &diff_tables(Some(&before), &one)[0];
+        assert_eq!(
+            (removed.removed_columns.as_slice(), removed.changed),
+            (&["name".to_owned()][..], 0)
+        );
+    }
+
+    #[test]
     fn matches_rows_by_id_so_a_reorder_is_no_change() {
         let before = csv("id,name,speed\nskiff,Skiff,12\ntug,Tug,7\nraft,Raft,4\n");
         let after = csv("id,name,speed\ntug,Tug,7\nskiff,Skiff,13.5\nfoil,Hydrofoil,22\n");

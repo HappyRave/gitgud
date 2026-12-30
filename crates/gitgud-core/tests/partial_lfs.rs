@@ -865,6 +865,34 @@ fn files_stage_and_commit_while_lfs_files_download() {
 }
 
 #[test]
+fn a_commit_during_the_download_brings_what_it_uses_too() {
+    let (_origin, _bare, clone, session, id) = partial_clone();
+    let held = held_transfers(&clone);
+
+    std::thread::scope(|s| {
+        let download = s.spawn(|| session.lfs_partial_apply(id, Some(PartialState::build())));
+        wait_for(&held.path().join("started"));
+        let settings = "ProjectSettings/EditorBuildSettings.asset";
+        let both = read(&clone, settings).replace("enabled: 0", "enabled: 1");
+        clone.write(settings, &both);
+        session.stage(id, &[settings.into()]).unwrap();
+        session
+            .commit_with(
+                id,
+                "both scenes",
+                gitgud_core::ops::CommitOptions::default(),
+            )
+            .unwrap();
+        std::fs::write(held.path().join("go"), "").unwrap();
+        let plan = download.join().unwrap().unwrap();
+        assert_eq!(plan.to_download.files, 0);
+    });
+
+    assert_eq!(read(&clone, "Assets/Old.png"), "old pixels");
+    assert!(is_pointer(&clone, "Assets/Pack/Unused.png"));
+}
+
+#[test]
 fn an_object_the_server_lost_doesnt_keep_the_others_away() {
     let (_origin, bare, clone, session, id) = partial_clone();
     let hull = clone.git(&["show", "HEAD:Assets/Hull.png"]);

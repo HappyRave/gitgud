@@ -14,5 +14,6 @@ describe("wordRanges", () => {
     const root = document.createElement("div");
     root.textContent = "Push";
     expect(wordRanges(root, [])).toEqual([]);
+    expect(wordRanges(root, [""])).toEqual([]);
   });
 });

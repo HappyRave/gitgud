@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { UpdateInfo } from "$lib/api";
 import { prefs } from "$lib/prefs.svelte";
 import { mockCommands } from "$lib/test/ipc";
-import { checkForUpdates, dismissOffer, scheduleUpdateChecks, skipOffer, updates } from "./updates.svelte";
+import { checkForUpdates, chooseChannel, dismissOffer, offerGoingBack, scheduleUpdateChecks, skipOffer, updates } from "./updates.svelte";
 
 const OFFER: UpdateInfo = {
   version: "0.2.0",
@@ -108,6 +108,61 @@ describe("update checks", () => {
     expect(calls).toHaveLength(1);
     await checkForUpdates(true);
     expect(calls).toHaveLength(2);
+  });
+
+  describe("asked for while another check runs", () => {
+    const DEV: UpdateInfo = { ...OFFER, version: "0.3.0-dev.4", channel: "dev" };
+    const OLDER: UpdateInfo = { ...OFFER, version: "0.1.0", older: true };
+
+    /** Every check waits; `answer(i, …)` settles the i-th one. */
+    function held() {
+      const answers: ((found: UpdateInfo | null) => void)[] = [];
+      const calls = mockCommands({ update_check: () => new Promise<UpdateInfo | null>((resolve) => answers.push(resolve)) });
+      const answer = async (i: number, found: UpdateInfo | null) => {
+        await vi.waitFor(() => expect(answers.length).toBeGreaterThan(i));
+        answers[i](found);
+      };
+      return { calls, answer };
+    }
+
+    it("choosing a channel checks it at once, and the older answer is dropped", async () => {
+      const { calls, answer } = held();
+      const quiet = checkForUpdates(false);
+      const chosen = chooseChannel("dev");
+      await answer(1, DEV);
+      await chosen;
+      expect(calls.map((c) => c.args)).toMatchObject([{ manual: false, channel: "release" }, { manual: true, channel: "dev" }]);
+      expect(updates.offer).toEqual(DEV);
+      expect(updates.checking).toBe(false);
+
+      await answer(0, OFFER);
+      await quiet;
+      expect(updates.offer).toEqual(DEV);
+    });
+
+    it("going back offers the older release, not what a running check finds", async () => {
+      const { answer } = held();
+      const quiet = checkForUpdates(false);
+      const back = offerGoingBack();
+      await answer(0, OFFER);
+      await quiet;
+      expect(updates.offer).toBeNull();
+      expect(updates.checking).toBe(true);
+      await answer(1, OLDER);
+      await back;
+      expect(updates.offer).toEqual(OLDER);
+      expect(updates.checking).toBe(false);
+    });
+
+    it("a timed check doesn't start beside one you asked for", async () => {
+      const { calls, answer } = held();
+      const asked = checkForUpdates(true);
+      await checkForUpdates(false);
+      await answer(0, null);
+      await asked;
+      expect(calls).toHaveLength(1);
+      expect(updates.result).toBe("gitgud is up to date.");
+    });
   });
 
   it("a startup check only logs its error", async () => {

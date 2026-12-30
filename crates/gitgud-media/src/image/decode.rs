@@ -212,6 +212,13 @@ pub(super) fn decode_psd_to_rgba(data: &[u8]) -> Result<RgbaImage, String> {
                 lens.push(u16::from_be_bytes([data[b], data[b + 1]]) as usize);
             }
             pos += row_count * 2;
+            let packed: usize = lens.iter().sum();
+            if packed > data.len() - pos {
+                return Err("truncated PackBits scanline".into());
+            }
+            if plane_bytes.saturating_mul(channels) > packed.saturating_mul(128) {
+                return Err("truncated: too little data for its dimensions".into());
+            }
             lens
         }
         _ => return Err(format!("unsupported PSD compression {compression}")),
@@ -240,9 +247,6 @@ pub(super) fn decode_psd_to_rgba(data: &[u8]) -> Result<RgbaImage, String> {
             for c in 0..channels {
                 for y in 0..height as usize {
                     let len = line_lens[c * height as usize + y];
-                    if pos + len > data.len() {
-                        return Err("truncated PackBits scanline".into());
-                    }
                     let scan = &data[pos..pos + len];
                     pos += len;
                     if c < used_channels {
@@ -331,26 +335,12 @@ fn check_reader_dimensions(data: &[u8], format: ImageFormat) -> Result<(), Strin
     checked_dimensions(ImageReader::with_format(Cursor::new(data), format)).map(drop)
 }
 
-fn image_limits() -> image::Limits {
-    let mut limits = image::Limits::default();
-    limits.max_alloc = Some((MAX_PIXELS as u64).saturating_mul(16));
-    limits
-}
-
-fn limited_reader(data: &[u8], format: ImageFormat) -> ImageReader<Cursor<&[u8]>> {
-    let mut reader = ImageReader::with_format(Cursor::new(data), format);
-    reader.limits(image_limits());
-    reader
-}
-
 pub(super) fn decode_hdr_format_to_rgba(
     data: &[u8],
     format: ImageFormat,
 ) -> Result<RgbaImage, String> {
     check_reader_dimensions(data, format)?;
-    let dyn_img = limited_reader(data, format)
-        .decode()
-        .map_err(|e| e.to_string())?;
+    let dyn_img = image::load_from_memory_with_format(data, format).map_err(|e| e.to_string())?;
     let rgba32f = dyn_img.into_rgba32f();
     let (w, h) = (rgba32f.width(), rgba32f.height());
     let rgba = tonemap_rgba32f_to_rgba8(rgba32f.as_raw());
@@ -359,9 +349,8 @@ pub(super) fn decode_hdr_format_to_rgba(
 
 pub(super) fn decode_tiff_to_rgba(data: &[u8]) -> Result<RgbaImage, String> {
     check_reader_dimensions(data, ImageFormat::Tiff)?;
-    let dyn_img = limited_reader(data, ImageFormat::Tiff)
-        .decode()
-        .map_err(|e| e.to_string())?;
+    let dyn_img =
+        image::load_from_memory_with_format(data, ImageFormat::Tiff).map_err(|e| e.to_string())?;
     Ok(dyn_img.into_rgba8())
 }
 

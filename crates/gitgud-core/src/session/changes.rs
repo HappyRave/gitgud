@@ -69,18 +69,11 @@ impl Session {
         message: Option<&str>,
         paths: &[String],
     ) -> Result<Opened, Error> {
-        self.write_with_paths(id, "Stash", |open, git| {
-            let status = open.repo.status_of(&with_meta_partners(paths))?;
-            let (paths, _) = unity::expand_meta_pairs_for(&status, paths, unity::MetaPairMode::Any);
-            let action = label_paths("Stash", &paths);
-            OpLog::for_repo(&open.repo).record_destructive(
-                &open.repo,
-                git,
-                &action,
-                &paths,
-                || open.repo.stash_files(git, message, &paths),
-            )?;
-            Ok((action, paths))
+        let mode = unity::MetaPairMode::Any;
+        self.write_files(id, "Stash", mode, paths, |open, git, action, files| {
+            OpLog::for_repo(&open.repo).record_destructive(&open.repo, git, action, files, || {
+                open.repo.stash_files(git, message, files)
+            })
         })
     }
 

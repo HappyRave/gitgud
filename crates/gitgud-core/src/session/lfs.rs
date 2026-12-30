@@ -379,19 +379,22 @@ impl Session {
     }
 
     /// `stored` (file `path` as git stores it) with its LFS object in place, downloaded
-    /// first when it is up to the auto-fetch limit.
+    /// first when it is up to the auto-fetch limit and `fetch` allows.
     ///
     /// # Errors
-    /// As [`Session::fetch_pointed`]; [`Error::Refused`] when the object is bigger and
-    /// not downloaded.
+    /// As [`Session::fetch_pointed`]; [`Error::NotDownloaded`] when the object isn't here
+    /// after that.
     pub(super) fn resolve_stored(
         &self,
         id: u32,
         repo: &Repo,
         path: &str,
         stored: Vec<u8>,
+        fetch: bool,
     ) -> Result<Vec<u8>, Error> {
-        self.fetch_pointed(id, repo, path, &stored)?;
+        if fetch {
+            self.fetch_pointed(id, repo, path, &stored)?;
+        }
         repo.lfs_resolve_with_fetch(None, path, stored, lfs::AUTO_FETCH_MAX_BYTES)
     }
 

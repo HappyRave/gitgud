@@ -26,7 +26,9 @@ describe("viewer routing", () => {
     expect(viewerFor("Audio/horn.wav")).toBe("audio");
     expect(viewerFor("Docs/GDD.pdf")).toBe("pdf");
     expect(viewerFor("UI/Display.woff2")).toBe("font");
+    expect(["a.aifc", "a.caf"].map(viewerFor)).toEqual(["audio", "audio"]);
     expect(viewerFor("README.md")).toBeNull();
+    expect(["json", "Tools/mp4", "Art.fbx/LICENSE", "Art.fbx\\wav"].map(viewerFor)).toEqual([null, null, null, null]);
     expect(metaTarget("a/b.wav.meta")).toBe("a/b.wav");
     expect(metaTarget("a/b.wav")).toBeNull();
   });

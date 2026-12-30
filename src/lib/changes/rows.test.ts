@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Entry, FileStat, Status } from "$lib/api";
 import { parseFilter } from "./filter";
-import { chipCounts, foldMetas, NO_STATS, paneLists, revisionEntries, revisionList, visibleFiles, type PaneOptions, type Row } from "./rows";
+import { chipCounts, foldersDownTo, foldMetas, NO_STATS, paneLists, revisionEntries, revisionList, visibleFiles, type PaneOptions, type Row } from "./rows";
 
 const mod = (path: string, index: Entry["index"] = null): Entry => ({ path, kind: "tracked", index, worktree: "modified" });
 const staged = (path: string): Entry => ({ path, kind: "tracked", index: "modified", worktree: null });
@@ -73,6 +73,36 @@ describe("working-copy rows", () => {
 
     const opened = paneLists(s, "changes", opts({ stats, folds: new Map([["changes:Shaders", true], ["changes:Code", false]]) }))[0];
     expect(draw(opened.rows)).toEqual(["Code/ 2 (folded)", "Shaders/ 2", "  a.shader", "  b.hlsl"]);
+  });
+
+  it("gives each folder's row the files under it, .metas and nested folders included, folded or not", () => {
+    const s = status([
+      mod("A/One/x.cs"),
+      mod("A/z.cs"),
+      fresh("A/Two.meta"),
+      fresh("A/Two/y.cs"),
+      fresh("A/Two/y.cs.meta"),
+      mod("B/b.cs"),
+      mod("A/One/Deep/w.cs"),
+    ]);
+    const stats = { staged: new Map(), unstaged: new Map([stat("A/One/Deep/w.cs", 3, 1), stat("A/z.cs", 1, 0), stat("B/b.cs", 9, 9)].map((f) => [f.path, f])) };
+    for (const folds of [new Map(), new Map([["changes:A", false]])]) {
+      const dirs = paneLists(s, "changes", opts({ stats, folds }))[0].rows.flatMap((r) => (r.kind === "dir" ? [r] : []));
+      const a = dirs.find((d) => d.path === "A")!;
+      expect([...a.paths].sort()).toEqual(["A/One/Deep/w.cs", "A/One/x.cs", "A/Two.meta", "A/Two/y.cs", "A/Two/y.cs.meta", "A/z.cs"]);
+      expect(a.items.map((i) => i.entry.path).sort()).toEqual(["A/One/Deep/w.cs", "A/One/x.cs", "A/Two/y.cs", "A/z.cs"]);
+      expect([a.added, a.removed, a.hasMeta]).toEqual([4, 1, false]);
+      expect(dirs.find((d) => d.path === "B")).toMatchObject({ paths: ["B/b.cs"], added: 9, removed: 9 });
+      expect(dirs.length).toBe(folds.size ? 2 : 5);
+    }
+  });
+
+  it("finds the folders to open from a folder's row down to files in it", () => {
+    const s = status([mod("Assets/Art/Boats/Hull/a.png"), mod("Assets/Art/b.png"), mod("Assets/c.cs")]);
+    const assets = paneLists(s, "changes", opts())[0].rows.find((r) => r.kind === "dir");
+    expect(foldersDownTo(assets!, ["Assets/Art/Boats/Hull/a.png", "Assets/c.cs"])).toEqual(
+      new Set(["changes:Assets", "changes:Assets/Art", "changes:Assets/Art/Boats", "changes:Assets/Art/Boats/Hull"]),
+    );
   });
 
   it("filters every list, keeps counts of what was there, and Stage N takes what's shown", () => {

@@ -6,6 +6,7 @@ import { test, type TestContext } from "node:test";
 import { launchApp } from "./app.ts";
 import { GitServer } from "./git-server.ts";
 import { guid, meta, scene, TestRepo } from "./repo.ts";
+import { until } from "./wait.ts";
 
 /** Seconds between background fetches here; `GITGUD_FETCH_EVERY=120` runs it at the real pace. */
 const EVERY = Number(process.env.GITGUD_FETCH_EVERY ?? 4);
@@ -203,13 +204,5 @@ function cameDown(repo: TestRepo, rel: string): boolean {
       return false;
     }
     throw err;
-  }
-}
-
-async function until(ok: () => boolean, what: string, timeout = 30_000) {
-  const end = Date.now() + timeout;
-  while (!ok()) {
-    assert.ok(Date.now() < end, `${what} within ${timeout} ms`);
-    await new Promise((r) => setTimeout(r, 50));
   }
 }

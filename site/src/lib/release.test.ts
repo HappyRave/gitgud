@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { fetchReleases, formatDate, notes, parseReleases, summary } from "./release";
+import { fetchAll, formatDate, notes, parseReleases, readReleases, summary } from "./release";
 
 const gh = (tag: string, date: string | null, extra: Record<string, unknown> = {}) => ({
   tag_name: tag,
@@ -75,10 +75,23 @@ describe("formatDate", () => {
   });
 });
 
-describe("fetchReleases", () => {
+describe("fetchAll", () => {
+  it("reads the releases once for every load, and again after a failure", async () => {
+    const answer = () => vi.fn(async () => new Response(JSON.stringify([gh("v0.7.1", "2026-12-05T10:00:00Z")])));
+    const down = async () => new Response("rate limited", { status: 403 });
+    await expect(fetchAll(down as unknown as typeof fetch)).rejects.toThrow(/HTTP 403/);
+
+    const [layout, page] = [answer(), answer()];
+    const both = await Promise.all([fetchAll(layout as unknown as typeof fetch), fetchAll(page as unknown as typeof fetch)]);
+    expect(both.map((r) => r.releases[0].tag)).toEqual(["v0.7.1", "v0.7.1"]);
+    expect([layout.mock.calls.length, page.mock.calls.length]).toEqual([1, 0]);
+  });
+});
+
+describe("readReleases", () => {
   it("asks the GitHub API, with the token when there is one", async () => {
     const fetcher = vi.fn(async () => new Response(JSON.stringify([gh("v0.7.1", "2026-12-05T10:00:00Z")])));
-    const releases = await fetchReleases(fetcher as unknown as typeof fetch, "t0k");
+    const { releases } = await readReleases(fetcher as unknown as typeof fetch, "t0k");
     expect(releases[0].tag).toBe("v0.7.1");
     const [url, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe("https://api.github.com/repos/HappyRave/gitgud/releases?per_page=100&page=1");
@@ -87,8 +100,8 @@ describe("fetchReleases", () => {
 
   it("fails loud on an HTTP error or no release", async () => {
     const down = async () => new Response("rate limited", { status: 403 });
-    await expect(fetchReleases(down as unknown as typeof fetch)).rejects.toThrow(/HTTP 403 rate limited/);
+    await expect(readReleases(down as unknown as typeof fetch)).rejects.toThrow(/HTTP 403 rate limited/);
     const empty = async () => new Response("[]");
-    await expect(fetchReleases(empty as unknown as typeof fetch)).rejects.toThrow(/no published release/);
+    await expect(readReleases(empty as unknown as typeof fetch)).rejects.toThrow(/no published release/);
   });
 });

@@ -210,7 +210,7 @@ More detail in [`ARCHITECTURE.md`](ARCHITECTURE.md), [`docs/architecture/`](docs
 
 ## Status
 
-Actively developed and used daily on real Unity projects. Windows only for now (17 source files contain `cfg(windows)` paths for Job Objects, WebView2, SSH permissions, process/path handling, and packaging); macOS and Linux ports are deferred.
+Actively developed and used daily on real Unity projects. Windows only for now (22 source files contain `cfg(windows)` paths for Job Objects, WebView2, SSH permissions, process/path handling, and packaging); macOS and Linux ports are deferred.
 Not yet supported: history edits over merge commits or the root commit.
 
 ## License

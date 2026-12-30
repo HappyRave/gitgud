@@ -11,7 +11,7 @@ export const HIDE_AFTER_MS = 400;
  * Construct it while a component initializes.
  */
 export class Shown<T> {
-  value = $state<T | null>(null);
+  value = $state.raw<T | null>(null);
   #latest: T | null = null;
   #timer: ReturnType<typeof setTimeout> | null = null;
 

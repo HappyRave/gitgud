@@ -60,8 +60,10 @@ describe("ModelCache", () => {
     const load = vi.fn(async () => model(1));
     const first = await cache.model("k", load);
     meshOf(first).material.map!.userData.failed = true;
+    const freed = [vi.spyOn(meshOf(first).geometry, "dispose"), vi.spyOn(meshOf(first).material, "dispose")];
     const again = await cache.model("k", load);
     expect(again).not.toBe(first);
+    freed.forEach((dispose) => expect(dispose).toHaveBeenCalled());
     expect(await cache.model("k", load)).toBe(again);
     expect(load).toHaveBeenCalledTimes(2);
 
@@ -280,6 +282,14 @@ describe("loadShared", () => {
     expect(await loadShared(worktree, cache)).not.toBe(await loadShared(head, cache));
     const meshes = (s: typeof head) => loadShared({ ...s, geometryOnly: true }, cache);
     expect(await meshes(worktree)).toBe(await meshes(head));
+  });
+
+  it("keeps a model apart when its materials are the caller's own, unless a worker strips them", async () => {
+    const cache = new ModelCache();
+    const geometry = (kind: "fbx" | "obj", shareMaterials?: false) =>
+      loadShared({ ...src("blob1"), kind, geometryOnly: true, shareMaterials }, cache);
+    expect(await geometry("obj", false)).not.toBe(await geometry("obj"));
+    expect(await geometry("fbx", false)).toBe(await geometry("fbx"));
   });
 });
 

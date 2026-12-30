@@ -8,12 +8,13 @@ Root `Cargo.toml` uses **Cargo resolver 3**, **`[workspace.package]`** (`version
 - **`src-tauri`:** `crate-type = ["rlib"]` only (no unused mobile `staticlib`/`cdylib` targets on Windows). `specta-typescript` lives in `[dev-dependencies]` (used solely by `#[cfg(test)] mod bindings`).
 - **`gitgud-media`:** `symphonia` enables only the codecs/formats routed in `audio.rs` rather than `features = ["all"]`.
 - **Intentional trade-off — `specta` in `gitgud-git`:** `specta` remains an unconditional dependency of `gitgud-git` because 44 files derive `specta::Type` directly. Feature-gating all 44 files for `gitgud-cli` alone would add heavy `cfg_attr` noise for marginal compile-time gain.
+- **Intentional trade-off — two HTTP clients:** `hosting.rs` uses the blocking `ureq`; `reqwest` is only there because `tauri-plugin-updater` needs it. Moving `hosting.rs` to `reqwest` would bring an async runtime into `gitgud-core`, which has none.
 
 ## IPC Bindings Generation
 
 `src-tauri/src/bindings.rs` runs as a regular Rust unit test (`bindings_are_up_to_date`):
 
-- Exports TypeScript definitions via `tauri-specta` with `FiniteFloats` normalization and collapses phased `_Serialize`/`_Deserialize` pairs.
+- Exports TypeScript definitions via `tauri-specta` with `FiniteFloats` normalization and collapses phased `_Serialize`/`_Deserialize` pairs. A type no command names (registered with `typ`) also goes in `EXTRA_PHASED_ROOTS`; the test fails when one is missing or gone.
 - `ident_tokens` and `rewrite_idents` skip both comments and quoted string literals (`"..."`, `'...'` with `\` escapes).
 - Regenerate after changing any `#[derive(specta::Type)]` type or Tauri command signature:
 
@@ -38,16 +39,17 @@ Remove-Item Env:UPDATE_BINDINGS
 | Rust unit & proptest | `cargo test` | Pure algorithms (`topology`, `unity_merge`, `yaml_load`, `paths`, `hosting`, `protocol`, `font`, `audio`, etc.) | `cargo test --workspace` |
 | Rust integration | `cargo test` (`gitgud-core/tests/`, `gitgud-cli/tests/`) | 42 suites running real `git` / `git-lfs` via `testing::TestRepo` (`test-util`, isolated `testing.gitconfig`, `like_git` oracle, `interrupted` crash recovery) | `cargo test -p gitgud-core --test oplog` |
 | Tauri IPC | `tauri::test` (`src-tauri/src/tests/`) | Real command dispatch, protocol origin/range handling, `bindings_are_up_to_date` | `cargo test -p gitgud` |
-| Frontend unit | Vitest + jsdom (`src/**/*.test.ts`, 209 files) | Shuffled order, strict `mockCommands` rejecting unmocked IPC, coverage floor in `vite.config.ts` | `pnpm coverage` |
-| Release scripts & site | Vitest (`scripts/release/*.test.ts`, `site/`) | Version bumping, changelog parsing, markdown safety, GitHub API pagination | `pnpm --dir site test` |
+| Frontend unit | Vitest + jsdom (`src/**/*.test.ts`, 213 files) | Shuffled order, strict `mockCommands` rejecting unmocked IPC, coverage floor in `vite.config.ts` | `pnpm coverage` |
+| Release scripts | Root Vitest (`scripts/**/*.test.ts`) | Version bumping, changelog parsing, markdown safety | `pnpm vitest run scripts` |
+| Website | Vitest (`site/src/**/*.test.ts`) | GitHub releases and their pages, changelog notes | `pnpm --dir site test` |
 | E2E (Windows) | Node test runner + Playwright over WebView2 CDP (`e2e/*.test.ts`, 29 files) | Real `gitgud.exe` with isolated `GITGUD_LIBRARY`, installer hook test (`makensis` required on CI), screenshot capture on failure | `pnpm e2e` |
 
 > **Windows note:** When running `cargo test --workspace` from PowerShell, ensure `C:\Program Files\Git\usr\bin` is on `PATH` so `gix` can execute `cat` for the clean-filter tests in `crates/gitgud-core/tests/oplog.rs`.
 
 ## CI Workflows (`.github/workflows/`)
 
-- `ci.yml` — Required `checks` status for PRs to `main` (Rust `fmt`, `clippy -D warnings`, `nextest`, `svelte-check`, Vitest, unsigned `pr-build`).
+- `ci.yml` — On pushes to `main` and `dev`, and PRs to `main`. The `checks` status `main` requires covers Rust `fmt` and `clippy -D warnings`, `nextest`, the frontend (`svelte-check`, Vitest with coverage) and the site. PRs also get an unsigned `pr-build`, which `checks` doesn't wait for.
 - `e2e.yml` — Nightly on `dev` (01:23 UTC): Playwright E2E + `cargo llvm-cov nextest --workspace --fail-under-lines 85`; triggers `dev-build` when on `dev`.
 - `dev.yml` — Dispatched dev build (`X.Y.Z-dev.N` via `GITGUD_VERSION`), updates `channel-dev` prerelease.
-- `release.yml` — Triggered on `v*` tags from `main`, publishes `Latest` release and `latest.json`.
+- `release.yml` — On every push to `main`: when the version there isn't released yet, runs `ci.yml`, builds, creates the `v*` tag and publishes the `Latest` release with `latest.json`.
 - `pages.yml` — Builds and deploys `site/` to GitHub Pages.

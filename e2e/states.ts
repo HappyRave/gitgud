@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Page } from "playwright-core";
 import { TestRepo } from "./repo.ts";
+import { still } from "./wait.ts";
 
 /**
  * Repository states the pixel tests (icons, centring) run in, so every look a button can take is on
@@ -24,8 +25,7 @@ export async function desktopSize(page: Page): Promise<void> {
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 0, mobile: false });
   await page.waitForFunction(() => innerWidth === 1280);
-  // The folded labels open over 260 ms.
-  await page.waitForTimeout(500);
+  await still(page);
 }
 
 /** No upstream: Publish, an uncommitted change. */

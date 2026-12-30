@@ -249,7 +249,7 @@ fn parse(text: &str) -> Result<File, String> {
 
 /// `--- !u!<class> &<id>[ stripped]` → (class, id).
 pub(crate) fn parse_header(line: &str) -> Option<(u32, String)> {
-    parse_doc_header(line).map(|(class, id, _)| (class, id))
+    parse_doc_header(line).map(|(class, id, _)| (class, id.to_owned()))
 }
 
 fn indent(line: &str) -> usize {

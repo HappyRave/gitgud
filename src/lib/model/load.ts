@@ -32,6 +32,8 @@ export interface LoadSource {
   imageUrl: (path: string) => string;
   info: ModelInfo | null;
   loadTexture?: LoadTexture;
+  /** False when `loadTexture` gives stand-ins: the file's own materials are then kept apart in the cache. */
+  shareMaterials?: boolean;
   /** The model file's name, for "Waiting for …". */
   name?: string;
   onProgress?: (step: Step) => void;
@@ -162,11 +164,15 @@ export function remapMaterials(root: Object3D, remaps: Record<string, number>, m
 
 const SCENE_FORMATS: Partial<Record<ModelKind, SceneFormat>> = { fbx: "fbx", obj: "obj", gltf: "gltf", glb: "glb", asset: "glb" };
 
+/** The worker that parses `src` down to its meshes, without materials; null when it loads whole. */
+export const geometryWorker = (src: Pick<LoadSource, "kind" | "geometryOnly">) =>
+  !src.geometryOnly ? null : src.kind === "fbx" ? "fbx" : src.kind === "glb" || src.kind === "asset" ? "glb" : null;
+
 /** Loads a standalone model file (FBX, OBJ, glTF, GLB) the way Unity imports it. */
 export async function loadModel(src: LoadSource): Promise<LoadedModel> {
   const report = src.onProgress ?? (() => {});
   const approximated = new Approximations();
-  const workerKind = !src.geometryOnly ? null : src.kind === "fbx" ? "fbx" : src.kind === "glb" || src.kind === "asset" ? "glb" : null;
+  const workerKind = geometryWorker(src);
   if (workerKind) {
     // Fetched and parsed in a worker: the main thread only gets the finished buffers.
     report({ phase: "request", name: src.name ?? "model" });

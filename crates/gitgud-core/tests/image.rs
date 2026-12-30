@@ -167,7 +167,7 @@ fn large_unhydrated_lfs_pointer_refuses_auto_fetch_and_prompts_fetch() {
     let id = session.open(repo.path()).unwrap().id;
 
     let err = session
-        .image_bytes(id, "big.png", &Version::Head)
+        .image_bytes(id, "big.png", &Version::Head, true)
         .unwrap_err();
     assert!(
         matches!(err, Error::NotDownloaded(m) if m.contains("click Fetch")),

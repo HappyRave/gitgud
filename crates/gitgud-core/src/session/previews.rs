@@ -178,10 +178,11 @@ impl Session {
         stored: Vec<u8>,
         max: u32,
         bc: bool,
+        fetch: bool,
     ) -> Result<crate::image::PreviewTexture, Error> {
         let repo = self.get(id)?.repo.clone();
         crate::image::preview_texture(&repo, path, stored, max, bc, |stored| {
-            self.resolve_stored(id, &repo, path, stored)
+            self.resolve_stored(id, &repo, path, stored, fetch)
         })
     }
 
@@ -227,20 +228,23 @@ impl Session {
     }
 
     /// Reads and decodes image `path` at `version` for repo `id`; LFS objects up to the
-    /// auto-fetch limit are fetched first.
+    /// auto-fetch limit are fetched first when `fetch` allows (else one not downloaded is
+    /// refused).
     ///
     /// # Errors
-    /// [`Error::UnknownRepo`], [`Error::Refused`], [`Error::Read`], or [`Error::Command`].
+    /// [`Error::UnknownRepo`], [`Error::Refused`], [`Error::NotDownloaded`], [`Error::Read`],
+    /// or [`Error::Command`].
     pub fn image_bytes(
         &self,
         id: u32,
         path: &str,
         version: &crate::image::Version,
+        fetch: bool,
     ) -> Result<Vec<u8>, Error> {
         let repo = self.get(id)?.repo.clone();
         let stored = crate::image::stored_image(&repo, path, version)?;
         crate::image::decode_stored_image(&repo, path, stored, |stored| {
-            self.resolve_stored(id, &repo, path, stored)
+            self.resolve_stored(id, &repo, path, stored, fetch)
         })
     }
 
@@ -261,11 +265,7 @@ impl Session {
         }
         let repo = self.get(id)?.repo.clone();
         let stored = repo.file_at(path, version)?;
-        let bytes = if fetch {
-            self.resolve_stored(id, &repo, path, stored)?
-        } else {
-            repo.lfs_resolve_with_fetch(None, path, stored, 0)?
-        };
+        let bytes = self.resolve_stored(id, &repo, path, stored, fetch)?;
         if crate::model::model_kind(path) != Some(crate::model::ModelKind::UnityMesh) {
             return Ok(bytes);
         }
@@ -273,7 +273,8 @@ impl Session {
         crate::model::served_model(path, bytes)
     }
 
-    /// `path` at `version` as stored, LFS objects up to the auto-fetch limit fetched first.
+    /// `path` at `version` as stored, LFS objects up to the auto-fetch limit fetched first
+    /// when `fetch` allows (else one not downloaded is refused).
     ///
     /// # Errors
     /// As [`crate::preview::file_bytes`].
@@ -282,16 +283,17 @@ impl Session {
         id: u32,
         path: &str,
         version: &crate::image::Version,
+        fetch: bool,
     ) -> Result<Vec<u8>, Error> {
         let repo = self.get(id)?.repo.clone();
         let stored = repo.file_at(path, version)?;
-        self.resolve_stored(id, &repo, path, stored)
+        self.resolve_stored(id, &repo, path, stored, fetch)
     }
 
     /// At most `limit` bytes of `path` at `version` from byte `start` on, with the file's
     /// whole length: read from disk where the file is (the work tree, the LFS store), so
     /// a video plays without being loaded whole. LFS objects up to the auto-fetch limit
-    /// are fetched first.
+    /// are fetched first when `fetch` allows.
     ///
     /// # Errors
     /// As [`Session::file_bytes`], or [`Error::Read`] when the file can't be read.
@@ -302,6 +304,7 @@ impl Session {
         version: &crate::image::Version,
         start: u64,
         limit: u64,
+        fetch: bool,
     ) -> Result<FileRange, Error> {
         use std::io::{Read, Seek, SeekFrom};
         let repo = self.get(id)?.repo.clone();
@@ -320,7 +323,9 @@ impl Session {
                     total,
                 });
             };
-            self.fetch_pointed(id, &repo, path, &stored)?;
+            if fetch {
+                self.fetch_pointed(id, &repo, path, &stored)?;
+            }
             if !crate::lfs::lfs_is_hydrated(&repo, &oid) {
                 // Says why: bigger than the auto-fetch limit, or not downloadable.
                 repo.lfs_resolve_with_fetch(None, path, stored, 0)?;
@@ -353,7 +358,7 @@ impl Session {
         version: &crate::image::Version,
         face: u32,
     ) -> Result<crate::font::FontInfo, Error> {
-        let bytes = self.file_bytes(id, path, version)?;
+        let bytes = self.file_bytes(id, path, version, true)?;
         crate::font::read_font(&bytes, face).map_err(|e| Error::Refused(format!("{path}: {e}")))
     }
 
@@ -382,7 +387,7 @@ impl Session {
         version: &crate::image::Version,
         label: &str,
     ) -> Result<std::path::PathBuf, Error> {
-        let bytes = self.file_bytes(id, path, version)?;
+        let bytes = self.file_bytes(id, path, version, true)?;
         crate::open_copies::write_open_copy(path, label, &bytes)
     }
 
@@ -436,7 +441,7 @@ impl Session {
         path: &str,
         version: &crate::image::Version,
     ) -> Result<crate::audio::AudioInfo, Error> {
-        let bytes = self.file_bytes(id, path, version)?;
+        let bytes = self.file_bytes(id, path, version, true)?;
         crate::audio::read_audio(bytes, extension(path))
             .map_err(|e| Error::Refused(format!("{path}: {e}")))
     }
@@ -458,7 +463,7 @@ impl Session {
         if let Some(file) = crate::preview::local_file(&repo, path, version)? {
             return crate::video::read_video_file(&file).map_err(refused);
         }
-        let bytes = self.file_bytes(id, path, version)?;
+        let bytes = self.file_bytes(id, path, version, true)?;
         crate::video::read_video(&bytes).map_err(refused)
     }
 
@@ -471,8 +476,9 @@ impl Session {
         id: u32,
         path: &str,
         version: &crate::image::Version,
+        fetch: bool,
     ) -> Result<Vec<u8>, Error> {
-        let bytes = self.file_bytes(id, path, version)?;
+        let bytes = self.file_bytes(id, path, version, fetch)?;
         let _permit = crate::image::preview_permit();
         crate::audio::to_wav(bytes, extension(path))
             .map_err(|e| Error::Refused(format!("{path}: {e}")))
