@@ -48,7 +48,7 @@ test("the window reflows down to 340 × 240: drawer, stack, one pane at a time",
   await page.getByRole("tab", { name: "Details" }).waitFor();
 });
 
-test("at 853 × 533, text at 150 % in the default window, the bars, the commit box and the jobs keep their places", async (t) => {
+test("at 853 × 533, text at 150 % in the default window, the bars, the commit box, the jobs and Settings keep their places", async (t) => {
   const repo = new TestRepo();
   t.after(() => repo.remove());
   repo.write("a.txt", "a\n").commitAll("first commit");
@@ -80,4 +80,15 @@ test("at 853 × 533, text at 150 % in the default window, the bars, the commit b
   const drawer = await inside("the jobs", page.getByRole("region", { name: "Jobs" }));
   assert.deepEqual(await inside("Commit", commit), before, "Commit stays put when the jobs open");
   assert.ok(drawer.right <= before.left, "the jobs stop at the inspector");
+
+  await page.keyboard.press("Control+,");
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  const close = settings.getByRole("button", { name: "Close" });
+  const top = await inside("Settings' Close", close);
+  await settings.getByRole("navigation").getByRole("button", { name: "Coding Agents" }).click();
+  await page.waitForTimeout(800);
+  assert.deepEqual(await inside("Settings' Close", close), top, "the title bar stays when a section is picked");
+  const card = await box("Settings", settings);
+  const content = await box("the sections", settings.locator(".content"));
+  assert.ok(content.bottom <= card.bottom, `the sections end ${content.bottom - card.bottom} px below the window's edge`);
 });

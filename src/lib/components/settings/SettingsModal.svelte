@@ -354,7 +354,7 @@
   }
   .layout {
     display: grid;
-    grid-template-columns: 168px minmax(0, 1fr);
+    grid-template: minmax(0, 1fr) / 168px minmax(0, 1fr);
     min-height: 0;
     flex: 1;
   }
@@ -362,6 +362,7 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
+    overflow-y: auto;
     padding: 10px 8px;
     background: var(--bg);
     border-right: 1px solid var(--line);
@@ -402,6 +403,7 @@
     color: var(--muted);
   }
   .rail-h {
+    flex: none;
     margin: 10px 10px 4px;
     font: 600 10px var(--mono);
     letter-spacing: 0.06em;
@@ -612,7 +614,7 @@
   }
   @media (max-width: 560px) {
     .layout {
-      grid-template-columns: minmax(0, 1fr);
+      grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
     }
     .rail {
       flex-direction: row;
