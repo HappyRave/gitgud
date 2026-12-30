@@ -374,6 +374,7 @@ pub(crate) fn before_exit<R: Runtime>(app: &AppHandle<R>) {
     app.state::<Session>().jobs().flush();
     gitgud_core::traffic::traffic().save();
     gitgud_core::open_copies::clean_open_copies();
+    gitgud_core::job::stop_starting();
 }
 
 /// What the window-state plugin keeps; `None` when it isn't loaded (tests bring their own library).

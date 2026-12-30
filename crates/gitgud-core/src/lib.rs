@@ -15,8 +15,8 @@ pub mod vitals;
 pub use gitgud_git::testing;
 pub use gitgud_git::{
     agent_setup, blame, branches, change_stats, cli, compare, composition, config, diff,
-    disk_space, failure, git, git_choice, graph, history, ignore, jobs, lfs, merge, oplog, ops,
-    overlap, paths, progress, proposals, rebase, reflog, remote, remote_url, remotes, repo,
+    disk_space, failure, git, git_choice, graph, history, ignore, job, jobs, lfs, merge, oplog,
+    ops, overlap, paths, progress, proposals, rebase, reflog, remote, remote_url, remotes, repo,
     repo_state, reversions, sequencer, snapshot, stacks, stash, sync, tags, task, traffic, watch,
     worktree, worktrees,
 };
@@ -26,4 +26,4 @@ pub use gitgud_unity::{
     unity_merge, unity_yaml,
 };
 
-use gitgud_git::{atomic_file, clock, debug_env, file_lock, job, unity_scan, version};
+use gitgud_git::{atomic_file, clock, debug_env, file_lock, unity_scan, version};

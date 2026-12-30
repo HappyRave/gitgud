@@ -26,6 +26,7 @@ impl ProcessTree {
         use windows_sys::Win32::System::Threading::{CREATE_NO_WINDOW, CREATE_SUSPENDED};
 
         cmd.creation_flags(CREATE_NO_WINDOW | CREATE_SUSPENDED);
+        let _until_resumed = starting()?;
         let mut child = cmd.spawn()?;
         let fail = |child: &mut Child, job: HANDLE| {
             let err = io::Error::last_os_error();
@@ -70,6 +71,39 @@ impl Drop for ProcessTree {
         // background work git started (an auto gc) running.
         unsafe { windows_sys::Win32::Foundation::CloseHandle(self.job) };
     }
+}
+
+/// Locked while a process is suspended, since one nobody resumes stays forever; true once
+/// gitgud exits.
+#[cfg(windows)]
+static EXITING: std::sync::Mutex<bool> = std::sync::Mutex::new(false);
+
+/// Waits for the process being started, then refuses new ones. For just before
+/// [`std::process::exit`]; a `main` that returns does it by itself.
+pub extern "C" fn stop_starting() {
+    #[cfg(windows)]
+    {
+        *crate::sync::lock(&EXITING) = true;
+    }
+}
+
+#[cfg(windows)]
+fn starting() -> io::Result<std::sync::MutexGuard<'static, bool>> {
+    static AT_EXIT: std::sync::Once = std::sync::Once::new();
+    unsafe extern "C" {
+        fn atexit(run: extern "C" fn()) -> i32;
+    }
+    AT_EXIT.call_once(|| {
+        // SAFETY: `stop_starting` lives as long as the program and doesn't unwind.
+        if unsafe { atexit(stop_starting) } != 0 {
+            eprintln!("gitgud: a process started while gitgud exits may stay suspended");
+        }
+    });
+    let exiting = crate::sync::lock(&EXITING);
+    if *exiting {
+        return Err(io::Error::other("gitgud is closing"));
+    }
+    Ok(exiting)
 }
 
 /// Resumes a process started with `CREATE_SUSPENDED` in O(1) without enumerating system threads.
@@ -127,5 +161,60 @@ impl ProcessTree {
 
     pub fn kill(&mut self) {
         let _ = self.child.kill();
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use std::io::Read;
+    use std::process::Stdio;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    use super::*;
+
+    const EXITS: &str = "GITGUD_TEST_EXITS_WHILE_STARTING";
+
+    #[test]
+    fn exiting_while_processes_start_leaves_none_suspended() {
+        if let Some(how) = std::env::var_os(EXITS) {
+            for _ in 0..4 {
+                std::thread::spawn(|| {
+                    while let Ok(mut tree) =
+                        ProcessTree::spawn(Command::new("cmd").args(["/c", "exit"]))
+                    {
+                        let _ = tree.child.wait();
+                    }
+                });
+            }
+            std::thread::sleep(Duration::from_millis(60));
+            if how == "main returns" {
+                return;
+            }
+            stop_starting();
+            std::process::exit(0);
+        }
+        for how in ["main returns", "process::exit"].repeat(8) {
+            let mut cmd = Command::new(std::env::current_exe().unwrap());
+            cmd.args([
+                "--exact",
+                "--nocapture",
+                "job::tests::exiting_while_processes_start_leaves_none_suspended",
+            ])
+            .env(EXITS, how)
+            .stdout(Stdio::piped());
+            let mut exiting = ProcessTree::spawn(&mut cmd).unwrap();
+            let mut out = exiting.child.stdout.take().unwrap();
+            let (tx, rx) = mpsc::channel();
+            std::thread::spawn(move || {
+                let _ = out.read_to_end(&mut Vec::new());
+                let _ = tx.send(());
+            });
+            // A process left suspended keeps the pipe it inherited open.
+            let ended = rx.recv_timeout(Duration::from_secs(10));
+            exiting.kill();
+            assert!(ended.is_ok(), "{how}: a process never ended");
+            assert_eq!(exiting.child.wait().unwrap().code(), Some(0));
+        }
     }
 }
