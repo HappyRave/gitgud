@@ -385,7 +385,7 @@ impl Session {
             }
             let staged_before = staged_entries(&repo);
             // Its job keeps the error.
-            let _ = jobs.run(maintenance(&repo, "Refresh index stats"), |_| {
+            let res = jobs.run(maintenance(&repo, "Refresh index stats"), |_| {
                 git.run_status(repo.root(), &["update-index", "-q", "--refresh"], None)
             });
             if moved_meanwhile(&repo, staged_before.as_ref(), &expected) {
@@ -394,7 +394,8 @@ impl Session {
                 slot.report_change();
                 return;
             }
-            if lock(&dirty).epoch() == expected_epoch {
+            // Exit 0 (clean) or 1 (refreshed with unstaged changes) succeeded; 128 (e.g. index.lock) did not.
+            if matches!(res, Ok((0 | 1, _, _))) && lock(&dirty).epoch() == expected_epoch {
                 let mut cache = lock(&slot.status);
                 if let Some(cached) = cache.as_mut()
                     && cached.epoch == expected_epoch
@@ -588,7 +589,7 @@ mod tests {
         assert_eq!(session.repo_status(id).unwrap().entries.len(), 1);
 
         session
-            .exclusive(id, "Create branch side", |open, git| {
+            .exclusive_no_files(id, "Create branch side", |open, git| {
                 git.run(open.repo.root(), &["branch", "side"], None)
                     .map(drop)
             })
@@ -596,7 +597,7 @@ mod tests {
         assert!(lock(&slot.status).is_some(), "a branch moves no file");
 
         session
-            .exclusive(id, "Ignore new files", |open, _| {
+            .exclusive_no_files(id, "Ignore new files", |open, _| {
                 let exclude = open.repo.gix().common_dir().join("info/exclude");
                 std::fs::create_dir_all(exclude.parent().unwrap()).unwrap();
                 std::fs::write(exclude, "new.txt\n").unwrap();
@@ -608,6 +609,76 @@ mod tests {
             "info/exclude changes what status shows"
         );
         assert!(session.repo_status(id).unwrap().entries.is_empty());
+    }
+
+    #[test]
+    fn setup_and_ignore_writes_invalidate_cached_status() {
+        let repo = crate::testing::TestRepo::init();
+        repo.write("a.txt", "1\n").commit_all("init");
+        let session = Session::default();
+        let id = session.open_watched(repo.path(), |_| {}).unwrap().id;
+        let slot = session.get(id).unwrap().slot;
+
+        assert!(session.repo_status(id).unwrap().entries.is_empty());
+        session
+            .ignore(id, "gen.tmp", crate::ignore::IgnoreScope::File)
+            .unwrap();
+        assert!(
+            session
+                .repo_status(id)
+                .unwrap()
+                .entries
+                .iter()
+                .any(|e| e.path == ".gitignore")
+        );
+
+        session
+            .agent_setup(id, crate::agent_setup::AgentTarget::Generic, false)
+            .unwrap();
+        assert!(
+            session
+                .repo_status(id)
+                .unwrap()
+                .entries
+                .iter()
+                .any(|e| e.path == "GITGUD_AGENT.md")
+        );
+
+        let _ = session.unity_apply_repo_setup(id, true, true).unwrap();
+        assert!(
+            lock(&slot.status).is_none(),
+            "unity_apply_repo_setup must drop cached status"
+        );
+    }
+
+    #[test]
+    fn stat_refresh_keeps_stale_stats_when_index_is_locked() {
+        let repo = crate::testing::TestRepo::init();
+        repo.write("a.txt", "1\n").commit_all("init");
+        let session = Session::default();
+        let id = session.open_watched(repo.path(), |_| {}).unwrap().id;
+        let open = session.get(id).unwrap();
+        let dirty = open.slot.watch(RepoWatcher::dirty).unwrap();
+        let epoch = lock(&dirty).epoch();
+        let key = status_key(&open.repo);
+        *lock(&open.slot.status) = Some(CachedStatus {
+            status: open.repo.status().unwrap(),
+            epoch,
+            key: key.clone(),
+            stale_stats: true,
+        });
+        let index_lock = open.repo.gix().git_dir().join("index.lock");
+        std::fs::write(&index_lock, b"busy").unwrap();
+        session.maybe_refresh_index_stats(&open, dirty, epoch, key);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !lock(&session.index_stat_refreshes).is_empty() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let _ = std::fs::remove_file(&index_lock);
+        assert!(
+            lock(&open.slot.status).as_ref().unwrap().stale_stats,
+            "exit 128 from index.lock must not clear stale_stats"
+        );
     }
 
     #[test]

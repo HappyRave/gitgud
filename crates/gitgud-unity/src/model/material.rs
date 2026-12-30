@@ -603,13 +603,13 @@ fn declared_properties(text: &str) -> Option<Vec<ShaderProperty>> {
     let (open, _) = outside_strings(block).find(|&(_, c)| c == '{')?;
     let mut depth = 0;
     let mut end = block.len();
-    for (i, ch) in outside_strings(block) {
+    for (i, ch) in outside_strings(&block[open..]) {
         match ch {
             '{' => depth += 1,
             '}' => {
                 depth -= 1;
                 if depth == 0 {
-                    end = i;
+                    end = open + i;
                     break;
                 }
             }

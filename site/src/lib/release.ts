@@ -80,20 +80,48 @@ export function formatDate(iso: string): string {
   return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 }
 
-/** Reads the releases and dev builds from the GitHub API; fails the build when it can't. */
+const releaseCache = new WeakMap<typeof fetch, Map<boolean, Promise<{ releases: Release[]; dev: Release[] }>>>();
+
+/** Reads the releases and dev builds from the GitHub API across pages; fails the build when it can't. */
 export async function fetchAll(fetcher: typeof fetch, token?: string): Promise<{ releases: Release[]; dev: Release[] }> {
-  const res = await fetcher(`https://api.github.com/repos/${REPO}/releases?per_page=100`, {
-    headers: { accept: "application/vnd.github+json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
-  });
-  if (!res.ok) {
-    throw new Error(`GitHub releases: HTTP ${res.status} ${await res.text()}`);
+  const hasToken = Boolean(token);
+  let byAuth = releaseCache.get(fetcher);
+  if (!byAuth) {
+    byAuth = new Map();
+    releaseCache.set(fetcher, byAuth);
   }
-  const json: unknown = await res.json();
-  const releases = parseReleases(json);
-  if (releases.length === 0) {
-    throw new Error("GitHub releases: no published release");
+  const cached = byAuth.get(hasToken);
+  if (cached) {
+    return cached;
   }
-  return { releases, dev: parseReleases(json, true).filter((r) => /-dev\.\d+$/.test(r.tag)) };
+  const work = (async () => {
+    const all: GhRelease[] = [];
+    for (let page = 1; page <= 10; page++) {
+      const res = await fetcher(`https://api.github.com/repos/${REPO}/releases?per_page=100&page=${page}`, {
+        headers: { accept: "application/vnd.github+json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+      });
+      if (!res.ok) {
+        throw new Error(`GitHub releases: HTTP ${res.status} ${await res.text()}`);
+      }
+      const batch: unknown = await res.json();
+      if (!Array.isArray(batch)) {
+        throw new Error(`GitHub releases: expected a list, got ${typeof batch}`);
+      }
+      all.push(...(batch as GhRelease[]));
+      const link = res.headers?.get?.("link") ?? "";
+      if (batch.length < 100 || (link && !link.includes('rel="next"'))) {
+        break;
+      }
+    }
+    const releases = parseReleases(all);
+    if (releases.length === 0) {
+      throw new Error("GitHub releases: no published release");
+    }
+    return { releases, dev: parseReleases(all, true).filter((r) => /-dev\.\d+$/.test(r.tag)) };
+  })();
+  byAuth.set(hasToken, work);
+  work.catch(() => byAuth!.delete(hasToken));
+  return work;
 }
 
 export async function fetchReleases(fetcher: typeof fetch, token?: string): Promise<Release[]> {

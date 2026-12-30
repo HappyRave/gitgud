@@ -1,4 +1,4 @@
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
 /// `mutex`, also after a panic elsewhere poisoned it: gitgud's locks guard caches, lists and
@@ -20,12 +20,27 @@ pub fn io_pool() -> &'static rayon::ThreadPool {
     &POOL
 }
 
+#[derive(Default)]
+struct CoalescedState {
+    running: bool,
+    asked: bool,
+}
+
 /// Work asked for in bursts: one run at a time, and one more after it when it was asked
 /// for again meanwhile.
 #[derive(Default)]
 pub struct Coalesced {
-    running: AtomicBool,
-    asked: AtomicBool,
+    state: Mutex<CoalescedState>,
+}
+
+struct FinishRun<'a>(&'a Mutex<CoalescedState>);
+
+impl Drop for FinishRun<'_> {
+    fn drop(&mut self) {
+        let mut s = lock(self.0);
+        s.running = false;
+        s.asked = false;
+    }
 }
 
 impl Coalesced {
@@ -33,22 +48,29 @@ impl Coalesced {
     /// the run under way takes the request.
     #[must_use]
     pub fn ask(&self) -> bool {
-        self.asked.store(true, Ordering::Release);
-        !self.running.swap(true, Ordering::AcqRel)
+        let mut s = lock(&self.state);
+        s.asked = true;
+        if s.running {
+            return false;
+        }
+        s.running = true;
+        true
     }
 
     /// Runs `f` until nobody asked for another run while it ran.
     pub fn run(&self, mut f: impl FnMut()) {
+        let mut guard = FinishRun(&self.state);
         loop {
-            self.asked.store(false, Ordering::Release);
+            lock(&self.state).asked = false;
             f();
-            if self.asked.load(Ordering::Acquire) {
-                continue;
-            }
-            self.running.store(false, Ordering::Release);
-            if !self.asked.load(Ordering::Acquire) || self.running.swap(true, Ordering::AcqRel) {
+            let mut s = lock(&self.state);
+            if !s.asked {
+                s.running = false;
+                // Avoid clearing state again in drop after releasing running.
+                std::mem::forget(guard);
                 return;
             }
+            let _ = &mut guard;
         }
     }
 }
@@ -118,6 +140,17 @@ mod tests {
         });
         assert_eq!(runs, 2);
         assert!(work.ask(), "idle again");
+    }
+
+    #[test]
+    fn a_panic_in_coalesced_run_leaves_it_usable() {
+        let work = Coalesced::default();
+        assert!(work.ask());
+        let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            work.run(|| panic!("boom"));
+        }));
+        assert!(res.is_err());
+        assert!(work.ask(), "usable after panic");
     }
 
     #[test]

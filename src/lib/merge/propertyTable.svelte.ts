@@ -10,7 +10,7 @@ import {
 import { setModelShading } from "$lib/prefs.svelte";
 import type { RepoProgressContext } from "$lib/repo/activity";
 import { sameData } from "$lib/util";
-import { whileFresh } from "$lib/whileFresh";
+import { whileFresh, whileFreshAfter } from "$lib/whileFresh";
 import type { PropertyPicks } from "./heldPicks";
 import { type Choice, type Filter, choiceOf, matches, picksSince, toPicks } from "./property";
 import { ResultDraft } from "./resultDraft.svelte";
@@ -158,21 +158,15 @@ export class PropertyTable {
       return;
     }
     const sent = toPicks(this.rows, this.picks);
-    let stop = () => {};
-    const timer = setTimeout(() => {
-      stop = whileFresh(
-        this.#activity("Checking property merge…", () => propertyMergeCheck(this.#file.repoId, this.#file.path, sent)),
-        (check) => {
-          this.check = check;
-          this.checkError = null;
-        },
-        (err) => (this.checkError = String(err)),
-      );
-    }, CHECK_AFTER_MS);
-    return () => {
-      clearTimeout(timer);
-      stop();
-    };
+    return whileFreshAfter(
+      CHECK_AFTER_MS,
+      () => this.#activity("Checking property merge…", () => propertyMergeCheck(this.#file.repoId, this.#file.path, sent)),
+      (check) => {
+        this.check = check;
+        this.checkError = null;
+      },
+      (err) => (this.checkError = String(err)),
+    );
   }
 
   /** Takes `choice` for a row, then goes to the next clash without a pick. */
@@ -180,9 +174,18 @@ export class PropertyTable {
     this.currentId = row.id;
     this.picks.set(row.id, choice);
     if (row.source === "clash") {
-      const at = this.#navigable.indexOf(row);
-      const next = this.#navigable.find((r, i) => i > at && r.source === "clash" && !this.picks.has(r.id));
-      this.currentId = next?.id ?? row.id;
+      const at = this.rows.indexOf(row);
+      const next =
+        this.rows.find((r, i) => i > at && r.source === "clash" && !this.picks.has(r.id)) ??
+        this.rows.find((r) => r.source === "clash" && !this.picks.has(r.id));
+      if (next) {
+        if (!this.#navigable.includes(next)) {
+          this.#clashLimit += CLASH_STEP;
+        }
+        this.currentId = next.id;
+      } else {
+        this.currentId = row.id;
+      }
     }
   }
 

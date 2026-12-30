@@ -222,6 +222,26 @@ pub fn locate() -> Result<GitInfo, Error> {
     locate_choice(&GitChoice::load())
 }
 
+/// Cached [`locate`]: reuses the previous [`GitInfo`] while [`GitChoice`] is unchanged and its binary still exists.
+///
+/// # Errors
+/// As [`locate`].
+pub fn locate_cached() -> Result<GitInfo, Error> {
+    use std::sync::{LazyLock, Mutex};
+    static CACHE: LazyLock<Mutex<Option<(GitChoice, GitInfo)>>> =
+        LazyLock::new(|| Mutex::new(None));
+    let choice = GitChoice::load();
+    if let Some((cached_choice, info)) = crate::sync::lock(&CACHE).as_ref()
+        && *cached_choice == choice
+        && info.path.is_file()
+    {
+        return Ok(info.clone());
+    }
+    let info = locate_choice(&choice)?;
+    *crate::sync::lock(&CACHE) = Some((choice, info.clone()));
+    Ok(info)
+}
+
 /// Finds the git `choice` names. `Auto` takes `git` on `PATH` and falls back to the embedded
 /// MinGit when it is missing or older than [`MIN_GIT`]; the other modes never fall back.
 ///

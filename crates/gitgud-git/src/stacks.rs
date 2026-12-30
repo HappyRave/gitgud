@@ -35,7 +35,7 @@ pub struct BranchStack {
     pub levels: Vec<StackLevel>,
 }
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 struct StacksCache(Option<(u64, Vec<BranchStack>)>);
 
 impl Repo {
@@ -47,7 +47,7 @@ impl Repo {
         // Many history walks per pair of branches; asked after every refresh, while
         // the refs seldom move.
         let key = self.refs_key();
-        let slot = self.caches.get::<StacksCache>();
+        let slot = self.caches.get_carry::<StacksCache>(false);
         if let Some((k, stacks)) = lock(&slot).0.as_ref()
             && *k == key
         {

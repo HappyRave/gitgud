@@ -1,6 +1,6 @@
 # Release and dev channels: plan
 
-Status, 2026-12-14: built locally, nothing pushed (see "Where it stands" at the end). Design verdict
+Status, updated 2026-12-30: live on `dev` and `main` (see [`ARCHITECTURE.md`](../ARCHITECTURE.md) and [`docs/architecture/07-build-release-and-testing.md`](architecture/07-build-release-and-testing.md) for current details). Design verdict
 R22 in `docs/lab/decisions.md`. Labels: **decided** (Max, 2026-12-14), **pick** (Claude's pick,
 waiting on Max), **verify** (spike before relying on it).
 
@@ -74,15 +74,14 @@ Added by Claude, accepted with the plan:
 
 ## Versions
 
-- Release: `X.Y.Z`, as now, held in the five version files.
+- Release: `X.Y.Z`, held in the three version files (`package.json`, `src-tauri/tauri.conf.json`, and root `Cargo.toml`'s `[workspace.package]`).
 - Dev: `X.Y.Z-dev.N`, **computed, never written to the version files** (pick):
   - `N` = `git rev-list --count` of the commit built. Monotonic on `dev` (no force-push), and the
     same for a local and a remote build (req. 12).
   - `X.Y.Z` = the version files' version if it isn't released yet (a release PR is open), else the
     newest published release with patch + 1. A dev build is always above every published release
     and below the next one (`0.9.2-dev.1450` < `0.9.2` < `0.10.0`).
-  - Injected with `tauri build --config '{"version": "..."}'`; the CLI's `--version` reads an env set
-    at build time.
+  - Injected with `tauri build --config '{"version": "..."}'`; `gitgud-cli` supports `--version` / `-V` reading the version set at build time.
 - **verify**: Tauri's NSIS bundler accepts a prerelease version (MSI wouldn't), and the passive
   installer installs over a newer installed version (needed for req. 6).
 
@@ -94,8 +93,7 @@ can't drift. The PowerShell scripts go once their replacements land.
 
 ### Dev build
 
-`pnpm dev-build -Local` or `pnpm dev-build -Remote` (pick: names; one of the two is required, no
-default, req. 3):
+`pnpm dev-build --local` or `pnpm dev-build --remote` (one of the two is required, no default, req. 3):
 
 1. Preflight: on `dev`, clean tree, `HEAD` pushed or only ahead (pushed by the script).
 2. Notes: takes `docs/changelog/dev/next.md` (written by hand or by Claude; if missing, the script
@@ -107,7 +105,7 @@ default, req. 3):
      in parallel, then publish. Runs on the `dev` ref, not a tag, so it reads the Rust cache `dev`
      pushes save (a tag can only read the default branch's caches); this retires the
      `release-cache` job.
-   - **Local**: fmt / clippy / nextest / svelte-check / vitest (`-E2E` adds `pnpm e2e`, which Actions
+   - **Local**: fmt / clippy / cargo test / svelte-check / vitest / coverage / site check & test (`--e2e` adds `pnpm e2e`, which Actions
      runs nightly in `e2e.yml`, not in a build), build with the local key (`%USERPROFILE%\.tauri\gitgud.key`), publish from the PC
      via `gh`. Must run outside the Claude app (the MSIX `%LOCALAPPDATA%` NSIS cache problem).
 4. Publish (shared): fails loud unless `docs/changelog/dev/<version>.md` exists at that commit; stops

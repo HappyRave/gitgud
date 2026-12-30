@@ -111,14 +111,24 @@ impl Session {
         res
     }
 
+    pub(super) fn clear_drafts(&self, id: u32) {
+        if let Ok(open) = self.get(id) {
+            open.repo.clear_drafts();
+        }
+    }
+
     /// Commits the resolved merge.
     ///
     /// # Errors
     /// [`Error::Refused`] while files are conflicted, or git's error (a hook).
     pub fn merge_commit(&self, id: u32, message: &str) -> Result<Opened, Error> {
-        self.write(id, "Commit merge", |repo, git| {
+        let res = self.write(id, "Commit merge", |repo, git| {
             repo.merge_commit(git, message)
-        })
+        });
+        if res.is_ok() {
+            self.clear_drafts(id);
+        }
+        res
     }
 
     /// Rebases the current branch onto `onto`; stops on conflicts. Undoable.
@@ -127,12 +137,16 @@ impl Session {
     /// [`Error::Refused`] while another operation is in progress, or git's error.
     pub fn rebase(&self, id: u32, onto: &str) -> Result<Opened, Error> {
         let action = format!("Rebase onto {onto}");
-        self.write_destructive_with(
+        let res = self.write_destructive_with(
             id,
             &action,
             |repo, git| repo.rebase_paths(git, onto),
             |repo, git| repo.rebase(git, onto).map(drop),
-        )
+        );
+        if res.is_ok() {
+            self.clear_drafts(id);
+        }
+        res
     }
 
     /// The rebase in progress in repo `id`, if any.
@@ -153,7 +167,7 @@ impl Session {
             RebaseStep::Skip => "Skip commit in rebase",
             RebaseStep::Abort => "Abort rebase",
         };
-        self.write_with(id, action, |open, git| {
+        let res = self.write_with(id, action, |open, git| {
             let repo = &open.repo;
             let paths = repo.with_tracked_changes(repo.rebase_paths_in_progress(git)?)?;
             let log = OpLog::for_repo(repo);
@@ -169,7 +183,11 @@ impl Session {
                 }
             }
             Ok(action)
-        })
+        });
+        if res.is_ok() {
+            self.clear_drafts(id);
+        }
+        res
     }
 
     /// Cherry-picks `commit` onto HEAD; stops on conflicts. Undoable with Ctrl+Z.
@@ -179,12 +197,16 @@ impl Session {
     pub fn cherry_pick(&self, id: u32, commit: &str) -> Result<Opened, Error> {
         let short = short_ref(commit);
         let action = format!("Cherry-pick {short}");
-        self.write_destructive_with(
+        let res = self.write_destructive_with(
             id,
             &action,
             |repo, git| repo.sequencer_paths(git, commit),
             |repo, git| repo.cherry_pick(git, commit).map(drop),
-        )
+        );
+        if res.is_ok() {
+            self.clear_drafts(id);
+        }
+        res
     }
 
     /// Reverts `commit` onto HEAD; stops on conflicts. Undoable with Ctrl+Z.
@@ -194,12 +216,16 @@ impl Session {
     pub fn revert_commit(&self, id: u32, commit: &str) -> Result<Opened, Error> {
         let short = short_ref(commit);
         let action = format!("Revert {short}");
-        self.write_destructive_with(
+        let res = self.write_destructive_with(
             id,
             &action,
             |repo, git| repo.sequencer_paths(git, commit),
             |repo, git| repo.revert_commit(git, commit).map(drop),
-        )
+        );
+        if res.is_ok() {
+            self.clear_drafts(id);
+        }
+        res
     }
 
     /// The cherry-pick or revert stopped on conflicts in repo `id`, if any.
@@ -215,7 +241,7 @@ impl Session {
     /// # Errors
     /// See [`Repo::sequencer_step`].
     pub fn sequencer_step(&self, id: u32, step: SequencerStep) -> Result<Opened, Error> {
-        self.write_with(id, "Continue", |open, git| {
+        let res = self.write_with(id, "Continue", |open, git| {
             let (kind, oid) = open
                 .repo
                 .sequencer_head()?
@@ -240,7 +266,11 @@ impl Session {
                 }
             }
             Ok(action)
-        })
+        });
+        if res.is_ok() {
+            self.clear_drafts(id);
+        }
+        res
     }
 
     /// Sets up Unity Smart Merge (with `tool_path`, else the one found), then runs it as

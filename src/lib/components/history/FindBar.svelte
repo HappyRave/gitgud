@@ -88,6 +88,7 @@
   onMount(focus);
 
   $effect(() => {
+    const id = repoId;
     const q = query.trim();
     void graphVersion;
     if (!q) {
@@ -111,7 +112,7 @@
     };
     const timer = setTimeout(() => {
       scanning = true;
-      const text = repoProgress.activity("Searching commits…", () => graphFind(repoId, q)).then((rows) => {
+      const text = repoProgress.activity("Searching commits…", () => graphFind(id, q)).then((rows) => {
         if (stale) {
           return;
         }
@@ -124,7 +125,7 @@
           onreveal(rows[0]);
         }
       }, fail);
-      repoProgress.activity("Searching files in history…", () => graphFindFiles(repoId, q)).then(async (rows) => {
+      repoProgress.activity("Searching files in history…", () => graphFindFiles(id, q)).then(async (rows) => {
         await text;
         if (stale) {
           return;

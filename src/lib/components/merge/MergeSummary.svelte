@@ -17,10 +17,14 @@
     oncommit: () => void;
   } = $props();
 
+  const canFinish = $derived(!busy && Boolean(message.trim()) && unconfirmedCount === 0);
+
   function onKeydown(event: KeyboardEvent) {
     if (event.key === "Enter" && event.ctrlKey) {
       event.preventDefault();
-      oncommit();
+      if (canFinish) {
+        oncommit();
+      }
     }
   }
 </script>
@@ -50,7 +54,7 @@
         <span class="ab">Message prefilled; what was picked per file goes into the body.</span>
       {/if}
       <span class="sp"></span>
-      <button class="pri" disabled={busy || !message.trim() || unconfirmedCount > 0} onclick={oncommit}
+      <button class="pri" disabled={!canFinish} onclick={oncommit}
         ><span class="run">Commit merge <span class="k">Ctrl+<Icon name="kEnter" /></span></span></button
       >
     </div>

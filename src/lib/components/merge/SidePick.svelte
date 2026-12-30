@@ -77,6 +77,10 @@
       fetches.reset();
     }
     void repoProgress.activity("Loading conflict…", readSides);
+    return () => {
+      reads++;
+      fetches.reset();
+    };
   });
 
   /** Reads both sides again; the previews and the offer follow only when one changed. */

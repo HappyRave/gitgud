@@ -36,6 +36,7 @@ pub(crate) fn prewarm_blobs(git: &GitCli, repo: &Repo, paths: &[String]) -> Resu
         return Ok(0);
     }
 
+    let shared_index = repo.cached_index()?;
     let workers = std::thread::available_parallelism()
         .map_or(1, std::num::NonZero::get)
         .clamp(1, 8)
@@ -50,10 +51,21 @@ pub(crate) fn prewarm_blobs(git: &GitCli, repo: &Repo, paths: &[String]) -> Resu
                 let tx = tx.clone();
                 let next_ref = &next;
                 let files_ref = &files;
+                let index_ref = &shared_index;
                 s.spawn(move || {
                     let gix_repo = repo.gix();
-                    let (mut pipeline, index) = match gix_repo.filter_pipeline(None) {
-                        Ok(pair) => pair,
+                    let cache = match gix_repo.attributes_only(
+                        index_ref,
+                        gix::worktree::stack::state::attributes::Source::WorktreeThenIdMapping,
+                    ) {
+                        Ok(c) => c.detach(),
+                        Err(e) => {
+                            let _ = tx.send(Err(read_err(e)));
+                            return;
+                        }
+                    };
+                    let mut pipeline = match gix::filter::Pipeline::new(&gix_repo, cache) {
+                        Ok(p) => p,
                         Err(e) => {
                             let _ = tx.send(Err(read_err(e)));
                             return;
@@ -64,7 +76,7 @@ pub(crate) fn prewarm_blobs(git: &GitCli, repo: &Repo, paths: &[String]) -> Resu
                         if idx >= files_ref.len() {
                             break;
                         }
-                        match repo.worktree_as_git_with(&mut pipeline, &index, files_ref[idx]) {
+                        match repo.worktree_as_git_with(&mut pipeline, index_ref, files_ref[idx]) {
                             Ok(Some(bytes)) => {
                                 if tx.send(Ok(bytes)).is_err() {
                                     break;

@@ -150,14 +150,14 @@ td code { white-space: nowrap; }
     <p class="lead">A layer may use anything below it. Logic goes in the lowest crate that has what it needs.</p>
     <div class="fill">
       <div class="stack">
-        <div class="box w3"><b>Svelte 5 UI</b><small>Calls commands and renders</small><i>54k</i></div>
+        <div class="box w3"><b>Svelte 5 UI</b><small>Calls commands and renders</small><i>57k</i></div>
         <div class="box agents"><b>Coding agents</b></div>
-        <div class="box w3"><b>src-tauri</b><small>Commands, events, <code>gitgud://</code> files</small><i>7.6k</i></div>
-        <div class="box cli"><b>gitgud-cli</b><small>Command line and MCP server</small><small>Sits straight on gitgud-git: no app, no Unity code</small><i>0.9k</i></div>
+        <div class="box w3"><b>src-tauri</b><small>Commands, events, <code>gitgud://</code> files</small><i>4.6k</i></div>
+        <div class="box cli"><b>gitgud-cli</b><small>Command line and MCP server</small><small>Sits straight on gitgud-git (keeps <code>unity_meta</code> for pairing)</small><i>1.1k</i></div>
         <div class="box lib w3"><b>gitgud-core</b><small>Open repos, Library, clone, hosting</small><i>14k</i></div>
-        <div class="box lib w3"><b>gitgud-unity</b><small>Unity YAML, Smart Merge, 3D, partial LFS</small><i>17k</i></div>
-        <div class="box lib w3"><b>gitgud-media</b><small>Images, textures, audio, video, disk cache</small><i>4.5k</i></div>
-        <div class="box lib w4"><b>gitgud-git</b><small>Reads, writes, op log, jobs, proposals, watcher, LFS</small><i>28k</i></div>
+        <div class="box lib w3"><b>gitgud-unity</b><small>Unity YAML, <code>unity_merge</code>, Smart Merge, 3D, partial LFS</small><i>17k</i></div>
+        <div class="box lib w3"><b>gitgud-media</b><small>Images, textures, audio, video, disk cache</small><i>4.8k</i></div>
+        <div class="box lib w4"><b>gitgud-git</b><small>Reads, writes, op log, jobs, proposals, watcher, LFS, <code>unity_meta</code></small><i>32k</i></div>
       </div>
     </div>
     <p class="foot">Lines of code. Rust counts include the tests in each crate's source; the UI's leave tests out.</p>

@@ -169,7 +169,7 @@ export class ModelStage {
 
   /** Something will change on screen: frames run again until it settles. */
   private readonly wake = () => {
-    if (!this.raf && !this.disposed) {
+    if (!this.raf && !this.disposed && this.active) {
       this.raf = requestAnimationFrame(this.loop);
     }
   };
@@ -772,7 +772,12 @@ export class ModelStage {
       this.camera.updateProjectionMatrix();
       if (before && this.mode === "swipe") {
         const x = Math.round(w * this.split);
-        this.draw(before, 0, w, shadows);
+        r.setViewport(0, 0, w, h);
+        r.setScissor(0, 0, x, h);
+        this.renderSide(before, shadows);
+        if (this.wire) {
+          this.overlay(before, this.kit.wire);
+        }
         r.setViewport(0, 0, w, h);
         r.setScissor(x, 0, w - x, h);
         this.renderSide(after, shadows);

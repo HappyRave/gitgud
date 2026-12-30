@@ -83,12 +83,27 @@ impl LibraryFile {
             }
             Err(e) => e,
         };
-        match parse(&self.backup()) {
-            Ok(state) => {
+        let backup = self.backup();
+        match std::fs::read(&backup).and_then(|bytes| {
+            let state: LibraryState = serde_json::from_slice(&bytes)
+                .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+            Ok((bytes, state))
+        }) {
+            Ok((_, state)) if state.version > LibraryState::default().version => {
+                Err(Error::Read(format!(
+                    "{} was saved by a newer gitgud (format {}); update gitgud to open it",
+                    backup.display(),
+                    state.version
+                )))
+            }
+            Ok((backup_bytes, state)) => {
                 let aside = file.with_extension("json.corrupt");
                 std::fs::rename(file, &aside).map_err(read_err)?;
+                write_atomic(file, &backup_bytes, true).map_err(read_err)?;
+                *lock(&self.seen) = self.stamp();
+                self.backed_up.store(true, Ordering::Relaxed);
                 eprintln!(
-                    "gitgud: {} was broken ({broken}); loaded its backup, kept it as {}",
+                    "gitgud: {} was broken ({broken}); restored its backup, kept it as {}",
                     file.display(),
                     aside.display()
                 );

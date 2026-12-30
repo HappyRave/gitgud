@@ -1,6 +1,6 @@
+use gitgud_core::asset_info::UnityAssetInfo;
 use gitgud_core::compare::Point;
 use gitgud_core::integrity::UnityIntegrityIssue;
-use gitgud_core::preview::UnityAssetInfo;
 use gitgud_core::repo_setup::UnityRepoSetupStatus;
 use gitgud_core::session::{Opened, Remerged};
 use gitgud_core::unity::MetaIssue;

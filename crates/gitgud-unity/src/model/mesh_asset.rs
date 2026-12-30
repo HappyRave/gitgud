@@ -10,18 +10,12 @@ pub(crate) const MESH_CLASS: u32 = 43;
 
 /// Where each Mesh document of Unity YAML `text` is, by `fileID`.
 pub(crate) fn mesh_documents(text: &str) -> HashMap<String, Range<usize>> {
-    let starts: Vec<usize> = text
-        .starts_with("--- !u!")
-        .then_some(0)
-        .into_iter()
-        .chain(text.match_indices("\n--- !u!").map(|(i, _)| i + 1))
-        .collect();
     let mut meshes = HashMap::new();
-    for (k, &start) in starts.iter().enumerate() {
-        let end = starts.get(k + 1).copied().unwrap_or(text.len());
-        let line = text[start..end].lines().next().unwrap_or_default();
-        if let Some((MESH_CLASS, id, _)) = crate::unity_yaml::parse_doc_header(line) {
-            meshes.entry(id).or_insert(start..end);
+    for raw in crate::yaml_text::split_unity_docs(text) {
+        if raw.class_id == MESH_CLASS {
+            meshes
+                .entry(raw.file_id.to_owned())
+                .or_insert(raw.doc_range);
         }
     }
     meshes

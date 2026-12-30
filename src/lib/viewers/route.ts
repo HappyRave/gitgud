@@ -33,6 +33,8 @@ const BY_EXT: Record<string, ViewerKind> = {
   flac: "audio",
   aif: "audio",
   aiff: "audio",
+  aifc: "audio",
+  caf: "audio",
   m4a: "audio",
   ttf: "font",
   otf: "font",
@@ -44,7 +46,11 @@ const BY_EXT: Record<string, ViewerKind> = {
 const BINARY = new Set<ViewerKind>(["font", "audio", "video", "pdf"]);
 const BINARY_MODELS = /\.(fbx|glb)$/i;
 
-const ext = (path: string) => path.slice(path.lastIndexOf(".") + 1).toLowerCase();
+const ext = (path: string) => {
+  const dot = path.lastIndexOf(".");
+  const slash = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
+  return dot <= slash ? "" : path.slice(dot + 1).toLowerCase();
+};
 
 /** For `X.meta`, the asset `X` it describes; otherwise null. */
 export function metaTarget(path: string): string | null {

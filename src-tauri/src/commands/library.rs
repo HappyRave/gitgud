@@ -53,8 +53,8 @@ pub async fn clone_repo<R: Runtime>(
     folder_path: Option<String>,
     long_paths: bool,
     lfs_partial: Option<bool>,
-) -> Result<String, Error> {
-    crate::blocking(app, move |app| {
+) -> Result<String, crate::JobError> {
+    crate::with_job_error_app(app, move |app| {
         let (session, library, active) = (
             app.state::<Session>(),
             app.state::<LibraryStore>(),
@@ -99,8 +99,8 @@ pub async fn cancel_clone(active: State<'_, ActiveClone>) -> Result<bool, Error>
 pub async fn fetch_many<R: Runtime>(
     app: AppHandle<R>,
     paths: Vec<String>,
-) -> Result<Vec<RepoSummary>, Error> {
-    crate::blocking(app, move |app| {
+) -> Result<Vec<RepoSummary>, crate::JobError> {
+    crate::with_job_error_app(app, move |app| {
         let (session, library, active) = (
             app.state::<Session>(),
             app.state::<LibraryStore>(),

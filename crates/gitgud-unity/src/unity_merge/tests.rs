@@ -636,6 +636,37 @@ fn a_side_with_two_objects_of_one_file_id_is_refused() {
     assert!(error.contains("&102"), "{error}");
 }
 
+#[test]
+fn custom_edits_keep_spaces_flow_values_and_empty_seq_maps_valid() {
+    let base = "--- !u!114 &1\nMonoBehaviour:\n  m_Name:\n  m_Ref: {fileID: 1}\n  items:\n  - a: 1\n    b: 2\n";
+    let ours =
+        "--- !u!114 &1\nMonoBehaviour:\n  m_Name:\n  m_Ref: {fileID: 2}\n  items:\n  - b: 2\n";
+    let theirs =
+        "--- !u!114 &1\nMonoBehaviour:\n  m_Name: Bob\n  m_Ref: {fileID: 3}\n  items:\n  - a: 1\n";
+    let picks = [
+        RowPick {
+            id: "1/m_Name".into(),
+            choice: PickChoice::Custom,
+            value: Some("Hero".into()),
+        },
+        RowPick {
+            id: "1/m_Ref".into(),
+            choice: PickChoice::Custom,
+            value: Some("{fileID: 9}".into()),
+        },
+    ];
+    let text = merged(base, ours, theirs, &picks).text;
+    assert!(text.contains("m_Name: Hero\n"), "{text}");
+    assert!(text.contains("m_Ref: {fileID: 9}\n"), "{text}");
+    assert!(text.contains("- {}\n"), "{text}");
+    assert_eq!(super::yaml_scalar("[]"), "[]");
+    assert_eq!(
+        super::yaml_scalar("{fileID: 10, guid: abc, type: 3}"),
+        "{fileID: 10, guid: abc, type: 3}"
+    );
+    assert_eq!(super::yaml_scalar("{unbalanced"), "'{unbalanced'");
+}
+
 /// Round-trips every Unity YAML file under `GITGUD_UNITY_CORPUS` (a Unity project).
 #[test]
 #[ignore = "needs GITGUD_UNITY_CORPUS"]

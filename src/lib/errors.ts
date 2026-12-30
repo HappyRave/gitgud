@@ -1,7 +1,7 @@
 import type { Failure, FailureKind } from "./failure";
 
 /** `retry` runs the failed network action again, so only its host can offer it. */
-export type FixId = "retry" | "pull" | "fetch" | "fetchPrune" | "stash" | "settings" | "forcePush" | "abortMerge" | "libraryFolder";
+export type FixId = "retry" | "pull" | "fetch" | "fetchPrune" | "stash" | "settings" | "abortMerge" | "libraryFolder";
 
 export interface ExplainedError {
   title: string;
@@ -121,8 +121,8 @@ const EXPLAINED: Partial<Record<FailureKind, ExplainedError>> = {
   },
   inProgress: {
     title: "An operation is already in progress",
-    explanation: "Finish or abort the active merge or rebase before starting another operation.",
-    fix: { id: "abortMerge", label: "Abort merge" },
+    explanation: "Finish or abort the active merge, rebase, cherry-pick, or revert before starting another operation.",
+    fix: { id: "abortMerge", label: "Abort operation" },
   },
   nothingStaged: {
     title: "Nothing staged to commit",

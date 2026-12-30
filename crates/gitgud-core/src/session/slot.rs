@@ -56,6 +56,7 @@ pub(super) struct RepoSlot {
     /// The keeper's own plans, so they never cancel one you asked for.
     pub follow_plan: Newest,
     pub warming: Newest,
+    pub scene_lfs: Newest,
     /// Find in history's file paths.
     pub finding: Newest,
     /// The walk over the ignored folders.
@@ -150,6 +151,7 @@ impl RepoSlot {
         self.lfs_plan.stop();
         self.follow_plan.stop();
         self.warming.stop();
+        self.scene_lfs.stop();
         self.finding.stop();
         self.measuring.stop();
     }

@@ -431,12 +431,11 @@ impl<'a> Engine<'a> {
             Decision::Yours => o.cloned(),
             Decision::Theirs => t.cloned(),
             Decision::Custom(v) => {
-                let template = o.or(t);
-                let lead = match template {
-                    Some(Val::Scalar(s)) if s.head.starts_with(' ') => " ",
-                    _ => "",
-                };
-                Some(Val::line(format!("{lead}{v}")))
+                if v.is_empty() {
+                    Some(Val::line(""))
+                } else {
+                    Some(Val::line(format!(" {v}")))
+                }
             }
         }
     }
@@ -447,9 +446,10 @@ impl<'a> Engine<'a> {
         let b_map = b.map(|m| index_entries(&m.entries).1);
 
         let mut keys = o_keys;
+        let mut seen_keys: HashSet<(&str, usize)> = keys.iter().copied().collect();
         let mut prev: Option<(&str, usize)> = None;
         for key in t_keys {
-            if !keys.contains(&key) {
+            if seen_keys.insert(key) {
                 let after = prev
                     .and_then(|p| keys.iter().position(|x| *x == p))
                     .map_or(0, |i| i + 1);
@@ -458,11 +458,17 @@ impl<'a> Engine<'a> {
             prev = Some(key);
         }
         let mut entries = Vec::new();
-        for key @ (k, _) in keys {
+        for key @ (k, occ) in keys {
+            let base_path = join(at.path, k);
+            let path = if occ == 0 {
+                base_path
+            } else {
+                format!("{base_path}#{occ}")
+            };
             let v = self.val(
                 Spot {
                     fid: at.fid,
-                    path: &join(at.path, k),
+                    path: &path,
                     label: &join(at.label, k),
                 },
                 b_map.as_ref().and_then(|m| m.get(&key).copied()),
@@ -598,12 +604,12 @@ impl<'a> Engine<'a> {
             if let Some(doc) = item_doc(oi.or(ti).or(bi)).filter(|d| self.version.contains_key(d)) {
                 match self.version[&doc] {
                     Some(Side::Yours) => {
-                        if let Some(v) = oi.or(bi) {
+                        if let Some(v) = oi {
                             included.insert(k.clone(), v.clone());
                         }
                     }
                     Some(Side::Theirs) => {
-                        if let Some(v) = ti.or(bi) {
+                        if let Some(v) = ti {
                             included.insert(k.clone(), v.clone());
                         }
                     }
@@ -772,6 +778,7 @@ fn as_seq(v: &Val) -> Option<Seq> {
 /// Whether records of `side` sit at another index than in `base`: then an index doesn't
 /// name the same record on both.
 fn shifted(base: &Seq, side: &Seq) -> bool {
+    let base_set: HashSet<&Val> = base.items.iter().collect();
     base.items.iter().zip(&side.items).any(|(was, is)| {
         let (Val::Map(was_map), Val::Map(is_map)) = (was, is) else {
             return false;
@@ -780,7 +787,7 @@ fn shifted(base: &Seq, side: &Seq) -> bool {
             (was_map.entries.as_slice(), is_map.entries.as_slice()),
             ([(a, _)], [(b, _)]) if a != b
         );
-        was != is && (renamed_key || base.items.contains(is))
+        was != is && (renamed_key || base_set.contains(is))
     })
 }
 

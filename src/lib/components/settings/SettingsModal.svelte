@@ -126,6 +126,7 @@
 
   /** While a clicked section scrolls into view, the sections passing by don't take the rail. */
   let jumping = false;
+  let jumpTimer: ReturnType<typeof setTimeout> | undefined;
 
   function followScroll() {
     if (jumping || !content) {
@@ -148,7 +149,12 @@
     }
     activeSection = id;
     jumping = true;
+    clearTimeout(jumpTimer);
     document.getElementById(id)?.scrollIntoView?.({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" });
+    jumpTimer = setTimeout(() => {
+      jumping = false;
+      jumpTimer = undefined;
+    }, reducedMotion() ? 50 : 600);
   }
 
   function onkeydown(event: KeyboardEvent) {
@@ -168,6 +174,8 @@
     const repoId = activeRepoId;
     if (!isOpen) {
       prevOpen = false;
+      clearTimeout(jumpTimer);
+      jumping = false;
       return;
     }
     const again = everOpened && (!prevOpen || repoId !== prevRepo);
@@ -190,10 +198,13 @@
     });
     if (repoId === null) {
       unitySetup = null;
-      return;
+      return () => {
+        clearTimeout(jumpTimer);
+        jumping = false;
+      };
     }
     unitySetup = undefined;
-    return whileFresh(
+    const stop = whileFresh(
       unityRepoSetupStatus(repoId),
       (s) => (unitySetup = s),
       (err) => {
@@ -201,6 +212,11 @@
         unitySetup = null;
       },
     );
+    return () => {
+      stop();
+      clearTimeout(jumpTimer);
+      jumping = false;
+    };
   });
 </script>
 

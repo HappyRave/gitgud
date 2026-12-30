@@ -76,6 +76,7 @@ export async function launchApp(env: Record<string, string> = {}, exe = EXE): Pr
     // On a busy machine taskkill misses processes, and those it ends keep the profile open for
     // seconds. WebView2 also outlives a gitgud that quit by itself.
     const deadline = Date.now() + CLOSE_TIMEOUT_MS;
+    const retryable = new Set(["EBUSY", "EPERM", "ENOTEMPTY", "EACCES"]);
     for (;;) {
       if (child.exitCode === null && child.pid) {
         killTree(child.pid, basename(exe));
@@ -84,7 +85,8 @@ export async function launchApp(env: Record<string, string> = {}, exe = EXE): Pr
         rmSync(profile, { recursive: true, force: true });
         return;
       } catch (err) {
-        if (Date.now() > deadline) {
+        const code = (err as NodeJS.ErrnoException | null)?.code;
+        if (Date.now() > deadline || (code !== undefined && !retryable.has(code))) {
           throw err;
         }
       }
@@ -96,7 +98,7 @@ export async function launchApp(env: Record<string, string> = {}, exe = EXE): Pr
   };
   try {
     browser = await connect(child, profile);
-    webview = await browserPid(browser);
+    webview = await browserPid(browser).catch(() => undefined);
     page = await firstPage(browser);
     open.add(page);
     await drawn(page, !!env.GITGUD_OPEN);

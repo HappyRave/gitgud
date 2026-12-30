@@ -56,7 +56,7 @@ Sourcetree baseline still to measure (O9).
 
 | Item | Value | Label |
 |---|---|---|
-| Platforms | Windows now; no Windows-only APIs, so macOS/Linux are packaging later | decided, plan §0.2 |
+| Platforms | Windows now (17 Rust source files contain `cfg(windows)` for Job Objects, WebView2, SSH permissions, path/process handling, and packaging); macOS/Linux later | decided, plan §0.2 |
 | Shell | Tauri 2, Rust backend, SvelteKit (Svelte 5 runes) | decided, CLAUDE.md |
 | Reads | `gix` for status, log, graph, diff, blame | decided, CLAUDE.md |
 | Writes and network | spawn the `git` CLI (hooks, credential helpers, SSH, signing as in a terminal) | decided, CLAUDE.md |

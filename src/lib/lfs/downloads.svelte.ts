@@ -106,7 +106,7 @@ export class PartialDownloads {
   }
 
   async #apply(label: string, state: PartialState | null) {
-    if (this.locked) {
+    if (this.working) {
       return;
     }
     this.#queued = null;

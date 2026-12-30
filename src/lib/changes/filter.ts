@@ -12,7 +12,7 @@ export interface FileFacts {
 /** The filter field's text, read once: plain words match the path, `*` / `?` make a pattern, `ext:` / `is:` / `dir:` narrow. */
 export interface FilterQuery {
   words: string[];
-  globs: RegExp[];
+  globs: string[];
   ext: string[];
   is: string[];
   dir: string[];
@@ -32,7 +32,7 @@ export function parseFilter(text: string): FilterQuery {
         q[m[1] as "ext" | "is" | "dir"].push(value);
       }
     } else if (/[*?]/.test(w)) {
-      q.globs.push(globRe(w));
+      q.globs.push(w);
     } else {
       q.words.push(w);
     }
@@ -40,9 +40,30 @@ export function parseFilter(text: string): FilterQuery {
   return q;
 }
 
-function globRe(glob: string): RegExp {
-  const body = glob.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".");
-  return new RegExp(`^${body}$`);
+/** Linear two-pointer wildcard match (`*` = any run, `?` = any single char). */
+function matchGlob(pattern: string, text: string): boolean {
+  let pi = 0;
+  let ti = 0;
+  let star = -1;
+  let match = 0;
+  while (ti < text.length) {
+    if (pi < pattern.length && (pattern[pi] === "?" || pattern[pi] === text[ti])) {
+      pi++;
+      ti++;
+    } else if (pi < pattern.length && pattern[pi] === "*") {
+      star = pi++;
+      match = ti;
+    } else if (star !== -1) {
+      pi = star + 1;
+      ti = ++match;
+    } else {
+      return false;
+    }
+  }
+  while (pi < pattern.length && pattern[pi] === "*") {
+    pi++;
+  }
+  return pi === pattern.length;
 }
 
 export function isEmptyQuery(q: FilterQuery): boolean {
@@ -73,7 +94,7 @@ export function matchesFilter(path: string, q: FilterQuery, exts: ReadonlySet<st
   }
   if (q.globs.length) {
     const name = fileName(lower);
-    if (!q.globs.every((re) => re.test(lower) || re.test(name))) {
+    if (!q.globs.every((g) => matchGlob(g, lower) || matchGlob(g, name))) {
       return false;
     }
   }

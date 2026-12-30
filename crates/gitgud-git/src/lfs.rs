@@ -190,6 +190,8 @@ pub fn lfs_fetch_object_with_progress(
         "smudge",
     ];
     if let Some(p) = path.filter(|s| !s.is_empty()) {
+        let p = crate::branches::reject_option_like(p, "LFS path")?;
+        args.push("--");
         args.push(p);
     }
     git.run_lfs_smudge_with_progress(repo.root(), &args, &pointer, size, on_progress, cancel)?;
@@ -270,9 +272,24 @@ pub fn lfs_locks_list(git: &GitCli, repo: &Repo) -> Result<Vec<LfsLock>, Error> 
     // The server says which locks are ours: lock owners are host logins, which
     // needn't match git's user.name.
     let verify = ["lfs", "locks", "--verify", "--json"];
-    let (code, stdout, _) = git.run_status(repo.root(), &verify, None)?;
+    let (code, stdout, stderr) = git.run_status(repo.root(), &verify, None)?;
     if code == 0 {
         return parse_verified_locks_json(&stdout);
+    }
+    let verify_msg = crate::cli::failure_message(&stdout, &stderr);
+    let lower = verify_msg.to_ascii_lowercase();
+    if lower.contains("is not a git command") || lower.contains("invalid remote name") {
+        return Ok(Vec::new());
+    }
+    let verify_unsupported = lower.contains("404")
+        || lower.contains("405")
+        || lower.contains("501")
+        || lower.contains("not implemented")
+        || lower.contains("not supported")
+        || lower.contains("unknown flag")
+        || lower.contains("unknown shorthand flag");
+    if !verify_unsupported {
+        return Err(crate::cli::command_error(&verify, verify_msg));
     }
     // Servers without the verify endpoint: matched by name, as before.
     let (code, stdout, stderr) = git.run_status(repo.root(), &["lfs", "locks", "--json"], None)?;
@@ -428,7 +445,11 @@ pub fn lfs_prune(
 ) -> Result<LfsCacheStats, Error> {
     let mut sizes = lfs_object_sizes(repo);
     for oid in prunable_lfs_oids(git, repo, &sizes, keep)? {
-        fs::remove_file(lfs_object_path(repo, &oid)).map_err(read_err)?;
+        match fs::remove_file(lfs_object_path(repo, &oid)) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(read_err(e)),
+        }
         sizes.remove(&oid);
     }
     Ok(cache_stats(&sizes, &HashSet::new()))
@@ -667,6 +688,9 @@ mod tests {
         assert!(!lfs_is_hydrated(&repo, "not-a-sha256"));
 
         let err = lfs_fetch_object(&git, &repo, "bad", 10, None).unwrap_err();
+        assert!(matches!(err, Error::Refused(_)));
+
+        let err = lfs_fetch_object(&git, &repo, &oid, 10, Some("--skip")).unwrap_err();
         assert!(matches!(err, Error::Refused(_)));
 
         let obj_path = lfs_object_path(&repo, &oid);

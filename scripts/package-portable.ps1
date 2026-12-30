@@ -28,7 +28,7 @@ try {
         } elseif (Get-Command pnpm -ErrorAction SilentlyContinue) {
             pnpm exec tauri build --no-bundle
         } else {
-            npx --yes pnpm@10 exec tauri build --no-bundle
+            npx --yes pnpm@12 exec tauri build --no-bundle
         }
         if ($LASTEXITCODE -ne 0) {
             exit $LASTEXITCODE

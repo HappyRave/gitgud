@@ -58,13 +58,18 @@
   }
 
   async function pickDestParent() {
-    const folder = await pickFolder(intoPicked ? "Choose the folder to clone into" : "Choose parent folder");
-    if (!folder) {
-      return;
+    try {
+      const folder = await pickFolder(intoPicked ? "Choose the folder to clone into" : "Choose parent folder");
+      if (!folder) {
+        return;
+      }
+      picked = folder.replace(/[\\/]+$/, "");
+      dest = destIn(picked);
+      destEdited = true;
+      cancelError = null;
+    } catch (err) {
+      cancelError = err instanceof Error ? err.message : String(err);
     }
-    picked = folder.replace(/[\\/]+$/, "");
-    dest = destIn(picked);
-    destEdited = true;
   }
 
   function updateDestFromUrl(typed: string) {

@@ -176,15 +176,136 @@ impl Repo {
         path: &str,
         ignore_whitespace: bool,
     ) -> Result<FileDiff, Error> {
-        let v = self.commit_file_versions(id, path)?;
-        Ok(file_diff_in_repo(
+        let repo = self.gix();
+        let commit = find_commit(&repo, id)?;
+        let new = blob_at_bounded(&repo, &commit, path, MAX_DIFF_BYTES)?;
+        let old = match parents_of(&repo, &commit)?.first() {
+            Some(p) => blob_at_bounded(
+                &repo,
+                &repo.find_commit(*p).map_err(read_err)?,
+                path,
+                MAX_DIFF_BYTES,
+            )?,
+            None => None,
+        };
+        if old.is_none() && new.is_none() {
+            return Err(Error::Read(format!(
+                "{path} is not in commit {id} or its parent"
+            )));
+        }
+        Ok(file_diff_bounded(
             Some(self),
             path,
-            v.old.as_deref(),
-            v.new.as_deref(),
+            old.as_ref(),
+            new.as_ref(),
             ignore_whitespace,
         ))
     }
+}
+
+/// Either a blob's bytes or its size when it exceeds a diff/merge byte limit.
+pub(crate) enum DiffBlob {
+    Bytes(Vec<u8>),
+    TooBig(u64),
+}
+
+impl DiffBlob {
+    fn as_bytes(&self) -> Option<&[u8]> {
+        match self {
+            Self::Bytes(b) => Some(b.as_slice()),
+            Self::TooBig(_) => None,
+        }
+    }
+
+    fn is_binary_or_too_big(&self) -> bool {
+        match self {
+            Self::TooBig(_) => true,
+            Self::Bytes(b) => is_binary_or_lfs(b) || exceeds_diff_limit(b),
+        }
+    }
+
+    fn binary_side(&self, repo: Option<&Repo>) -> BinarySide {
+        match self {
+            Self::TooBig(size) => BinarySide {
+                size: *size,
+                lfs: false,
+                oid: None,
+                hydrated: true,
+            },
+            Self::Bytes(b) => binary_side_info(repo, b),
+        }
+    }
+}
+
+pub(crate) fn blob_bounded(
+    repo: &gix::Repository,
+    id: ObjectId,
+    max_bytes: usize,
+) -> Result<DiffBlob, Error> {
+    let header = repo.find_header(id).map_err(read_err)?;
+    let size = header.size();
+    if size > max_bytes as u64 {
+        return Ok(DiffBlob::TooBig(size));
+    }
+    let mut blob = repo.find_blob(id).map_err(read_err)?;
+    Ok(DiffBlob::Bytes(blob.take_data()))
+}
+
+pub(crate) fn blob_at_bounded(
+    repo: &gix::Repository,
+    commit: &gix::Commit<'_>,
+    path: &str,
+    max_bytes: usize,
+) -> Result<Option<DiffBlob>, Error> {
+    blob_in_tree_bounded(repo, &commit.tree().map_err(read_err)?, path, max_bytes)
+}
+
+pub(crate) fn blob_in_tree_bounded(
+    repo: &gix::Repository,
+    tree: &gix::Tree<'_>,
+    path: &str,
+    max_bytes: usize,
+) -> Result<Option<DiffBlob>, Error> {
+    let Some(entry) = tree.lookup_entry_by_path(path).map_err(read_err)? else {
+        return Ok(None);
+    };
+    let mode = entry.mode();
+    if mode.is_blob_or_symlink() {
+        return blob_bounded(repo, entry.object_id(), max_bytes).map(Some);
+    }
+    if mode.is_commit() {
+        return Ok(Some(DiffBlob::Bytes(submodule_bytes(entry.object_id()))));
+    }
+    Ok(None)
+}
+
+pub(crate) fn file_diff_bounded(
+    repo: Option<&Repo>,
+    path: &str,
+    old: Option<&DiffBlob>,
+    new: Option<&DiffBlob>,
+    ignore_whitespace: bool,
+) -> FileDiff {
+    if old.is_some_and(DiffBlob::is_binary_or_too_big)
+        || new.is_some_and(DiffBlob::is_binary_or_too_big)
+    {
+        return FileDiff {
+            path: path.to_owned(),
+            binary: true,
+            hunks: Vec::new(),
+            binary_meta: Some(BinaryMeta {
+                before: old.map(|b| b.binary_side(repo)),
+                after: new.map(|b| b.binary_side(repo)),
+            }),
+        };
+    }
+    file_diff_in_repo(
+        repo,
+        path,
+        old.and_then(DiffBlob::as_bytes),
+        new.and_then(DiffBlob::as_bytes),
+        ignore_whitespace,
+    )
 }
 
 pub(crate) fn is_binary_or_lfs(data: &[u8]) -> bool {

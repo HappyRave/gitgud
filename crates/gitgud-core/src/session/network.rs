@@ -99,11 +99,11 @@ impl Session {
     /// [`Error::Refused`] when a remote task is already running,
     /// [`Error::Cancelled`], or git's error.
     pub fn fetch(&self, id: u32, prune: bool) -> Result<Opened, Error> {
-        let open = self.get(id)?;
-        let prev_version = open.graph_version;
         let git = &self.git()?;
         let spec = JobSpec::new(JobKind::Fetch, "Fetch").steps(&["Fetch", "Update view"]);
-        let res = self.run_task(id, spec, |job, cancel| {
+        let (res, prev_version) = self.run_task(id, spec, |job, cancel| {
+            let open = self.get(id)?;
+            let prev_version = open.graph_version;
             let _refs_paused = open.slot.pause_refs();
             let mut on_progress = |p: Progress| job.progress(&p);
             job.step("Fetch");
@@ -111,7 +111,8 @@ impl Session {
             self.show_fetched(id, &open, fetched)?;
             job.step("Update view");
             on_progress(Progress::uncancellable_step("Updating view"));
-            self.refresh_inner(id, RefreshKind::RefsOnly, false)
+            let refreshed = self.refresh_inner(id, RefreshKind::RefsOnly, false)?;
+            Ok((refreshed, prev_version))
         })?;
         if res.graph_version != prev_version
             && let Ok(current) = self.get(id)
@@ -150,11 +151,13 @@ impl Session {
         strategy: PullStrategy,
         remember: bool,
     ) -> Result<PullResult, Error> {
-        let open = self.get(id)?;
+        let title = {
+            let open = self.get(id)?;
+            open.repo.ensure_idle()?;
+            format!("Pull {}", open.repo.pull_target()?.upstream_short)
+        };
         let git = &self.git()?;
-        open.repo.ensure_idle()?;
-        let target = open.repo.pull_target()?;
-        let spec = JobSpec::new(JobKind::Pull, format!("Pull {}", target.upstream_short)).steps(&[
+        let spec = JobSpec::new(JobKind::Pull, title).steps(&[
             "Fetch",
             "LFS files",
             "Update files",
@@ -162,6 +165,9 @@ impl Session {
         ]);
         // One slot from the fetch to the end: a job queued behind this one waits for all of it.
         self.run_task(id, spec, |job, cancel| {
+            let open = self.get(id)?;
+            open.repo.ensure_idle()?;
+            let target = open.repo.pull_target()?;
             let refs_paused = open.slot.pause_refs();
             let fetched = fetch_upstream(git, &open.repo, &target, job, cancel);
             let behind = self.show_fetched(id, &open, fetched)?;
@@ -194,7 +200,7 @@ impl Session {
         cancel: &Cancel,
     ) -> Result<PullResult, Error> {
         if remember && matches!(strategy, PullStrategy::Merge | PullStrategy::Rebase) {
-            self.exclusive(id, "Remember pull strategy", |open, git| {
+            self.exclusive_no_files(id, "Remember pull strategy", |open, git| {
                 open.repo
                     .set_pull_rebase(git, strategy == PullStrategy::Rebase)
             })?;
@@ -357,7 +363,6 @@ impl Session {
         push: PushSpec<'_>,
         unlock: &[String],
     ) -> Result<PushResult, Error> {
-        let open = self.get(id)?;
         let git = &self.git()?;
         let PushSpec {
             remote,
@@ -377,6 +382,7 @@ impl Session {
         };
         let spec = JobSpec::new(JobKind::Push, title).steps(steps);
         self.run_task(id, spec, |job, cancel| {
+            let open = self.get(id)?;
             let _refs_paused = open.slot.pause_refs();
             let mut on_progress = |p: Progress| job.progress(&p);
             job.step("Push");
@@ -410,10 +416,10 @@ impl Session {
         remote: &str,
         branch: &str,
     ) -> Result<Opened, Error> {
-        let open = self.get(id)?;
         let git = &*self.git()?;
         let spec = JobSpec::new(JobKind::Push, format!("Delete {remote}/{branch}"));
         self.run_task(id, spec, |_, cancel| {
+            let open = self.get(id)?;
             let _refs_paused = open.slot.pause_refs();
             open.repo.delete_remote_branch_with_progress(
                 git,
@@ -492,10 +498,10 @@ impl Session {
     /// # Errors
     /// [`Error::UnknownRepo`], [`Error::Refused`], [`Error::Cancelled`], or [`Error::Command`].
     pub fn push_tag(&self, id: u32, remote: &str, name: &str) -> Result<(), Error> {
-        let open = self.get(id)?;
         let git = &*self.git()?;
         let spec = JobSpec::new(JobKind::Push, format!("Push tag {name}"));
         self.run_task(id, spec, |job, cancel| {
+            let open = self.get(id)?;
             let _refs_paused = open.slot.pause_refs();
             let mut on_progress = |p: Progress| job.progress(&p);
             open.repo
@@ -508,10 +514,10 @@ impl Session {
     /// # Errors
     /// [`Error::UnknownRepo`], [`Error::Refused`], [`Error::Cancelled`], or [`Error::Command`].
     pub fn delete_remote_tag(&self, id: u32, remote: &str, name: &str) -> Result<(), Error> {
-        let open = self.get(id)?;
         let git = &*self.git()?;
         let spec = JobSpec::new(JobKind::Push, format!("Delete tag {name} on {remote}"));
         self.run_task(id, spec, |job, cancel| {
+            let open = self.get(id)?;
             let _refs_paused = open.slot.pause_refs();
             let mut on_progress = |p: Progress| job.progress(&p);
             open.repo

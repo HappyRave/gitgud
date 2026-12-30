@@ -62,13 +62,17 @@ pub(super) fn decode_tga_to_rgba(data: &[u8]) -> Result<RgbaImage, String> {
         return Err(format!("unsupported TGA image type {image_type}"));
     }
 
-    let mut raw = Vec::with_capacity(pixel_count * bytes_per_pixel);
+    let total_raw = pixel_count * bytes_per_pixel;
     if !rle {
-        let need = pixel_count * bytes_per_pixel;
-        if offset + need > data.len() {
+        if offset + total_raw > data.len() {
             return Err("truncated uncompressed pixel data".into());
         }
-        raw.extend_from_slice(&data[offset..offset + need]);
+    } else if pixel_count > data.len().saturating_sub(offset).saturating_mul(128) {
+        return Err("truncated RLE pixel data".into());
+    }
+    let mut raw = Vec::with_capacity(total_raw);
+    if !rle {
+        raw.extend_from_slice(&data[offset..offset + total_raw]);
     } else {
         while raw.len() < pixel_count * bytes_per_pixel {
             if offset >= data.len() {
@@ -187,9 +191,7 @@ pub(super) fn decode_psd_to_rgba(data: &[u8]) -> Result<RgbaImage, String> {
     let row_bytes = (width as usize) * sample_bytes;
     let plane_bytes = pixels * sample_bytes;
     let used_channels = channels.min(4);
-    let mut planes = vec![vec![255u8; pixels]; used_channels];
-
-    match compression {
+    let line_lens = match compression {
         0 => {
             let need = plane_bytes
                 .checked_mul(channels)
@@ -197,6 +199,27 @@ pub(super) fn decode_psd_to_rgba(data: &[u8]) -> Result<RgbaImage, String> {
             if pos + need > data.len() {
                 return Err("truncated raw PSD data".into());
             }
+            Vec::new()
+        }
+        1 => {
+            let row_count = channels * (height as usize);
+            if pos + row_count * 2 > data.len() {
+                return Err("truncated PackBits line table".into());
+            }
+            let mut lens = Vec::with_capacity(row_count);
+            for i in 0..row_count {
+                let b = pos + i * 2;
+                lens.push(u16::from_be_bytes([data[b], data[b + 1]]) as usize);
+            }
+            pos += row_count * 2;
+            lens
+        }
+        _ => return Err(format!("unsupported PSD compression {compression}")),
+    };
+    let mut planes = vec![vec![255u8; pixels]; used_channels];
+
+    match compression {
+        0 => {
             for (c, plane) in planes.iter_mut().enumerate().take(used_channels) {
                 let start = pos + c * plane_bytes;
                 if sample_bytes == 1 {
@@ -209,16 +232,6 @@ pub(super) fn decode_psd_to_rgba(data: &[u8]) -> Result<RgbaImage, String> {
             }
         }
         1 => {
-            let row_count = channels * (height as usize);
-            if pos + row_count * 2 > data.len() {
-                return Err("truncated PackBits line table".into());
-            }
-            let mut line_lens = Vec::with_capacity(row_count);
-            for i in 0..row_count {
-                let b = pos + i * 2;
-                line_lens.push(u16::from_be_bytes([data[b], data[b + 1]]) as usize);
-            }
-            pos += row_count * 2;
             let mut row_buf = if sample_bytes == 2 {
                 vec![0u8; row_bytes]
             } else {
@@ -318,12 +331,28 @@ fn check_reader_dimensions(data: &[u8], format: ImageFormat) -> Result<(), Strin
     checked_dimensions(ImageReader::with_format(Cursor::new(data), format)).map(drop)
 }
 
+fn image_limits() -> image::Limits {
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(8192);
+    limits.max_image_height = Some(8192);
+    limits.max_alloc = Some((MAX_PIXELS as u64).saturating_mul(16));
+    limits
+}
+
+fn limited_reader(data: &[u8], format: ImageFormat) -> ImageReader<Cursor<&[u8]>> {
+    let mut reader = ImageReader::with_format(Cursor::new(data), format);
+    reader.limits(image_limits());
+    reader
+}
+
 pub(super) fn decode_hdr_format_to_rgba(
     data: &[u8],
     format: ImageFormat,
 ) -> Result<RgbaImage, String> {
     check_reader_dimensions(data, format)?;
-    let dyn_img = image::load_from_memory_with_format(data, format).map_err(|e| e.to_string())?;
+    let dyn_img = limited_reader(data, format)
+        .decode()
+        .map_err(|e| e.to_string())?;
     let rgba32f = dyn_img.into_rgba32f();
     let (w, h) = (rgba32f.width(), rgba32f.height());
     let rgba = tonemap_rgba32f_to_rgba8(rgba32f.as_raw());
@@ -332,8 +361,9 @@ pub(super) fn decode_hdr_format_to_rgba(
 
 pub(super) fn decode_tiff_to_rgba(data: &[u8]) -> Result<RgbaImage, String> {
     check_reader_dimensions(data, ImageFormat::Tiff)?;
-    let dyn_img =
-        image::load_from_memory_with_format(data, ImageFormat::Tiff).map_err(|e| e.to_string())?;
+    let dyn_img = limited_reader(data, ImageFormat::Tiff)
+        .decode()
+        .map_err(|e| e.to_string())?;
     Ok(dyn_img.into_rgba8())
 }
 

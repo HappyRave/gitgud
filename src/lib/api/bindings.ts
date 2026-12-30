@@ -1714,6 +1714,8 @@ export type Reverted = {
 	opened: Opened,
 	/**  The action that was undone or redone. */
 	action: string,
+	/**  The proposal id when the entry was a proposal approval. */
+	proposalId?: string,
 };
 
 /**  How a file both sides changed will merge. */

@@ -29,7 +29,7 @@ impl OpLogFiles {
     pub fn store_index(&self, bytes: &[u8]) -> Result<String, Error> {
         let hash = xxhash_rust::xxh64::xxh64(bytes, 0);
         let name = format!("idx-{hash:016x}-{}.index{PACKED}", bytes.len());
-        self.write(&name, bytes)?;
+        self.write(&name, bytes, false)?;
         Ok(name)
     }
 
@@ -47,12 +47,12 @@ impl OpLogFiles {
     pub fn pack_index(&self, name: &str) -> Result<String, Error> {
         let packed = format!("{name}{PACKED}");
         let bytes = fs::read(self.path(name)).map_err(read_err)?;
-        self.write(&packed, &bytes)?;
+        self.write(&packed, &bytes, false)?;
         Ok(packed)
     }
 
     pub fn write_paths(&self, name: &str, paths: &[String]) -> Result<(), Error> {
-        self.write(name, &serde_json::to_vec(paths).map_err(read_err)?)
+        self.write(name, &serde_json::to_vec(paths).map_err(read_err)?, true)
     }
 
     pub fn read_paths(&self, name: &str) -> Result<Vec<String>, Error> {
@@ -81,9 +81,9 @@ impl OpLogFiles {
         let _ = fs::remove_file(self.path(name));
     }
 
-    fn write(&self, name: &str, bytes: &[u8]) -> Result<(), Error> {
+    fn write(&self, name: &str, bytes: &[u8], overwrite: bool) -> Result<(), Error> {
         let path = self.path(name);
-        if fs::metadata(&path).is_ok_and(|m| m.len() > 0) {
+        if !overwrite && fs::metadata(&path).is_ok_and(|m| m.len() > 0) {
             return Ok(());
         }
         let packed = zstd::bulk::compress(bytes, LEVEL).map_err(read_err)?;
@@ -160,5 +160,8 @@ mod tests {
         fs::write(files.path(&name), b"not zstd").unwrap();
         let err = files.read_paths(&name).unwrap_err().to_string();
         assert!(err.contains(&name) && err.contains("damaged"), "{err}");
+
+        files.write_paths(&name, &["a.txt".to_owned()]).unwrap();
+        assert_eq!(files.read_paths(&name).unwrap(), vec!["a.txt"]);
     }
 }

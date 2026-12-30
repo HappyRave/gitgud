@@ -31,7 +31,7 @@ use restore::{
     IndexLock, blob_in, changed, move_refs, place_refs, put_back, restore_files, restore_stash_log,
 };
 pub use retention::{KEEP_ENTRIES, KEEP_SECONDS};
-use retention::{all_kept_snapshot_trees, kept_snapshot_trees};
+use retention::{kept_for_sync, kept_snapshot_trees};
 pub use state::index_entries;
 use state::{State, branches_to_move, index_changes};
 
@@ -365,7 +365,7 @@ impl OpLog {
         self.remove_unnamed(gone.iter().flat_map(Entry::files), &entries);
         // The action is done and recorded: leftovers only cost disk until the next clean-up.
         if !kept_snapshot_trees(&gone).is_empty()
-            && let Err(e) = all_kept_snapshot_trees(repo, &entries)
+            && let Err(e) = kept_for_sync(repo, &entries)
                 .and_then(|kept| Snapshots::sync_kept(repo, git, &kept))
         {
             eprintln!("gitgud: can't drop old undo snapshots: {e}");
@@ -466,6 +466,8 @@ impl OpLog {
     ) -> Result<(Vec<String>, Option<String>, State), Error> {
         let mut paths = destructive.unwrap_or_default().to_vec();
         paths.extend(self.unlisted_paths(repo, before, &paths)?);
+        let mut seen = HashSet::with_capacity(paths.len());
+        paths.retain(|p| seen.insert(p.clone()));
         // Looked for first: the capture gives git whatever is on disk.
         let saved = if failed && !paths.is_empty() {
             unknown_to_git(repo, git, &paths)?
@@ -515,10 +517,12 @@ impl OpLog {
     /// [`Error::Read`] when the log can't be read.
     pub fn entries(&self) -> Result<Vec<Entry>, Error> {
         let mut entries = self.load()?;
-        entries.par_iter_mut().for_each(|e| match self.paths_of(e) {
-            Ok(paths) => e.paths = paths,
-            // One lost list mustn't hide the rest of the log; restoring that entry says so.
-            Err(err) => eprintln!("gitgud: {err}"),
+        crate::sync::io_pool().install(|| {
+            entries.par_iter_mut().for_each(|e| match self.paths_of(e) {
+                Ok(paths) => e.paths = paths,
+                // One lost list mustn't hide the rest of the log; restoring that entry says so.
+                Err(err) => eprintln!("gitgud: {err}"),
+            });
         });
         Ok(entries)
     }
@@ -566,6 +570,18 @@ impl OpLog {
     /// gitgud since (then undoing could lose that change), or another git holds
     /// the index lock; [`Error::Command`] when git can't move a ref.
     pub fn undo(&self, repo: &Repo, git: &GitCli) -> Result<String, Error> {
+        Ok(self.undo_detailed(repo, git)?.0)
+    }
+
+    /// As [`OpLog::undo`], also returning the approved proposal id when the entry was one.
+    ///
+    /// # Errors
+    /// As [`OpLog::undo`].
+    pub fn undo_detailed(
+        &self,
+        repo: &Repo,
+        git: &GitCli,
+    ) -> Result<(String, Option<String>), Error> {
         self.step(repo, git, true)
     }
 
@@ -605,6 +621,18 @@ impl OpLog {
     /// # Errors
     /// As [`OpLog::undo`].
     pub fn redo(&self, repo: &Repo, git: &GitCli) -> Result<String, Error> {
+        Ok(self.redo_detailed(repo, git)?.0)
+    }
+
+    /// As [`OpLog::redo`], also returning the approved proposal id when the entry was one.
+    ///
+    /// # Errors
+    /// As [`OpLog::undo`].
+    pub fn redo_detailed(
+        &self,
+        repo: &Repo,
+        git: &GitCli,
+    ) -> Result<(String, Option<String>), Error> {
         self.step(repo, git, false)
     }
 
@@ -644,7 +672,12 @@ impl OpLog {
     /// Undoes (`undo`) or redoes one entry. Everything that can refuse runs before
     /// anything moves: the index lock is taken first and held until the index is
     /// written, and refs that can't all move go back, so a refusal changes nothing.
-    fn step(&self, repo: &Repo, git: &GitCli, undo: bool) -> Result<String, Error> {
+    fn step(
+        &self,
+        repo: &Repo,
+        git: &GitCli,
+        undo: bool,
+    ) -> Result<(String, Option<String>), Error> {
         let _one_gitgud = self.lock()?;
         self.recover_locked(repo, git)?;
         let mut entries = self.load_packed()?;
@@ -655,7 +688,14 @@ impl OpLog {
         };
         let verb = if undo { "undo" } else { "redo" };
         let pos = found.ok_or_else(|| Error::Refused(format!("nothing to {verb}")))?;
-        self.step_and_save(repo, git, &mut entries, pos, undo)
+        let proposal_id = entries[pos]
+            .after
+            .review
+            .as_ref()
+            .or(entries[pos].before.review.as_ref())
+            .map(|r| r.id().to_owned());
+        let action = self.step_and_save(repo, git, &mut entries, pos, undo)?;
+        Ok((action, proposal_id))
     }
 
     /// As [`OpLog::step_entry`], written down first as an action of its own: dying halfway
@@ -674,13 +714,29 @@ impl OpLog {
         } else {
             ("Redo", &entry.before)
         };
+        let step_kind = Step::new(undo);
+        let moved = branches_to_move(repo, entry)?;
+        if let Some(drift) = self.drift(repo, &self.here(repo)?, entry, from, &moved, step_kind)? {
+            return Err(step_kind.refuse(&drift));
+        }
         let action = format!("{verb} {}", lowercase_first(&entry.action));
         let mut now = self.capture(repo, None)?;
         // The step refuses before it moves anything unless the files are as `from` has them.
         now.worktree.clone_from(&from.worktree);
         now.review.clone_from(&from.review);
         let copy = now.index.clone();
-        self.begin(next_id(entries.iter()), action, &self.paths_of(entry)?, now)?;
+        let step = pending::PendingStep {
+            target_id: entry.id,
+            undo,
+        };
+        let entry_paths = self.paths_of(entry)?;
+        self.begin_step(
+            next_id(entries.iter()),
+            action,
+            &entry_paths,
+            now,
+            Some(step),
+        )?;
         let stepped = self.step_entry(repo, git, entries, pos, undo);
         if entries[pos].undone == undo {
             self.save(entries)?;

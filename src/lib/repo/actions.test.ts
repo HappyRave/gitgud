@@ -188,7 +188,7 @@ describe("a repo tab", () => {
   it("approving without a commit hands the message over until it's undone or committed", async () => {
     const calls = mockCommands({
       proposal_op: () => ({ ...game(), state: repoState() }),
-      revert_op: () => ({ opened: { ...game(), state: repoState() }, action: "Approve proposal aaaaaaa" }),
+      revert_op: () => ({ opened: { ...game(), state: repoState() }, action: "Approve proposal aaaaaaa", proposalId: "p-1" }),
       commit: () => ({ ...game(), state: repoState() }),
     });
     const { actions, nav, session } = makeTab();

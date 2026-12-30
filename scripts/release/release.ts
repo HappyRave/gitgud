@@ -3,17 +3,12 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { absoluteImages, frontMatter, imagePaths, REPO, summaryOf, withFrontMatter } from "./changelog.ts";
 import { compare, isDev, parse } from "./semver.ts";
-import { args, CHANGELOG, fail, fileVersion, lines, out, pnpm, releaseTags, ROOT, step } from "./sh.ts";
+import { args, CHANGELOG, fail, fileVersion, lines, out, releaseTags, ROOT, runChecks, step } from "./sh.ts";
 
 export const VERSION_FILES = [
   "package.json",
   "src-tauri/tauri.conf.json",
-  "src-tauri/Cargo.toml",
-  "crates/gitgud-git/Cargo.toml",
-  "crates/gitgud-media/Cargo.toml",
-  "crates/gitgud-unity/Cargo.toml",
-  "crates/gitgud-core/Cargo.toml",
-  "crates/gitgud-cli/Cargo.toml",
+  "Cargo.toml",
 ];
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -84,11 +79,7 @@ function main() {
     return;
   }
   if (!flags.has("skip-checks")) {
-    step("cargo fmt", "cargo", ["fmt", "--all", "--check"]);
-    step("cargo clippy", "cargo", ["clippy", "--workspace", "--all-targets", "--", "-D", "warnings"]);
-    step("cargo test", "cargo", ["test", "--workspace"]);
-    pnpm("svelte-check", ["check"]);
-    pnpm("vitest", ["vitest", "run"]);
+    runChecks(false);
   }
 
   writeFileSync(next, withFrontMatter({ date: new Date().toISOString().slice(0, 10) }, body));

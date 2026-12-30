@@ -63,7 +63,8 @@ pub fn load_state(repo: &Repo) -> Result<Option<PartialState>, Error> {
 /// # Errors
 /// [`Error::Read`] when the file can't be written.
 pub fn save(repo: &Repo, state: &PartialState) -> Result<(), Error> {
-    save_state(repo, Some(state))
+    let clean = sanitize_state(state)?;
+    save_state(repo, Some(&clean))
 }
 
 /// Records newly seen packs on disk when a partial state exists, without re-planning.

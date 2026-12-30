@@ -329,7 +329,7 @@
         role="option"
         aria-selected={i === selected}
         tabindex="-1"
-        draggable="true"
+        draggable={!editing(row, i)}
         ondragstart={() => (dragFrom = i)}
         ondragover={(e) => e.preventDefault()}
         ondrop={(e) => {

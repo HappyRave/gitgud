@@ -58,9 +58,13 @@ export async function readPages(doc: PDFDocumentProxy, progress: (done: number) 
 
 /** The render running on each canvas: pdf.js refuses a second one on the same canvas. */
 const rendering = new WeakMap<HTMLCanvasElement, RenderTask>();
+const renderGen = new WeakMap<HTMLCanvasElement, number>();
 
 /** Cancels any active pdf.js render on `canvas`. */
 export function cancelRender(canvas?: HTMLCanvasElement | null): Promise<void> {
+  if (canvas) {
+    renderGen.set(canvas, (renderGen.get(canvas) ?? 0) + 1);
+  }
   const prev = canvas ? rendering.get(canvas) : undefined;
   if (!prev) {
     return Promise.resolve();
@@ -74,9 +78,21 @@ export function cancelRender(canvas?: HTMLCanvasElement | null): Promise<void> {
  * where each text run sits on it, in CSS px; `null` when a later call drew over it first.
  */
 export async function renderPage(doc: PDFDocumentProxy, index: number, canvas: HTMLCanvasElement, width: number, runs: TextRun[]) {
-  await cancelRender(canvas);
+  const mine = (renderGen.get(canvas) ?? 0) + 1;
+  renderGen.set(canvas, mine);
+  const prev = rendering.get(canvas);
+  if (prev) {
+    prev.cancel();
+    await prev.promise.catch(() => {});
+  }
+  if (renderGen.get(canvas) !== mine) {
+    return null;
+  }
   const page = await doc.getPage(index + 1);
-  await cancelRender(canvas);
+  if (renderGen.get(canvas) !== mine) {
+    page.cleanup();
+    return null;
+  }
   const base = page.getViewport({ scale: 1 });
   const scale = width / base.width;
   const viewport = page.getViewport({ scale });

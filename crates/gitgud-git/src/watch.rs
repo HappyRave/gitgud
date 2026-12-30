@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
@@ -83,6 +83,7 @@ impl WatchDirty {
     }
 
     pub fn prune_through(&mut self, epoch: u64) {
+        self.full_rescan_epoch = self.full_rescan_epoch.max(epoch.min(self.epoch));
         self.paths.retain(|_, e| *e > epoch);
     }
 }
@@ -123,30 +124,50 @@ fn rel_to_git_path(rel: &Path) -> Option<String> {
     Some(parts.join("/"))
 }
 
+#[derive(Clone, Copy, Default)]
+struct PauseState {
+    paused: usize,
+    refs_paused: usize,
+    /// Refs pauses that hold HEAD, index and local branch moves for later.
+    checking_refs: usize,
+}
+
 /// Watches a repository's work tree and refs, and calls back once per burst of
 /// changes. Ignored top-level folders (Unity's `Library/`, `Temp/`...) are not
 /// watched at all, deeper ones are watched but not reported. Stops when dropped.
 pub struct RepoWatcher {
-    _watcher: Arc<Mutex<RecommendedWatcher>>,
-    paused: Arc<AtomicUsize>,
-    refs_paused: Arc<AtomicUsize>,
-    /// Refs pauses that hold HEAD, index and local branch moves for later.
-    checking_refs: Arc<AtomicUsize>,
+    watcher: Option<Arc<Mutex<RecommendedWatcher>>>,
+    thread: Option<std::thread::JoinHandle<()>>,
+    pause: Arc<Mutex<PauseState>>,
     dirty: Arc<Mutex<WatchDirty>>,
     held: Arc<AtomicBool>,
     tx: Sender<Msg>,
 }
 
+impl Drop for RepoWatcher {
+    fn drop(&mut self) {
+        drop(self.watcher.take());
+        let _ = self.tx.send(Msg::Stop);
+        if let Some(handle) = self.thread.take()
+            && std::thread::current().id() != handle.thread().id()
+        {
+            let _ = handle.join();
+        }
+    }
+}
+
 /// While alive, changes are not reported. Work-tree edits are still noted as
 /// dirty, and reported once the pause ends unless [`RepoWatcher::catch_up`] ran.
 pub struct Paused {
-    count: Arc<AtomicUsize>,
+    state: Arc<Mutex<PauseState>>,
     tx: Sender<Msg>,
 }
 
 impl Drop for Paused {
     fn drop(&mut self) {
-        self.count.fetch_sub(1, Ordering::SeqCst);
+        let mut s = lock(&self.state);
+        s.paused = s.paused.saturating_sub(1);
+        drop(s);
         let _ = self.tx.send(Msg::PauseEnded);
     }
 }
@@ -157,16 +178,20 @@ impl Drop for Paused {
 /// (a commit in a terminal) is held and reported when the pause ends, unless the
 /// pause is quiet: then its owner checks for itself.
 pub struct PausedRefs {
-    count: Arc<AtomicUsize>,
-    checking: Option<Arc<AtomicUsize>>,
+    state: Arc<Mutex<PauseState>>,
+    checking: bool,
     tx: Sender<Msg>,
 }
 
 impl Drop for PausedRefs {
     fn drop(&mut self) {
-        self.count.fetch_sub(1, Ordering::SeqCst);
-        if let Some(checking) = &self.checking {
-            checking.fetch_sub(1, Ordering::SeqCst);
+        let mut s = lock(&self.state);
+        s.refs_paused = s.refs_paused.saturating_sub(1);
+        if self.checking {
+            s.checking_refs = s.checking_refs.saturating_sub(1);
+        }
+        drop(s);
+        if self.checking {
             let _ = self.tx.send(Msg::PauseEnded);
         }
     }
@@ -176,13 +201,45 @@ enum Msg {
     Changed,
     PauseEnded,
     NewTopLevel(PathBuf),
+    WatchDir(PathBuf),
     GitignoreChanged,
+    Stop,
 }
+
+fn is_gitignore_name(name: &std::ffi::OsStr) -> bool {
+    if cfg!(windows) {
+        name.to_string_lossy().eq_ignore_ascii_case(".gitignore")
+    } else {
+        name == ".gitignore"
+    }
+}
+
+const STATE_WATCH_DIRS: [&str; 3] = ["rebase-merge", "rebase-apply", "sequencer"];
 
 impl RepoWatcher {
     /// # Errors
     /// [`Error::Read`] when the OS watch or the ignore rules can't be set up.
     pub fn start(repo: Arc<Repo>, on_change: impl Fn() + Send + 'static) -> Result<Self, Error> {
+        Self::start_inner(repo, false, on_change).map(|(w, _)| w)
+    }
+
+    /// As [`RepoWatcher::start`], beginning paused until the returned guard drops.
+    ///
+    /// # Errors
+    /// [`Error::Read`] when the OS watch or the ignore rules can't be set up.
+    pub fn start_paused(
+        repo: Arc<Repo>,
+        on_change: impl Fn() + Send + 'static,
+    ) -> Result<(Self, Paused), Error> {
+        let (w, paused) = Self::start_inner(repo, true, on_change)?;
+        Ok((w, paused.expect("started paused")))
+    }
+
+    fn start_inner(
+        repo: Arc<Repo>,
+        initially_paused: bool,
+        on_change: impl Fn() + Send + 'static,
+    ) -> Result<(Self, Option<Paused>), Error> {
         let root = repo.root().to_owned();
         let gix = repo.gix();
         let git_dir = gix.git_dir().to_owned();
@@ -190,9 +247,10 @@ impl RepoWatcher {
         let common_dir = (common != git_dir).then_some(common);
         let dirs = top_level_dirs(&root)?;
         let ignored = ignored_top_level(&repo, &dirs)?;
-        let paused = Arc::new(AtomicUsize::new(0));
-        let refs_paused = Arc::new(AtomicUsize::new(0));
-        let checking_refs = Arc::new(AtomicUsize::new(0));
+        let pause = Arc::new(Mutex::new(PauseState {
+            paused: usize::from(initially_paused),
+            ..PauseState::default()
+        }));
         let dirty = Arc::new(Mutex::new(WatchDirty::default()));
         let held = Arc::new(AtomicBool::new(false));
         let (tx, rx) = mpsc::channel();
@@ -204,23 +262,23 @@ impl RepoWatcher {
             ignored: IgnoredDirs::new(gix),
             dirty: dirty.clone(),
             held: held.clone(),
-            checking_refs: checking_refs.clone(),
         };
         let handler_tx = tx.clone();
-        let handler_paused = paused.clone();
-        let handler_refs_paused = refs_paused.clone();
+        let handler_pause = pause.clone();
         let handler = move |event: notify::Result<Event>| {
-            let is_paused = handler_paused.load(Ordering::SeqCst) > 0;
-            let is_refs_paused = handler_refs_paused.load(Ordering::SeqCst) > 0;
+            let p = *lock(&handler_pause);
             match event {
-                Ok(event) => filter.route(&event, &handler_tx, is_paused, is_refs_paused),
+                Ok(event) => filter.route(&event, &handler_tx, p),
                 Err(e) => {
                     eprintln!("gitgud: watching {} failed: {e}", filter.root.display());
                     filter.mark_full();
-                    filter.report(&handler_tx, is_paused);
+                    filter.report(&handler_tx, p.paused > 0);
                 }
             }
-            if is_paused && handler_paused.load(Ordering::SeqCst) == 0 {
+            let after = *lock(&handler_pause);
+            if (p.paused > 0 && after.paused == 0)
+                || (p.checking_refs > 0 && after.checking_refs == 0)
+            {
                 let _ = handler_tx.send(Msg::PauseEnded);
             }
         };
@@ -239,6 +297,12 @@ impl RepoWatcher {
             if refs.is_dir() {
                 w.watch(&refs, RecursiveMode::Recursive).map_err(read_err)?;
             }
+            for sub in STATE_WATCH_DIRS {
+                let p = git_dir.join(sub);
+                if p.is_dir() {
+                    let _ = w.watch(&p, RecursiveMode::Recursive);
+                }
+            }
             if let Some(common) = &common_dir {
                 w.watch(common, RecursiveMode::NonRecursive)
                     .map_err(read_err)?;
@@ -246,6 +310,12 @@ impl RepoWatcher {
                 if common_refs.is_dir() {
                     w.watch(&common_refs, RecursiveMode::Recursive)
                         .map_err(read_err)?;
+                }
+                for sub in STATE_WATCH_DIRS {
+                    let p = common.join(sub);
+                    if p.is_dir() {
+                        let _ = w.watch(&p, RecursiveMode::Recursive);
+                    }
                 }
             }
             for dir in dirs {
@@ -258,7 +328,7 @@ impl RepoWatcher {
 
         let weak = Arc::downgrade(&watcher);
         let held_changes = held.clone();
-        std::thread::Builder::new()
+        let thread = std::thread::Builder::new()
             .name("gitgud-watch".into())
             .spawn(move || {
                 debounce(
@@ -272,21 +342,27 @@ impl RepoWatcher {
             })
             .map_err(read_err)?;
 
-        Ok(Self {
-            _watcher: watcher,
-            paused,
-            refs_paused,
-            checking_refs,
-            dirty,
-            held,
-            tx,
-        })
+        let guard = initially_paused.then(|| Paused {
+            state: pause.clone(),
+            tx: tx.clone(),
+        });
+        Ok((
+            Self {
+                watcher: Some(watcher),
+                thread: Some(thread),
+                pause,
+                dirty,
+                held,
+                tx,
+            },
+            guard,
+        ))
     }
 
     pub fn pause(&self) -> Paused {
-        self.paused.fetch_add(1, Ordering::SeqCst);
+        lock(&self.pause).paused += 1;
         Paused {
-            count: self.paused.clone(),
+            state: self.pause.clone(),
             tx: self.tx.clone(),
         }
     }
@@ -303,19 +379,24 @@ impl RepoWatcher {
     }
 
     pub fn pause_refs(&self) -> PausedRefs {
-        self.checking_refs.fetch_add(1, Ordering::SeqCst);
-        let mut paused = self.pause_refs_quiet();
-        paused.checking = Some(self.checking_refs.clone());
-        paused
+        let mut s = lock(&self.pause);
+        s.refs_paused += 1;
+        s.checking_refs += 1;
+        drop(s);
+        PausedRefs {
+            state: self.pause.clone(),
+            checking: true,
+            tx: self.tx.clone(),
+        }
     }
 
     /// As [`RepoWatcher::pause_refs`], for work that rewrites the index itself and
     /// checks it afterwards.
     pub fn pause_refs_quiet(&self) -> PausedRefs {
-        self.refs_paused.fetch_add(1, Ordering::SeqCst);
+        lock(&self.pause).refs_paused += 1;
         PausedRefs {
-            count: self.refs_paused.clone(),
-            checking: None,
+            state: self.pause.clone(),
+            checking: false,
             tx: self.tx.clone(),
         }
     }
@@ -333,20 +414,20 @@ struct Filter {
     ignored: IgnoredDirs,
     dirty: Arc<Mutex<WatchDirty>>,
     held: Arc<AtomicBool>,
-    checking_refs: Arc<AtomicUsize>,
 }
 
 impl Filter {
     /// A `.git` change: reported at once, or held while paused when it moves what the
     /// working copy is compared against (gitgud's own writes catch up after them).
-    fn git_change(&self, rel: &Path, tx: &Sender<Msg>, paused: bool, refs_paused: bool) {
+    fn git_change(&self, rel: &Path, tx: &Sender<Msg>, p: PauseState) {
         if !is_ref_change(rel) {
             return;
         }
-        if !paused && !refs_paused {
+        if p.paused == 0 && p.refs_paused == 0 {
             self.mark_full();
             let _ = tx.send(Msg::Changed);
-        } else if moves_checkout(rel) && (paused || self.checking_refs.load(Ordering::SeqCst) > 0) {
+        } else if p.paused == 0 && moves_checkout(rel) && p.checking_refs > 0 {
+            self.mark_full();
             self.held.store(true, Ordering::SeqCst);
         }
     }
@@ -367,7 +448,8 @@ impl Filter {
         lock(&self.dirty).mark_path(path);
     }
 
-    fn route(&mut self, event: &Event, tx: &Sender<Msg>, paused: bool, refs_paused: bool) {
+    fn route(&mut self, event: &Event, tx: &Sender<Msg>, p: PauseState) {
+        let paused = p.paused > 0;
         if matches!(event.kind, EventKind::Access(_)) {
             return;
         }
@@ -381,13 +463,33 @@ impl Filter {
                 if rel == Path::new("index") {
                     self.ignored.forget();
                 }
-                self.git_change(rel, tx, paused, refs_paused);
+                if matches!(event.kind, EventKind::Create(_))
+                    && rel.components().count() == 1
+                    && rel
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .is_some_and(|n| STATE_WATCH_DIRS.contains(&n))
+                    && path.is_dir()
+                {
+                    let _ = tx.send(Msg::WatchDir(path.clone()));
+                }
+                self.git_change(rel, tx, p);
                 continue;
             }
             if let Some(common) = &self.common_dir
                 && let Ok(rel) = path.strip_prefix(common)
             {
-                self.git_change(rel, tx, paused, refs_paused);
+                if matches!(event.kind, EventKind::Create(_))
+                    && rel.components().count() == 1
+                    && rel
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .is_some_and(|n| STATE_WATCH_DIRS.contains(&n))
+                    && path.is_dir()
+                {
+                    let _ = tx.send(Msg::WatchDir(path.clone()));
+                }
+                self.git_change(rel, tx, p);
                 continue;
             }
             let Ok(rel) = path.strip_prefix(&self.root) else {
@@ -397,14 +499,14 @@ impl Filter {
             let Some(top) = parts.next() else {
                 continue;
             };
-            if top.as_os_str() == ".git" {
+            if is_git_dir(top.as_os_str()) {
                 continue;
             }
             let top_level = parts.next().is_none();
-            if rel.file_name().is_some_and(|n| n == ".gitignore") {
+            if rel.file_name().is_some_and(is_gitignore_name) {
                 self.ignored.forget();
             }
-            if top_level && top.as_os_str() == ".gitignore" {
+            if top_level && is_gitignore_name(top.as_os_str()) {
                 self.mark_full();
                 let _ = tx.send(Msg::GitignoreChanged);
             }
@@ -497,7 +599,15 @@ fn debounce_with(
     let mut handle = |msg: Msg| -> bool {
         match msg {
             Msg::Changed => true,
-            Msg::PauseEnded => false,
+            Msg::PauseEnded | Msg::Stop => false,
+            Msg::WatchDir(dir) => {
+                if let Some(w) = watcher.upgrade()
+                    && dir.is_dir()
+                {
+                    let _ = lock(&w).watch(&dir, RecursiveMode::Recursive);
+                }
+                false
+            }
             Msg::NewTopLevel(dir) => {
                 if let Some(w) = watcher.upgrade()
                     && matches!(is_ignored_dir_at(root, &dir), Ok(false))
@@ -550,11 +660,15 @@ fn debounce_with(
         }
     };
     while let Ok(first) = rx.recv() {
+        if matches!(first, Msg::Stop) {
+            return;
+        }
         let mut pause_ended = matches!(first, Msg::PauseEnded);
         let mut changed = handle(first);
         let burst = Instant::now();
         loop {
             match rx.recv_timeout(quiet) {
+                Ok(Msg::Stop) => return,
                 Ok(msg) => {
                     pause_ended |= matches!(msg, Msg::PauseEnded);
                     changed |= handle(msg);
@@ -626,6 +740,8 @@ fn is_ignored_dir(repo: &Repo, dir: &Path) -> Result<bool, Error> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::AtomicUsize;
+
     use super::*;
     use crate::testing::TestRepo;
 
@@ -724,13 +840,26 @@ mod tests {
             ignored: IgnoredDirs::new(crate::repo::open(&root).unwrap().gix()),
             dirty: dirty.clone(),
             held: Arc::default(),
-            checking_refs: Arc::default(),
         };
         let (tx, rx) = mpsc::channel();
         let ref_event = |path: PathBuf| Event {
             kind: EventKind::Modify(ModifyKind::Any),
             paths: vec![path],
             attrs: Default::default(),
+        };
+        let idle = PauseState::default();
+        let paused = PauseState {
+            paused: 1,
+            ..PauseState::default()
+        };
+        let refs_paused = PauseState {
+            refs_paused: 1,
+            ..PauseState::default()
+        };
+        let checking = PauseState {
+            refs_paused: 1,
+            checking_refs: 1,
+            ..PauseState::default()
         };
 
         for rel in [
@@ -739,7 +868,7 @@ mod tests {
             "packed-refs",
             "config",
         ] {
-            filter.route(&ref_event(git_dir.join(rel)), &tx, false, true);
+            filter.route(&ref_event(git_dir.join(rel)), &tx, refs_paused);
         }
         assert!(
             rx.try_recv().is_err(),
@@ -747,16 +876,16 @@ mod tests {
         );
         assert_eq!(dirty.lock().unwrap().epoch(), 0);
 
-        filter.route(&ref_event(root.join("Library/cache.bin")), &tx, false, true);
+        filter.route(&ref_event(root.join("Library/cache.bin")), &tx, refs_paused);
         assert!(rx.try_recv().is_err(), "ignored dir must not bump epoch");
         assert_eq!(dirty.lock().unwrap().epoch(), 0);
 
-        filter.route(&ref_event(root.join("src/main.rs")), &tx, true, false);
+        filter.route(&ref_event(root.join("src/main.rs")), &tx, paused);
         assert!(rx.try_recv().is_err(), "paused must not report");
         assert!(filter.held.load(Ordering::SeqCst), "but holds the report");
         assert_eq!(dirty.lock().unwrap().epoch(), 1, "and notes the path");
 
-        filter.route(&ref_event(root.join("src/main.rs")), &tx, false, true);
+        filter.route(&ref_event(root.join("src/main.rs")), &tx, refs_paused);
         assert!(
             matches!(rx.try_recv(), Ok(Msg::Changed)),
             "refs_paused must still route worktree edits"
@@ -771,13 +900,36 @@ mod tests {
         }
         assert!(rx.try_recv().is_err());
 
-        filter.route(&ref_event(git_dir.join("FETCH_HEAD")), &tx, false, false);
+        filter.route(&ref_event(git_dir.join("FETCH_HEAD")), &tx, idle);
         assert!(matches!(rx.try_recv(), Ok(Msg::Changed)));
         {
             let d = dirty.lock().unwrap();
             assert_eq!(d.epoch(), 3);
             assert_eq!(d.changes_since(0), WatchDelta::FullRescan);
             assert_eq!(d.changes_since(2), WatchDelta::FullRescan);
+        }
+
+        // While paused by gitgud's own write, ref/branch moves don't mark full or hold.
+        filter.held.store(false, Ordering::SeqCst);
+        let before_paused = dirty.lock().unwrap().epoch();
+        filter.route(&ref_event(git_dir.join("refs/heads/main")), &tx, paused);
+        assert!(
+            !filter.held.load(Ordering::SeqCst),
+            "paused write owns its own ref/status tracking"
+        );
+        assert_eq!(dirty.lock().unwrap().epoch(), before_paused);
+
+        // HEAD/index/refs/heads moving while checking_refs is active marks full rescan and holds.
+        for rel in ["HEAD", "index", "refs/heads/main"] {
+            filter.held.store(false, Ordering::SeqCst);
+            let before = dirty.lock().unwrap().epoch();
+            filter.route(&ref_event(git_dir.join(rel)), &tx, checking);
+            assert!(filter.held.load(Ordering::SeqCst), "{rel}");
+            assert_eq!(
+                dirty.lock().unwrap().changes_since(before),
+                WatchDelta::FullRescan,
+                "{rel}"
+            );
         }
     }
 
@@ -846,16 +998,16 @@ mod tests {
             ignored: IgnoredDirs::new(crate::repo::open(&root).unwrap().gix()),
             dirty: dirty.clone(),
             held: Arc::default(),
-            checking_refs: Arc::default(),
         };
         let (tx, rx) = mpsc::channel();
+        let idle = PauseState::default();
 
         let rename_event = Event {
             kind: EventKind::Modify(ModifyKind::Name(notify::event::RenameMode::Both)),
             paths: vec![root.join("a.txt"), root.join("b.txt")],
             attrs: Default::default(),
         };
-        filter.route(&rename_event, &tx, false, false);
+        filter.route(&rename_event, &tx, idle);
         assert!(matches!(rx.try_recv(), Ok(Msg::Changed)));
         assert_eq!(
             dirty.lock().unwrap().changes_since(0),
@@ -875,7 +1027,7 @@ mod tests {
                 paths: vec![root.join(special)],
                 attrs: Default::default(),
             };
-            filter.route(&ev, &tx, false, false);
+            filter.route(&ev, &tx, idle);
             while rx.try_recv().is_ok() {}
             assert_eq!(
                 dirty.lock().unwrap().changes_since(prev),
@@ -892,11 +1044,24 @@ mod tests {
             attrs: Default::default(),
         }
         .set_flag(notify::event::Flag::Rescan);
-        filter.route(&rescan_event, &tx, false, false);
+        filter.route(&rescan_event, &tx, idle);
         assert!(matches!(rx.try_recv(), Ok(Msg::Changed)));
         assert_eq!(
             dirty.lock().unwrap().changes_since(prev),
             WatchDelta::FullRescan
+        );
+    }
+
+    #[test]
+    fn prune_through_forces_full_rescan_for_older_epochs() {
+        let mut dirty = WatchDirty::default();
+        dirty.mark_path("a.txt".into());
+        dirty.mark_path("b.txt".into());
+        dirty.prune_through(1);
+        assert_eq!(dirty.changes_since(0), WatchDelta::FullRescan);
+        assert_eq!(
+            dirty.changes_since(1),
+            WatchDelta::Paths(vec!["b.txt".into()])
         );
     }
 }

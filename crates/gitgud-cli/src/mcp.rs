@@ -1,12 +1,11 @@
 use std::collections::HashMap;
 use std::io::{self, BufRead, Write};
-use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, SystemTime};
 
 use gitgud_git::cli::GitCli;
-use gitgud_git::git;
 use gitgud_git::lfs;
 use gitgud_git::paths;
 use gitgud_git::proposals::{
@@ -20,6 +19,16 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 const MAX_CONCURRENT_TOOLS: usize = 16;
+const SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
+const PROTOCOL_V1: &str = "2024-11-05";
+const PROTOCOL_V2: &str = "2025-06-18";
+
+type ConfigStamp = Option<(SystemTime, u64)>;
+
+fn config_stamp(repo: &Repo) -> ConfigStamp {
+    let meta = std::fs::metadata(repo.gix().common_dir().join("config")).ok()?;
+    Some((meta.modified().ok()?, meta.len()))
+}
 
 #[derive(Debug)]
 struct JsonRpcReq {
@@ -28,33 +37,56 @@ struct JsonRpcReq {
     params: Value,
 }
 
-/// The repository a server answers for, opened once: re-opening it and locating
-/// git (a process) on every call made each tool call slow.
+/// The repository a server answers for, kept open and refreshed when `.git/config` changes.
 pub(crate) struct Ctx {
-    repo: Repo,
+    root: PathBuf,
+    repo: Mutex<(Arc<Repo>, ConfigStamp)>,
     git: GitCli,
+    structured_content: AtomicBool,
 }
 
 impl Ctx {
     pub(crate) fn open(repo_root: &Path) -> Result<Self, String> {
+        let (opened, git) = crate::open_repo_and_git(repo_root)?;
+        let stamp = config_stamp(&opened);
+        let root = opened.root().to_owned();
         Ok(Self {
-            repo: repo::open(repo_root).map_err(|e| e.to_string())?,
-            git: GitCli::new(&git::locate().map_err(|e| e.to_string())?),
+            root,
+            repo: Mutex::new((Arc::new(opened), stamp)),
+            git,
+            structured_content: AtomicBool::new(true),
         })
+    }
+
+    fn repo(&self) -> Result<Arc<Repo>, String> {
+        let mut guard = lock(&self.repo);
+        let now = config_stamp(&guard.0);
+        if now != guard.1 {
+            let fresh = repo::open(&self.root).map_err(|e| e.to_string())?;
+            let fresh_stamp = config_stamp(&fresh);
+            *guard = (Arc::new(fresh), fresh_stamp);
+        } else {
+            guard.0.invalidate_index_cache();
+        }
+        Ok(guard.0.clone())
     }
 }
 
 struct WorkerGuard {
-    active: Arc<AtomicUsize>,
+    active: Arc<(Mutex<usize>, Condvar)>,
     in_flight: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
     key: Option<String>,
 }
 
 impl Drop for WorkerGuard {
     fn drop(&mut self) {
-        self.active.fetch_sub(1, Ordering::AcqRel);
         if let Some(key) = self.key.take() {
             lock(&self.in_flight).remove(&key);
+        }
+        let mut count = lock(&self.active.0);
+        *count = count.saturating_sub(1);
+        if *count == 0 {
+            self.active.1.notify_all();
         }
     }
 }
@@ -85,82 +117,91 @@ pub fn serve_stdio(repo_root: &Path) -> Result<(), String> {
     };
     let in_flight: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>> =
         Arc::new(Mutex::new(HashMap::new()));
-    let active_workers = Arc::new(AtomicUsize::new(0));
+    let active_workers = Arc::new((Mutex::new(0usize), Condvar::new()));
     let shutdown = Arc::new(AtomicBool::new(false));
 
-    std::thread::scope(|s| -> Result<(), String> {
-        for line in io::stdin().lock().split(b'\n') {
-            let line = line.map_err(|e| e.to_string())?;
-            let Ok(text) = std::str::from_utf8(&line) else {
-                send(
-                    &out,
-                    &rpc_error(Value::Null, -32700, "Parse error: invalid UTF-8"),
-                )?;
+    for line in io::stdin().lock().split(b'\n') {
+        let line = line.map_err(|e| e.to_string())?;
+        let Ok(text) = std::str::from_utf8(&line) else {
+            send(
+                &out,
+                &rpc_error(Value::Null, -32700, "Parse error: invalid UTF-8"),
+            )?;
+            continue;
+        };
+        let trimmed = text.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let req = match parse_request(trimmed) {
+            Ok(r) => r,
+            Err(err) => {
+                send(&out, &err)?;
+                continue;
+            }
+        };
+        if req.method == "notifications/cancelled" {
+            if let Some(rid) = req.params.get("requestId") {
+                let key = id_key(rid);
+                if let Some(flag) = lock(&in_flight).get(&key) {
+                    flag.store(true, Ordering::Release);
+                }
+            }
+            continue;
+        }
+        if req.method == "tools/call" {
+            let Some(ref req_id) = req.id else {
                 continue;
             };
-            let trimmed = text.trim();
-            if trimmed.is_empty() {
-                continue;
-            }
-            let req = match parse_request(trimmed) {
-                Ok(r) => r,
-                Err(err) => {
-                    send(&out, &err)?;
+            {
+                let mut count = lock(&active_workers.0);
+                if *count >= MAX_CONCURRENT_TOOLS {
+                    drop(count);
+                    send(
+                        &out,
+                        &rpc_error(req_id.clone(), -32000, "Too many concurrent tool calls"),
+                    )?;
                     continue;
                 }
+                *count += 1;
+            }
+            let cancel = Arc::new(AtomicBool::new(false));
+            let key = Some({
+                let k = id_key(req_id);
+                lock(&in_flight).insert(k.clone(), cancel.clone());
+                k
+            });
+            let guard = WorkerGuard {
+                active: active_workers.clone(),
+                in_flight: in_flight.clone(),
+                key,
             };
-            if req.method == "notifications/cancelled" {
-                if let Some(rid) = req.params.get("requestId") {
-                    let key = id_key(rid);
-                    if let Some(flag) = lock(&in_flight).get(&key) {
-                        flag.store(true, Ordering::Release);
-                    }
+            let (ctx, out, shutdown) = (ctx.clone(), out.clone(), shutdown.clone());
+            std::thread::spawn(move || {
+                let _guard = guard;
+                if let Some(resp) = handle_request(&ctx, req, &cancel)
+                    && !cancel.load(Ordering::Acquire)
+                    && !shutdown.load(Ordering::Acquire)
+                    && let Err(e) = send(&out, &resp)
+                {
+                    eprintln!("gitgud mcp: cannot answer: {e}");
                 }
-                continue;
-            }
-            if req.method == "tools/call" {
-                let prev = active_workers.fetch_add(1, Ordering::AcqRel);
-                if prev >= MAX_CONCURRENT_TOOLS {
-                    active_workers.fetch_sub(1, Ordering::AcqRel);
-                    if let Some(id) = req.id {
-                        send(
-                            &out,
-                            &rpc_error(id, -32000, "Too many concurrent tool calls"),
-                        )?;
-                    }
-                    continue;
-                }
-                let cancel = Arc::new(AtomicBool::new(false));
-                let key = req.id.as_ref().map(|id| {
-                    let k = id_key(id);
-                    lock(&in_flight).insert(k.clone(), cancel.clone());
-                    k
-                });
-                let guard = WorkerGuard {
-                    active: active_workers.clone(),
-                    in_flight: in_flight.clone(),
-                    key,
-                };
-                let (ctx, out, shutdown) = (ctx.clone(), out.clone(), shutdown.clone());
-                s.spawn(move || {
-                    let _guard = guard;
-                    if let Some(resp) = handle_request(&ctx, req, &cancel)
-                        && !shutdown.load(Ordering::Acquire)
-                        && let Err(e) = send(&out, &resp)
-                    {
-                        eprintln!("gitgud mcp: cannot answer: {e}");
-                    }
-                });
-            } else if let Some(resp) = handle_request(&ctx, req, &AtomicBool::new(false)) {
-                send(&out, &resp)?;
-            }
+            });
+        } else if let Some(resp) = handle_request(&ctx, req, &AtomicBool::new(false)) {
+            send(&out, &resp)?;
         }
-        shutdown.store(true, Ordering::Release);
-        for flag in lock(&in_flight).values() {
-            flag.store(true, Ordering::Release);
-        }
-        Ok(())
-    })
+    }
+    shutdown.store(true, Ordering::Release);
+    for flag in lock(&in_flight).values() {
+        flag.store(true, Ordering::Release);
+    }
+    let remaining = lock(&active_workers.0);
+    if *remaining > 0 {
+        let _ = active_workers
+            .1
+            .wait_timeout_while(remaining, SHUTDOWN_GRACE, |c| *c > 0);
+    }
+    Ok(())
 }
 
 /// A request, or the JSON-RPC error to answer when it isn't one.
@@ -213,11 +254,20 @@ fn handle_request(ctx: &Ctx, req: JsonRpcReq, cancel: &AtomicBool) -> Option<Val
     let id = req.id?;
 
     let reply = match req.method.as_str() {
-        "initialize" => Ok(json!({
-            "protocolVersion": "2024-11-05",
-            "capabilities": { "tools": {} },
-            "serverInfo": { "name": "gitgud-mcp", "version": gitgud_git::APP_VERSION }
-        })),
+        "initialize" => {
+            let negotiated = if req.params["protocolVersion"].as_str() == Some(PROTOCOL_V1) {
+                ctx.structured_content.store(false, Ordering::Release);
+                PROTOCOL_V1
+            } else {
+                ctx.structured_content.store(true, Ordering::Release);
+                PROTOCOL_V2
+            };
+            Ok(json!({
+                "protocolVersion": negotiated,
+                "capabilities": { "tools": {} },
+                "serverInfo": { "name": "gitgud-mcp", "version": gitgud_git::APP_VERSION }
+            }))
+        }
         "ping" => Ok(json!({})),
         "tools/list" => Ok(json!({ "tools": tool_definitions() })),
         "tools/call" => match req.params["name"].as_str() {
@@ -237,10 +287,15 @@ fn handle_request(ctx: &Ctx, req: JsonRpcReq, cancel: &AtomicBool) -> Option<Val
 
 fn call_tool(ctx: &Ctx, name: &str, args: &Value, cancel: &AtomicBool) -> Value {
     match execute_tool_with_cancel(ctx, name, args, cancel) {
-        Ok(payload) => json!({
-            "content": [{ "type": "text", "text": serde_json::to_string_pretty(&payload).unwrap_or_default() }],
-            "structuredContent": payload
-        }),
+        Ok(payload) => {
+            let mut result = json!({
+                "content": [{ "type": "text", "text": serde_json::to_string_pretty(&payload).unwrap_or_default() }],
+            });
+            if ctx.structured_content.load(Ordering::Acquire) {
+                result["structuredContent"] = payload;
+            }
+            result
+        }
         Err(err) => json!({
             "isError": true,
             "content": [{ "type": "text", "text": err }]
@@ -280,9 +335,10 @@ fn execute_tool_with_cancel(
     args: &Value,
     cancel: &AtomicBool,
 ) -> Result<Value, String> {
-    let (opened, git_cli) = (&ctx.repo, &ctx.git);
+    let opened = ctx.repo()?;
+    let git_cli = &ctx.git;
     match name {
-        "status" => answer(agent_status(opened, git_cli)),
+        "status" => answer(agent_status(&opened, git_cli)),
         "diff" => {
             let path = required(args, "path")?;
             validate_repo_file_arg(opened.root(), path)?;
@@ -309,29 +365,31 @@ fn execute_tool_with_cancel(
         "propose" => {
             let input: CreateProposalInput =
                 serde_json::from_value(args.clone()).map_err(|e| e.to_string())?;
-            answer(create_proposal(opened, git_cli, &input))
+            answer(create_proposal(&opened, git_cli, &input))
         }
         "proposal" => match args["id"].as_str() {
-            Some(id) => answer(get_proposal(opened, id)),
-            None => answer(list_proposals(opened)),
+            Some(id) => answer(get_proposal(&opened, id)),
+            None => answer(list_proposals(&opened)),
         },
         "proposal_wait" => {
             let id = required(args, "id")?;
             let timeout_secs = args["timeoutSecs"].as_u64().unwrap_or(300).clamp(1, 3600);
             let poll = Duration::from_millis(250);
-            answer(wait_for_proposal(opened, id, timeout_secs, poll, cancel))
+            answer(wait_for_proposal(&opened, id, timeout_secs, poll, cancel))
         }
-        "withdraw" => answer(withdraw_proposal(opened, git_cli, required(args, "id")?)),
-        "locks_list" => answer(lfs::lfs_locks_list(git_cli, opened)),
+        "withdraw" => answer(withdraw_proposal(&opened, git_cli, required(args, "id")?)),
+        "locks_list" => answer(lfs::lfs_locks_list(git_cli, &opened)),
         "locks_lock" => {
             let path = required(args, "path")?;
-            lfs::lfs_lock(git_cli, opened, path).map_err(|e| e.to_string())?;
+            validate_repo_file_arg(opened.root(), path)?;
+            lfs::lfs_lock(git_cli, &opened, path).map_err(|e| e.to_string())?;
             Ok(json!({ "locked": path }))
         }
         "locks_unlock" => {
             let path = required(args, "path")?;
+            validate_repo_file_arg(opened.root(), path)?;
             let force = args["force"].as_bool() == Some(true);
-            lfs::lfs_unlock(git_cli, opened, path, force).map_err(|e| e.to_string())?;
+            lfs::lfs_unlock(git_cli, &opened, path, force).map_err(|e| e.to_string())?;
             Ok(json!({ "unlocked": path }))
         }
         unknown => Err(format!("Unknown or disallowed tool: {unknown}")),
@@ -448,4 +506,70 @@ fn tool_definitions() -> Vec<Value> {
             }
         }),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lock_tools_refuse_paths_outside_work_tree() {
+        let repo = gitgud_git::testing::TestRepo::init();
+        let ctx = Ctx::open(repo.path()).unwrap();
+        let cancel = AtomicBool::new(false);
+        for tool in ["locks_lock", "locks_unlock"] {
+            for bad in ["../outside.bin", ".git/config"] {
+                let err = execute_tool_with_cancel(&ctx, tool, &json!({ "path": bad }), &cancel)
+                    .unwrap_err();
+                assert!(
+                    err.contains("isn't inside") || err.contains("work tree"),
+                    "{tool} {bad}: {err}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn protocol_version_gates_structured_content_and_refreshes_repo_on_config_change() {
+        let repo = gitgud_git::testing::TestRepo::init();
+        repo.write("a.txt", "a\n").commit_all("init");
+        let ctx = Ctx::open(repo.path()).unwrap();
+        let cancel = AtomicBool::new(false);
+
+        let init_v1 = handle_request(
+            &ctx,
+            JsonRpcReq {
+                id: Some(json!(1)),
+                method: "initialize".into(),
+                params: json!({ "protocolVersion": PROTOCOL_V1 }),
+            },
+            &cancel,
+        )
+        .unwrap();
+        assert_eq!(init_v1["result"]["protocolVersion"], PROTOCOL_V1);
+        let r1 = call_tool(&ctx, "log", &json!({ "limit": 1 }), &cancel);
+        assert!(r1.get("structuredContent").is_none());
+
+        let init_v2 = handle_request(
+            &ctx,
+            JsonRpcReq {
+                id: Some(json!(2)),
+                method: "initialize".into(),
+                params: json!({ "protocolVersion": PROTOCOL_V2 }),
+            },
+            &cancel,
+        )
+        .unwrap();
+        assert_eq!(init_v2["result"]["protocolVersion"], PROTOCOL_V2);
+        let r2 = call_tool(&ctx, "log", &json!({ "limit": 1 }), &cancel);
+        assert!(r2.get("structuredContent").is_some());
+
+        let before = Arc::as_ptr(&ctx.repo().unwrap());
+        let cfg = repo.path().join(".git/config");
+        let mut content = std::fs::read(&cfg).unwrap();
+        content.push(b'\n');
+        std::fs::write(&cfg, content).unwrap();
+        let after = Arc::as_ptr(&ctx.repo().unwrap());
+        assert_ne!(before, after, "config change must reopen repo");
+    }
 }

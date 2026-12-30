@@ -1,7 +1,16 @@
 use std::ffi::OsStr;
 use std::path::{Component, Path, PathBuf};
 
-use crate::repo::{Error, read_err};
+use crate::repo::Error;
+
+/// Lowercased file extension without the leading dot.
+#[must_use]
+pub fn extension_lower(path: &str) -> Option<String> {
+    Path::new(path)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase)
+}
 
 /// Comparison key of a path as text: `/` between parts, case-folded on Windows.
 #[must_use]
@@ -108,17 +117,67 @@ fn join_below(root: &Path, path: &str) -> Result<PathBuf, Error> {
     Ok(root.join(rel))
 }
 
-/// Whether the nearest existing folder at or above `path` is, links resolved, outside `root`.
+/// Whether the nearest existing entry at or above `path` is, links resolved, outside `root`.
+/// Handles dangling symlinks by resolving `read_link` targets lexically against their parent.
 fn leads_outside(root: &Path, path: &Path) -> Result<bool, Error> {
     let Ok(root) = std::fs::canonicalize(root) else {
         return Ok(false);
     };
-    match path.ancestors().find(|p| p.exists()) {
-        Some(p) => Ok(!std::fs::canonicalize(p)
-            .map_err(read_err)?
-            .starts_with(&root)),
-        None => Ok(false),
+    let root_key = path_key(&plain_path(&root));
+    let root_prefix = format!("{root_key}/");
+    let inside_root = |p: &Path| {
+        let key = path_key(&plain_path(p));
+        key == root_key || key.starts_with(&root_prefix)
+    };
+    for ancestor in path.ancestors() {
+        let Ok(meta) = std::fs::symlink_metadata(ancestor) else {
+            continue;
+        };
+        if let Ok(resolved) = std::fs::canonicalize(ancestor) {
+            return Ok(!inside_root(&resolved));
+        }
+        if meta.file_type().is_symlink() {
+            let mut cur = ancestor.to_path_buf();
+            for _ in 0..16 {
+                let Ok(target) = std::fs::read_link(&cur) else {
+                    break;
+                };
+                let joined = if target.is_absolute() {
+                    target
+                } else {
+                    cur.parent().unwrap_or(Path::new(".")).join(target)
+                };
+                let norm = normalize_lexical(&joined);
+                if let Ok(resolved) = std::fs::canonicalize(&norm) {
+                    return Ok(!inside_root(&resolved));
+                }
+                if std::fs::symlink_metadata(&norm).is_ok_and(|m| m.file_type().is_symlink()) {
+                    cur = norm;
+                    continue;
+                }
+                return Ok(!inside_root(&norm));
+            }
+            return Ok(true);
+        }
+        return Ok(!inside_root(ancestor));
     }
+    Ok(false)
+}
+
+fn normalize_lexical(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for comp in path.components() {
+        match comp {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if !out.pop() {
+                    out.push(comp);
+                }
+            }
+            _ => out.push(comp),
+        }
+    }
+    out
 }
 
 /// The bytes of the file at `path`, `None` when there is none.
@@ -301,5 +360,24 @@ mod tests {
         assert_eq!(quote("plain/path.txt"), "plain/path.txt");
         assert_eq!(quote("a\r\n\t\"\\b"), "\"a\\r\\n\\t\\\"\\\\b\"");
         assert_eq!(quote("x\x01y"), "\"x\\001y\"");
+    }
+
+    #[test]
+    fn dangling_symlink_outside_root_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("repo");
+        std::fs::create_dir(&root).unwrap();
+        let missing_outside = dir.path().join("missing-outside.txt");
+        let link = root.join("dangling");
+        #[cfg(windows)]
+        let made = std::os::windows::fs::symlink_file(&missing_outside, &link);
+        #[cfg(unix)]
+        let made = std::os::unix::fs::symlink(&missing_outside, &link);
+        if made.is_ok() {
+            assert!(matches!(
+                inside(&root, Some("dangling")),
+                Err(Error::Refused(_))
+            ));
+        }
     }
 }

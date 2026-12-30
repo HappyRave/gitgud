@@ -8,6 +8,9 @@ on:
         description: Commit to build (its docs/changelog/dev/<version>.md names the version)
         required: true
 
+permissions:
+  contents: read
+
 concurrency:
   group: dev-build-${{ inputs.sha }}
   cancel-in-progress: false
@@ -20,13 +23,13 @@ jobs:
       version: ${{ steps.plan.outputs.version }}
     steps:
       - name: Checkout the commit
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ inputs.sha }}
           fetch-depth: 0
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
 
@@ -47,17 +50,17 @@ jobs:
 
     steps:
       - name: Checkout the commit
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ inputs.sha }}
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v6
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with:
           version: 12
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
           cache: pnpm
@@ -67,7 +70,7 @@ jobs:
 
       # Runs on the dev ref, so it reads and saves dev's cache (a tag couldn't).
       - name: Cache Rust build
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: release
 
@@ -78,10 +81,11 @@ jobs:
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: node scripts/release/build.ts --version ${{ needs.plan.outputs.version }}
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: node scripts/release/build.ts --version "$env:VERSION"
 
       - name: Upload build
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: gitgud-${{ needs.plan.outputs.version }}
           path: |
@@ -99,18 +103,18 @@ jobs:
 
     steps:
       - name: Checkout the commit
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ inputs.sha }}
           fetch-depth: 0
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
 
       - name: Download build
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: gitgud-${{ needs.plan.outputs.version }}
           path: target/release/bundle
@@ -118,4 +122,6 @@ jobs:
       - name: Publish dev build
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: node scripts/release/publish.ts --version ${{ needs.plan.outputs.version }} --sha ${{ inputs.sha }} --built-by actions
+          VERSION: ${{ needs.plan.outputs.version }}
+          SHA: ${{ inputs.sha }}
+        run: node scripts/release/publish.ts --version "$env:VERSION" --sha "$env:SHA" --built-by actions

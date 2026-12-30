@@ -194,11 +194,11 @@ impl Session {
             None => (repo.is_dirty()?, None),
         };
         let status_pending = on_change.is_some();
-        let (graph, watcher) = std::thread::scope(|s| {
+        let (graph, watched) = std::thread::scope(|s| {
             let watcher = on_change.map(|on_change| {
                 let repo = repo.clone();
                 s.spawn(move || {
-                    RepoWatcher::start(repo, move || {
+                    RepoWatcher::start_paused(repo, move || {
                         if let Some(current) = lock(&folder.live).upgrade() {
                             crate::caches::invalidate_worktree_caches(&current);
                         }
@@ -207,14 +207,18 @@ impl Session {
                 })
             });
             let graph = Graph::build(&repo, wip, self.graph_order())?;
-            let watcher = watcher
+            let watched = watcher
                 .map(|w| {
                     w.join()
                         .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
                 })
                 .transpose()?;
-            Ok::<_, Error>((graph, watcher))
+            Ok::<_, Error>((graph, watched))
         })?;
+        let (watcher, opening_pause) = match watched {
+            Some((w, p)) => (Some(w), Some(p)),
+            None => (None, None),
+        };
         *lock(&slot.watcher) = watcher;
         *lock(&slot.folder.live) = Arc::downgrade(&repo);
         let open = OpenRepo {
@@ -228,12 +232,27 @@ impl Session {
         let mut opened = opened(id, &open);
         self.keep_commit_graph(&open);
         self.lock().insert(id, open);
+        // Only let watcher callbacks fire once `id` is registered in `self.open`.
+        drop(opening_pause);
         let state = self.read_state(id, status_pending).inspect_err(|_| {
             let _ = self.close(id);
         })?;
         opened.state = Some(state);
         self.record_timing("open", started);
         Ok(opened)
+    }
+
+    /// Whether `root` is an open repository or a linked worktree belonging to one.
+    #[must_use]
+    pub fn knows_root(&self, root: &Path) -> bool {
+        let key = folder_key(root);
+        let common = gix::open(root).ok().map(|g| folder_key(g.common_dir()));
+        self.lock().values().any(|o| {
+            o.slot.root_key == key
+                || common
+                    .as_ref()
+                    .is_some_and(|c| folder_key(o.repo.gix().common_dir()) == *c)
+        })
     }
 
     /// The repository at `path`; one already open (a reloaded window opens its
@@ -584,5 +603,32 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         assert!(matches!(session.close(id), Err(Error::UnknownRepo(_))));
+    }
+
+    #[test]
+    fn open_tab_registers_id_before_watcher_reports_changes() {
+        let repo = crate::testing::TestRepo::init();
+        repo.write("a.txt", "a\n").commit_all("init");
+        let session = Arc::new(Session::default());
+        let seen_ok = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let missing_id = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (s_cb, ok_cb, miss_cb) = (session.clone(), seen_ok.clone(), missing_id.clone());
+        let opened = session
+            .open_tab(repo.path(), false, move |id| {
+                if s_cb.get(id).is_err() {
+                    miss_cb.store(true, Ordering::SeqCst);
+                } else {
+                    ok_cb.store(true, Ordering::SeqCst);
+                }
+            })
+            .unwrap();
+        assert!(session.get(opened.id).is_ok());
+        repo.write("b.txt", "b\n");
+        let until = Instant::now() + std::time::Duration::from_secs(5);
+        while !seen_ok.load(Ordering::SeqCst) && Instant::now() < until {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(!missing_id.load(Ordering::SeqCst));
+        assert!(seen_ok.load(Ordering::SeqCst));
     }
 }

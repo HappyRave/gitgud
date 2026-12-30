@@ -114,7 +114,7 @@ pub fn reveal(root: &Path, target: &Path) -> Launch {
         vec![quoted(&existing_dir(root, target))]
     };
     Launch {
-        program: "explorer.exe".into(),
+        program: explorer(),
         args,
         raw_args: true,
         cwd: root.to_path_buf(),
@@ -127,6 +127,11 @@ pub fn reveal(root: &Path, target: &Path) -> Launch {
 fn system32(program: &str) -> PathBuf {
     let windows = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
     PathBuf::from(windows).join("System32").join(program)
+}
+
+fn explorer() -> PathBuf {
+    let windows = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+    PathBuf::from(windows).join("explorer.exe")
 }
 
 /// A terminal in `target`'s folder (its own folder when it is one).
@@ -232,27 +237,41 @@ pub fn editor(
         }
         Editor::Custom { program } => {
             let trimmed = program.trim();
-            if trimmed.is_empty() {
+            if trimmed.is_empty() || trimmed.chars().any(char::is_control) {
                 return Err(Error::Refused(
                     "set the editor's program in Settings › Tools".into(),
                 ));
             }
-            let unquoted = trimmed.trim_matches('"');
-            let (exe, mut args) = if Path::new(unquoted).is_file() {
-                (PathBuf::from(unquoted), Vec::new())
-            } else {
-                let mut tokens = split_command_line(trimmed);
-                if tokens.is_empty() {
-                    return Err(Error::Refused(
-                        "set the editor's program in Settings › Tools".into(),
-                    ));
+            let unquoted = trimmed
+                .strip_prefix('"')
+                .and_then(|s| s.strip_suffix('"'))
+                .unwrap_or(trimmed);
+            if unquoted.is_empty() {
+                return Err(Error::Refused(
+                    "set the editor's program in Settings › Tools".into(),
+                ));
+            }
+            let exe = if Path::new(unquoted).is_absolute() {
+                let path = PathBuf::from(unquoted);
+                if !path.is_file() {
+                    return Err(Error::Refused(format!(
+                        "{unquoted} isn't an executable file on disk; pick another editor in Settings › Tools"
+                    )));
                 }
-                // Finds `code.cmd` for `code`, which starting it by name wouldn't.
-                let exe = tokens.remove(0);
-                (which(&exe).unwrap_or_else(|| exe.into()), tokens)
+                path
+            } else {
+                if unquoted.contains(['/', '\\']) || unquoted.chars().any(char::is_whitespace) {
+                    return Err(Error::Refused(format!(
+                        "{unquoted} must be a full path to an executable or a program name on PATH"
+                    )));
+                }
+                (finder.on_path)(unquoted).ok_or_else(|| {
+                    Error::Refused(format!(
+                        "{unquoted} isn't installed; pick another editor in Settings › Tools"
+                    ))
+                })?
             };
-            args.push(file.unwrap_or(folder));
-            launch(exe, args)
+            launch(exe, vec![file.unwrap_or(folder)])
         }
     })
 }
@@ -280,27 +299,34 @@ pub fn validate_external_url(url: &str) -> Result<&str, Error> {
 fn spawn_os_open(arg: &std::ffi::OsStr, kind: &str, url_handler: bool) -> Result<(), Error> {
     #[cfg(target_os = "windows")]
     let mut cmd = if url_handler {
-        let mut c = Command::new("rundll32.exe");
+        let mut c = Command::new(system32("rundll32.exe"));
         c.arg("url.dll,FileProtocolHandler").arg(arg);
         c
     } else {
         use std::os::windows::process::CommandExt;
-        let mut c = Command::new("explorer");
+        let mut c = Command::new(explorer());
         c.raw_arg(arg);
         c
     };
     #[cfg(target_os = "macos")]
     let mut cmd = {
-        let _ = url_handler;
         let mut c = Command::new("open");
+        if !url_handler {
+            c.arg("--");
+        }
         c.arg(arg);
         c
     };
     #[cfg(all(unix, not(target_os = "macos")))]
     let mut cmd = {
-        let _ = url_handler;
         let mut c = Command::new("xdg-open");
-        c.arg(arg);
+        if !url_handler && arg.to_string_lossy().starts_with('-') {
+            let mut prefixed = std::ffi::OsString::from("./");
+            prefixed.push(arg);
+            c.arg(prefixed);
+        } else {
+            c.arg(arg);
+        }
         c
     };
     cmd.stdin(std::process::Stdio::null())
@@ -334,11 +360,39 @@ pub fn open_external_url(url: &str) -> Result<(), Error> {
     spawn_os_open(std::ffi::OsStr::new(valid), "browser", true)
 }
 
+/// Extensions that execute code or open shell handlers directly when handed to the OS.
+const BLOCKED_OPEN_EXTS: &[&str] = &[
+    "exe", "bat", "cmd", "com", "pif", "scr", "msi", "msp", "mst", "ps1", "psm1", "psd1", "vbs",
+    "vbe", "js", "jse", "wsf", "wsh", "hta", "lnk", "url", "reg", "msc", "cpl", "jar", "inf",
+    "scf", "sh", "command", "app", "dmg", "pkg", "appimage", "desktop", "dll", "ocx",
+];
+
+fn is_blocked_open_extension(file: &Path) -> bool {
+    let Some(name) = file.file_name().and_then(|n| n.to_str()) else {
+        return false;
+    };
+    let clean = name.trim_end_matches(['.', ' ']);
+    let Some((_, ext)) = clean.rsplit_once('.') else {
+        return false;
+    };
+    BLOCKED_OPEN_EXTS
+        .iter()
+        .any(|blocked| ext.eq_ignore_ascii_case(blocked))
+}
+
 /// Opens `file` in the OS default application.
 ///
 /// # Errors
-/// [`Error::Refused`] when the file cannot be opened.
+/// [`Error::Refused`] for executable/script files or when the file cannot be opened.
 pub fn open_in_default_app(file: &Path) -> Result<(), Error> {
+    if is_blocked_open_extension(file) {
+        return Err(Error::Refused(format!(
+            "refusing to open executable or script file {} in its default app",
+            file.file_name()
+                .unwrap_or(file.as_os_str())
+                .to_string_lossy()
+        )));
+    }
     #[cfg(windows)]
     let arg = std::ffi::OsString::from(quoted(file));
     #[cfg(not(windows))]
@@ -410,7 +464,7 @@ pub fn spawn(launch: &Launch) -> Result<(), Error> {
     let mut cmd = if launch.new_console {
         // `start` gives the program its new console's own input; started from here, it would
         // get this process's (none) and close at once.
-        let mut start = Command::new("cmd.exe");
+        let mut start = Command::new(system32("cmd.exe"));
         start.args(["/C", "start", ""]).arg(&launch.program);
         no_console_window(&mut start);
         start
@@ -441,32 +495,11 @@ fn windows_path(p: &Path) -> String {
     plain_path(p).replace('/', "\\")
 }
 
-/// `p` in quotes, for Explorer.
+/// `p` in quotes, for Explorer, doubling trailing backslashes so a drive root doesn't escape `"`.
 fn quoted(p: &Path) -> String {
-    format!("\"{}\"", windows_path(p))
-}
-
-fn split_command_line(raw: &str) -> Vec<String> {
-    let mut tokens = Vec::new();
-    let mut cur = String::new();
-    let mut quote: Option<char> = None;
-    for ch in raw.chars() {
-        match quote {
-            Some(q) if ch == q => quote = None,
-            Some(_) => cur.push(ch),
-            None if ch == '"' || ch == '\'' => quote = Some(ch),
-            None if ch.is_whitespace() => {
-                if !cur.is_empty() {
-                    tokens.push(std::mem::take(&mut cur));
-                }
-            }
-            None => cur.push(ch),
-        }
-    }
-    if !cur.is_empty() {
-        tokens.push(cur);
-    }
-    tokens
+    let s = windows_path(p);
+    let trailing = s.bytes().rev().take_while(|&b| b == b'\\').count();
+    format!("\"{s}{}\"", "\\".repeat(trailing))
 }
 
 fn which(name: &str) -> Option<PathBuf> {
@@ -712,28 +745,41 @@ mod tests {
             Err(Error::Refused(_))
         ));
 
+        let custom_exe = dir.path().join("notepad++.exe");
+        std::fs::write(&custom_exe, b"bin").unwrap();
+        let custom_quoted = format!("\"{}\"", custom_exe.display());
         let custom = editor(
             &finder(&[]),
             &Editor::Custom {
-                program: "\"C:\\npp\\notepad++.exe\"".into(),
+                program: custom_quoted,
             },
             root,
             &file,
         )
         .unwrap();
-        assert_eq!(custom.program, PathBuf::from("C:\\npp\\notepad++.exe"));
+        assert_eq!(custom.program, custom_exe);
         assert_eq!(custom.args, [windows_path(&file)]);
-        assert!(matches!(
-            editor(
-                &finder(&[]),
-                &Editor::Custom {
-                    program: " ".into()
-                },
-                root,
-                &file
-            ),
-            Err(Error::Refused(_))
-        ));
+        for bad in [
+            " ",
+            "cmd.exe /c evil",
+            "missing-editor.exe",
+            "C:\\no\\such\\editor.exe",
+        ] {
+            assert!(
+                matches!(
+                    editor(
+                        &finder(&[]),
+                        &Editor::Custom {
+                            program: bad.into()
+                        },
+                        root,
+                        &file
+                    ),
+                    Err(Error::Refused(_))
+                ),
+                "{bad}"
+            );
+        }
 
         let vs = Finder {
             visual_studio: Some("C:\\VS\\devenv.exe".into()),
@@ -779,6 +825,18 @@ mod tests {
         assert!(validate_external_url("javascript:alert(1)").is_err());
         assert!(validate_external_url("https://example.com/a b").is_err());
         assert!(validate_external_url("https://example.com/\"quote\"").is_err());
+    }
+
+    #[test]
+    fn hardens_reveal_quoting_and_default_app_extensions() {
+        let dir = repo();
+        assert!(reveal(dir.path(), dir.path()).program.is_absolute());
+        assert_eq!(quoted(Path::new("C:\\")), "\"C:\\\\\"");
+        assert_eq!(quoted(Path::new("C:\\work\\repo")), "\"C:\\work\\repo\"");
+        for bad in ["run.exe", "setup.BAT", "script.ps1", "drop.lnk", "x.vbs"] {
+            let err = open_in_default_app(&dir.path().join(bad)).unwrap_err();
+            assert!(matches!(err, Error::Refused(_)), "{bad}: {err:?}");
+        }
     }
 
     /// Prints what this machine has: `cargo test -p gitgud-core --lib detects_tools_here -- --ignored --nocapture`.

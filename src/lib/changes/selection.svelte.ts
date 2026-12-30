@@ -5,7 +5,6 @@ import {
   extendFileSelection,
   fileAfter,
   fileKey,
-  pickedPaths,
   selectedPathsForSide,
   singleFileSelection,
   stepFile,
@@ -22,6 +21,8 @@ export interface FileRows {
   active: FileRef | null;
 }
 
+const EMPTY_KEYS: ReadonlySet<string> = new Set();
+
 /** The files picked in the working copy's lists, which staging and discarding act on. */
 export class WorkingSelection {
   /** Files shown side by side, until the selection is one file again. */
@@ -36,12 +37,28 @@ export class WorkingSelection {
   /** The picked files still in the lists, the active one always among them. */
   readonly keys: ReadonlySet<string> = $derived.by(() => {
     const { active, order } = this.#rows;
-    const shown = new Set(order.map((f) => fileKey(f.path, f.side)));
-    if (!active || !shown.has(fileKey(active.path, active.side))) {
-      return new Set<string>();
+    if (!active || order.length === 0) {
+      return EMPTY_KEYS;
     }
-    const paths = [...pickedPaths(this.#picked, active.side), active.path];
-    return new Set(paths.map((p) => fileKey(p, active.side)).filter((k) => shown.has(k)));
+    const activeKey = fileKey(active.path, active.side);
+    if (this.#picked.size <= 1) {
+      return order.some((f) => f.path === active.path && f.side === active.side)
+        ? new Set([activeKey])
+        : EMPTY_KEYS;
+    }
+    const shown = new Set(order.map((f) => fileKey(f.path, f.side)));
+    if (!shown.has(activeKey)) {
+      return EMPTY_KEYS;
+    }
+    const out = new Set<string>();
+    const prefix = fileKey("", active.side);
+    for (const k of this.#picked) {
+      if (k.startsWith(prefix) && shown.has(k)) {
+        out.add(k);
+      }
+    }
+    out.add(activeKey);
+    return out;
   });
 
   constructor(rows: FileRows) {
@@ -87,9 +104,15 @@ export class WorkingSelection {
 
   /** Picks those of `paths` in the lists, showing the first; false when none is. */
   pick(paths: string[]): boolean {
+    const rank = new Map<string, number>();
+    for (let i = 0; i < paths.length; i++) {
+      if (!rank.has(paths[i])) {
+        rank.set(paths[i], i);
+      }
+    }
     const files = this.#rows.order
-      .filter((f) => paths.includes(f.path))
-      .sort((a, b) => paths.indexOf(a.path) - paths.indexOf(b.path));
+      .filter((f) => rank.has(f.path))
+      .sort((a, b) => rank.get(a.path)! - rank.get(b.path)!);
     const first = files.at(0);
     if (!first) {
       return false;

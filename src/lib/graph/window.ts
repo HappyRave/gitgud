@@ -1,4 +1,4 @@
-/** Standard row height (R1: 24 px; Compact is 20 px, not built yet). */
+/** Standard row height (24 px). */
 export const ROW_HEIGHT = 24;
 /** Rows fetched per request. */
 export const CHUNK = 200;

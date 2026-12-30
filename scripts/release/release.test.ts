@@ -1,8 +1,11 @@
+import { Marked } from "marked";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { versionConfig } from "./build.ts";
 import { absoluteImages, frontMatter, imagePaths, parseAll, parseEntry, withFrontMatter } from "./changelog.ts";
 import { draftItems, draftNotes, nightlySkips } from "./devBuild.ts";
+import { safeMarkdownRenderer } from "./markdown.ts";
 import { popupNotes, releaseBody } from "./notes.ts";
 import { devChannelTakes, manifest, prunable } from "./publish.ts";
 import { bumpVersion, notesProblems, VERSION_FILES } from "./release.ts";
@@ -180,11 +183,15 @@ describe("releasing", () => {
     expect(bumpVersion('{ "version": "0.9.0" }', "0.9.1", "0.10.0")).toBeNull();
   });
 
-  it("bumps every crate of the workspace", () => {
-    const members = /members = \[([^\]]*)\]/.exec(readFileSync(join(ROOT, "Cargo.toml"), "utf8"))![1];
+  it("bumps every crate of the workspace via [workspace.package]", () => {
+    const rootToml = readFileSync(join(ROOT, "Cargo.toml"), "utf8");
+    const members = /members = \[([^\]]*)\]/.exec(rootToml)![1];
     const crates = [...members.matchAll(/"([^"]+)"/g)].map((m) => `${m[1]}/Cargo.toml`);
     expect(crates).toContain("crates/gitgud-git/Cargo.toml");
-    expect(VERSION_FILES.filter((f) => f.endsWith("Cargo.toml")).sort()).toEqual(crates.sort());
+    expect(VERSION_FILES.filter((f) => f.endsWith("Cargo.toml"))).toEqual(["Cargo.toml"]);
+    for (const c of crates) {
+      expect(readFileSync(join(ROOT, c), "utf8")).toMatch(/^version\.workspace\s*=\s*true/m);
+    }
   });
 
   it("refuses notes without a summary or with a missing image", () => {
@@ -193,5 +200,32 @@ describe("releasing", () => {
       "no summary paragraph (the first plain paragraph is the update popup's text)",
     ]);
     expect(notesProblems("Text.\n\n![x](media/x.png)", () => false)).toEqual(["missing image docs/changelog/media/x.png"]);
+  });
+
+  it("disables updater artifacts for unsigned PR builds", () => {
+    expect(versionConfig("0.10.0", false)).toEqual({ version: "0.10.0" });
+    expect(versionConfig("0.10.0", true)).toEqual({
+      version: "0.10.0",
+      bundle: { createUpdaterArtifacts: false },
+    });
+  });
+});
+
+describe("safe markdown", () => {
+  it("escapes raw HTML and rejects unsafe link and image URLs", () => {
+    const md = new Marked({ renderer: safeMarkdownRenderer });
+    const out = md.parse(
+      '<script>alert(1)</script>\n\nInline <img src=x onerror=alert(1)> [bad](javascript:alert(1)) [ctrl](java\tscript:alert(1)) [ok](https://example.com/a?b=1&c=2) [jump](#v1) ![pic](https://example.com/a.png) ![x](javascript:alert(1))',
+      { async: false },
+    );
+    expect(out).not.toContain("<script>");
+    expect(out).not.toContain("<img src=x");
+    expect(out).not.toContain('href="javascript:');
+    expect(out).not.toContain('src="javascript:');
+    expect(out).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+    expect(out).toContain("&lt;img src=x onerror=alert(1)&gt;");
+    expect(out).toContain('<a href="https://example.com/a?b=1&amp;c=2">ok</a>');
+    expect(out).toContain('<a href="#v1">jump</a>');
+    expect(out).toContain('<img src="https://example.com/a.png" alt="pic">');
   });
 });

@@ -2,7 +2,7 @@ import type { PackedMesh, PackedModel } from "./packFbx";
 
 type Typed = PackedMesh["attributes"][number]["array"];
 
-const ARRAYS = { Float32Array, Uint32Array, Uint16Array, Int16Array, Uint8Array, Int8Array } as const;
+const ARRAYS = { Float32Array, Uint32Array, Int32Array, Uint16Array, Int16Array, Uint8Array, Int8Array } as const;
 type ArrayKind = keyof typeof ARRAYS;
 
 /** Where one typed array sits in the data after the header. */
@@ -66,7 +66,18 @@ export function readPacked(buf: ArrayBuffer): PackedModel {
     })[];
   };
   const start = Math.ceil((8 + length) / 8) * 8;
-  const array = (s: Span) => new ARRAYS[s.kind](buf, start + s.offset, s.length);
+  const array = (s: Span) => {
+    const Ctor = ARRAYS[s.kind];
+    if (!Ctor) {
+      throw new Error(`unknown packed array kind: ${s.kind}`);
+    }
+    const byteOffset = start + s.offset;
+    const byteEnd = byteOffset + s.length * Ctor.BYTES_PER_ELEMENT;
+    if (byteOffset < start || byteEnd > buf.byteLength || byteOffset % Ctor.BYTES_PER_ELEMENT !== 0) {
+      throw new Error("packed model array out of bounds");
+    }
+    return new Ctor(buf, byteOffset, s.length);
+  };
   return {
     scale: header.scale,
     clips: header.clips,

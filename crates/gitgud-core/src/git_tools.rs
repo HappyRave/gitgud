@@ -115,19 +115,18 @@ fn probe(path: PathBuf, source: GitSource) -> GitInstall {
         version,
         source,
     });
-    let cwd = std::env::temp_dir();
     let lfs = cli
-        .run(&cwd, &["lfs", "version"], None)
+        .run_outside_repo(&["lfs", "version"])
         .ok()
         .and_then(|s| GitVersion::parse_lfs(&s).ok());
     out.lfs_version = lfs.map(|v| v.to_string());
     out.lfs_ok = lfs.is_some_and(|v| v >= MIN_GIT_LFS);
     out.credential_helpers = cli
-        .run(&cwd, &["config", "--get-all", "credential.helper"], None)
+        .run_outside_repo(&["config", "--get-all", "credential.helper"])
         .map(|s| s.lines().map(str::to_owned).collect())
         .unwrap_or_default();
     out.credential_manager = cli
-        .run(&cwd, &["credential-manager", "--version"], None)
+        .run_outside_repo(&["credential-manager", "--version"])
         .ok()
         .and_then(|s| {
             let v = s.trim();
@@ -176,16 +175,13 @@ pub struct LatestGit {
 /// # Errors
 /// [`Error::Command`] when the tags can't be listed; [`Error::Refused`] when none parse.
 pub fn latest_git(git: &GitCli) -> Result<LatestGit, Error> {
-    let out = git.run_background(
-        &std::env::temp_dir(),
-        &[
-            "ls-remote",
-            "--tags",
-            "--refs",
-            GIT_FOR_WINDOWS,
-            "refs/tags/v2.*",
-        ],
-    )?;
+    let out = git.run_background_outside_repo(&[
+        "ls-remote",
+        "--tags",
+        "--refs",
+        GIT_FOR_WINDOWS,
+        "refs/tags/v2.*",
+    ])?;
     let version = newest_release(&out)
         .ok_or_else(|| Error::Refused("Git for Windows lists no release tags".into()))?;
     let system_behind = git::system_git()
@@ -226,8 +222,11 @@ pub fn update_system_git() -> Result<SystemUpdate, Error> {
         Error::Refused("There is no system git on PATH to update. Install Git for Windows.".into())
     })?;
     let args = ["update-git-for-windows", "--yes"];
+    let (dir, ceiling) = crate::cli::no_repo_dir();
     let mut cmd = Command::new(&path);
-    cmd.args(args).current_dir(std::env::temp_dir());
+    cmd.args(args)
+        .current_dir(&dir)
+        .env("GIT_CEILING_DIRECTORIES", &ceiling);
     no_console_window(&mut cmd);
     let out = cmd
         .output()
@@ -290,11 +289,10 @@ pub fn compare_installed_config() -> Result<Vec<ConfigRow>, Error> {
 /// # Errors
 /// [`Error::Command`] when either git can't list its config.
 pub fn compare_config(system: &GitCli, embedded: &GitCli) -> Result<Vec<ConfigRow>, Error> {
-    let cwd = std::env::temp_dir();
     let args = ["config", "--list", "--show-scope", "--includes", "-z"];
     Ok(config_rows(
-        &system.run(&cwd, &args, None)?,
-        &embedded.run(&cwd, &args, None)?,
+        &system.run_outside_repo(&args)?,
+        &embedded.run_outside_repo(&args)?,
     ))
 }
 

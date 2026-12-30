@@ -185,10 +185,19 @@ impl Repo {
         )? {
             (0, up, _) => {
                 let up = up.trim().to_owned();
-                let has = git
-                    .run_status(root, &["merge-base", "--is-ancestor", &from, &up], None)?
-                    .0
-                    == 0;
+                let has =
+                    git.run_status(
+                        root,
+                        &[
+                            "merge-base",
+                            "--is-ancestor",
+                            "--end-of-options",
+                            &from,
+                            &up,
+                        ],
+                        None,
+                    )?
+                    .0 == 0;
                 has.then_some(up)
             }
             _ => None,
@@ -476,13 +485,13 @@ impl Repo {
         let steps = order
             .iter()
             .map(|c| {
-                steps
-                    .iter()
-                    .find(|s| s.id == c.id)
-                    .cloned()
-                    .expect("same commits")
+                steps.iter().find(|s| s.id == c.id).cloned().ok_or_else(|| {
+                    Error::Refused(
+                        "the branch moved while building the edit steps; try again".into(),
+                    )
+                })
             })
-            .collect();
+            .collect::<Result<Vec<_>, Error>>()?;
         Ok((plan.base, steps))
     }
 

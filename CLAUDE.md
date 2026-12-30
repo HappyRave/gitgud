@@ -21,16 +21,16 @@ Work lands on `dev`, pushed directly. `main` is what's released and takes PRs on
 ## Layout
 
 ```text
-Cargo.toml              workspace root (dev opts deps at level 2; release LTO + strip)
-crates/gitgud-git/      git reads and writes, op log, jobs, proposals, watcher, LFS (everything the CLI needs)
-crates/gitgud-media/    image, texture, audio, video, font, and table decoding, disk cache (on gitgud-git)
-crates/gitgud-unity/    Unity YAML, Smart Merge, 3D models, partial LFS (on gitgud-git and gitgud-media)
+Cargo.toml              workspace root ([workspace.package], [workspace.dependencies]; dev opts deps at level 2; release LTO + strip)
+crates/gitgud-git/      git reads and writes, op log, jobs, proposals, watcher, LFS, unity_meta (everything the CLI needs)
+crates/gitgud-media/    image, texture, audio, video, font, and table decoding, disk cache (on gitgud-git; no Unity code)
+crates/gitgud-unity/    Unity YAML, asset_info, Smart Merge, 3D models, partial LFS (on gitgud-git and gitgud-media)
 crates/gitgud-core/     sessions, library, clone, hosting; re-exports the three crates above (no Tauri dep)
 crates/gitgud-cli/      CLI + stdio MCP server binary (`gitgud-cli`) for coding agents; depends on gitgud-git only
 src-tauri/              thin Tauri shell
-  src/lib.rs            app setup, blocking()/with_job_error(), specta builder, protocol mount
-  src/commands/         git, jobs, keeper, lfs, library, media, merge, repo, ssh, tools, unity (+ mod.rs macros)
-  src/protocol.rs       custom `gitgud://` protocol server on a dedicated bounded ProtocolPool
+  src/lib.rs            app setup, blocking()/with_job_error()/with_job_error_app(), specta builder, protocol mount
+  src/commands/         git, jobs, keeper, lfs, library, media, merge, repo, ssh, tools, unity (+ mod.rs macros; session_cmd! returns JobError)
+  src/protocol.rs       custom `gitgud://` protocol server on a dedicated bounded split fast/slow ProtocolPool (HTTP 503 on saturation)
   src/updater.rs        Release / Dev channel updater commands
   src/bindings.rs       tauri-specta export test (`bindings_are_up_to_date`, collapses phased `_Serialize`/`_Deserialize` pairs)
   src/tests/            domain-split IPC tests (git, library, media, merge, repo, tools, unity_lfs)
@@ -53,6 +53,7 @@ Logic belongs in the `crates/` libraries, in the lowest one that has what it nee
 
 ## Architecture & Invariants
 
+- Detailed architecture docs: [`ARCHITECTURE.md`](ARCHITECTURE.md) and [`docs/architecture/`](docs/architecture/).
 - **Session & shared helpers**: Open repos live in `session::Session` by id. `open_tab` starts the watcher and reads history without waiting for the files: the state says `status_pending` until the first `refresh`, and the Library's last count guesses whether the graph has a working-copy row. `open_watched` is the same with the files read, for tests. `Session` methods live under `session/`, over `slot.rs` (locks, caches, cancel slots); per-feature caches live in `Repo::caches` (`CacheBag`). Shared helpers: `paths.rs`, `sync::lock`, `clock.rs`, `branches::{local_branches, ahead_behind}`.
 - **Writes & errors**: Writes run through `Session::write*` (one writer per repo, watcher paused, op logged, refreshed; write commands return refreshed `Opened` with `state`). `GitCli` passes paths via `--pathspec-from-file` on stdin under `--literal-pathspecs` and redacts URL credentials. Refusals are `Error::Refused`. `failure.rs` classifies git text once into `Failure` (`kind`); the UI (`errors.ts`) keys off `kind`, never message text. Long network runs use `with_job_error` (`JobError`) to attach the failing job id.
 - **Op log & snapshots** (how it works: `crates/gitgud-git/CLAUDE.md`): undo and redo work from what each action records in `.git/gitgud/oplog/`.

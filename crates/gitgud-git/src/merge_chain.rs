@@ -136,6 +136,10 @@ impl Merger {
     ) -> Result<(ObjectId, Vec<String>), Error> {
         self.ask(base, ours, theirs, more).map_err(|e| {
             self.stdin = None;
+            if self.child.try_wait().ok().flatten().is_none() {
+                let _ = self.child.kill();
+            }
+            let _ = self.child.wait();
             let said = self.stderr.take().and_then(|reader| reader.join().ok());
             let message = said.filter(|s| !s.is_empty());
             command_error(&MERGE_TREE, message.unwrap_or_else(|| e.to_string()))
@@ -184,6 +188,9 @@ impl Drop for Merger {
         // git ends at the end of its input.
         self.stdin = None;
         let _ = self.child.wait();
+        if let Some(reader) = self.stderr.take() {
+            let _ = reader.join();
+        }
     }
 }
 

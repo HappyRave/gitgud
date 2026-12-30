@@ -1,3 +1,80 @@
+use std::ops::Range;
+
+/// One `--- !u!<class_id> &<file_id>[ stripped]` document sliced zero-copy from Unity YAML.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct RawUnityDoc<'a> {
+    pub class_id: u32,
+    pub file_id: &'a str,
+    pub stripped: bool,
+    pub doc_range: Range<usize>,
+    pub body_range: Range<usize>,
+}
+
+/// Parses a `--- !u!<class_id> &<file_id>[ stripped]` header line without allocating.
+pub(crate) fn parse_doc_header_ref(line: &str) -> Option<(u32, &str, bool)> {
+    let rest = line.strip_prefix("--- !u!")?;
+    let (class_str, after_class) = rest.split_once(" &")?;
+    let class_id = class_str.parse::<u32>().ok()?;
+    let mut parts = after_class.split_whitespace();
+    let file_id = parts.next()?;
+    if file_id.is_empty() {
+        return None;
+    }
+    let stripped = parts.next() == Some("stripped");
+    Some((class_id, file_id, stripped))
+}
+
+/// Splits multi-document Unity YAML into zero-copy header + body byte ranges.
+pub(crate) fn split_unity_docs(text: &str) -> Vec<RawUnityDoc<'_>> {
+    let mut docs = Vec::new();
+    let mut cur: Option<(u32, &str, bool, usize, usize)> = None;
+    let mut at = 0;
+    for line in text.split_inclusive('\n') {
+        let trimmed = line.trim_end_matches(['\n', '\r']);
+        if let Some((class_id, file_id, stripped)) = parse_doc_header_ref(trimmed) {
+            if let Some((prev_class, prev_id, prev_stripped, doc_start, body_start)) = cur.take() {
+                docs.push(RawUnityDoc {
+                    class_id: prev_class,
+                    file_id: prev_id,
+                    stripped: prev_stripped,
+                    doc_range: doc_start..at,
+                    body_range: body_start..at,
+                });
+            }
+            cur = Some((class_id, file_id, stripped, at, at + line.len()));
+        }
+        at += line.len();
+    }
+    if let Some((class_id, file_id, stripped, doc_start, body_start)) = cur {
+        docs.push(RawUnityDoc {
+            class_id,
+            file_id,
+            stripped,
+            doc_range: doc_start..text.len(),
+            body_range: body_start..text.len(),
+        });
+    }
+    docs
+}
+
+/// `key: value` or `key:` → `(key, rest after the colon)`.
+pub(crate) fn split_entry(content: &str) -> Option<(&str, &str)> {
+    if let Some(i) = content.find(": ") {
+        return Some((&content[..i], &content[i + 1..]));
+    }
+    content.strip_suffix(':').map(|k| (k, ""))
+}
+
+pub(crate) fn looks_like_entry(s: &str) -> bool {
+    let Some(first) = s.chars().next() else {
+        return false;
+    };
+    if "{['\"&*!|>%@`".contains(first) {
+        return false;
+    }
+    split_entry(s).is_some_and(|(k, _)| !k.is_empty() && !k.contains(' '))
+}
+
 pub(crate) fn is_zero_ref(s: &str) -> bool {
     let trimmed = s.trim();
     trimmed == "{fileID: 0}" || trimmed == "{fileID:0}"

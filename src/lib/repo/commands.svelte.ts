@@ -114,10 +114,14 @@ export class RepoCommands {
       nav.openStash();
     } else if (fix === "settings") {
       nav.openSettings();
-    } else if (fix === "forcePush") {
-      nav.openPush(true);
     } else if (fix === "abortMerge") {
-      conflicts.abortMerge();
+      if (session.rebasing) {
+        void conflicts.stepRebase("abort");
+      } else if (session.sequencer) {
+        void conflicts.stepSequencer("abort");
+      } else {
+        conflicts.abortMerge();
+      }
     }
   };
 

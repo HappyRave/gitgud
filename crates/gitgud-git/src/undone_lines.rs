@@ -2,37 +2,59 @@ use std::ops::Range;
 
 use gix::diff::blob::{Algorithm, Hunk, InternedInput, diff_with_slider_heuristics};
 
+/// Normalized `head`/`staged` pair and their diff hunks, reused across candidate commits.
+pub(crate) struct PreparedStaged {
+    head: Vec<u8>,
+    staged: Vec<u8>,
+    now: Vec<Hunk>,
+}
+
+impl PreparedStaged {
+    pub(crate) fn new(head: &[u8], staged: &[u8]) -> Self {
+        let head = without_cr(head);
+        let staged = without_cr(staged);
+        let now = hunks(&head, &staged);
+        Self { head, staged, now }
+    }
+
+    pub(crate) fn takes_back_from(&self, before: &[u8], after: &[u8]) -> bool {
+        let before = without_cr(before);
+        let after = without_cr(after);
+        let since = hunks(&after, &self.head);
+        let (old, new) = (lines(&before), lines(&self.staged));
+        let mut dropped = false;
+        let mut kept = false;
+        for change in hunks(&before, &after) {
+            let removed = &old[range(&change.before)];
+            let Some(place) = follow(&change.after, &since) else {
+                kept = true;
+                continue;
+            };
+            let undo = self
+                .now
+                .iter()
+                .find(|h| h.before.start <= place.start && place.end <= h.before.end);
+            if removed.iter().any(|line| !line.trim_ascii().is_empty()) {
+                if undo.is_some_and(|h| contains(&new[range(&h.after)], removed)) {
+                    return true;
+                }
+                kept = true;
+            } else if undo.is_some_and(|h| h.after.len() + place.len() <= h.before.len()) {
+                dropped = true;
+            } else {
+                kept = true;
+            }
+        }
+        dropped && !kept
+    }
+}
+
 /// Whether going from `head` to `staged` takes back what a commit did to a file, `before` to
 /// `after`: it brings back lines the commit replaced, where they were, or drops all it added.
 /// Line endings don't count.
+#[cfg(test)]
 pub(crate) fn takes_back(before: &[u8], after: &[u8], head: &[u8], staged: &[u8]) -> bool {
-    let [before, after, head, staged] = [before, after, head, staged].map(without_cr);
-    let since = hunks(&after, &head);
-    let now = hunks(&head, &staged);
-    let (old, new) = (lines(&before), lines(&staged));
-    let mut dropped = false;
-    let mut kept = false;
-    for change in hunks(&before, &after) {
-        let removed = &old[range(&change.before)];
-        let Some(place) = follow(&change.after, &since) else {
-            kept = true;
-            continue;
-        };
-        let undo = now
-            .iter()
-            .find(|h| h.before.start <= place.start && place.end <= h.before.end);
-        if removed.iter().any(|line| !line.trim_ascii().is_empty()) {
-            if undo.is_some_and(|h| contains(&new[range(&h.after)], removed)) {
-                return true;
-            }
-            kept = true;
-        } else if undo.is_some_and(|h| h.after.len() + place.len() <= h.before.len()) {
-            dropped = true;
-        } else {
-            kept = true;
-        }
-    }
-    dropped && !kept
+    PreparedStaged::new(head, staged).takes_back_from(before, after)
 }
 
 /// Where the lines `at` are once `changes` are made, `None` when one touches them.

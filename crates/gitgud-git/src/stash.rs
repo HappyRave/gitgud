@@ -106,7 +106,7 @@ impl Repo {
             return Ok(entries);
         }
 
-        let git = GitCli::new(&crate::git::locate().map_err(read_err)?);
+        let git = GitCli::new(&crate::git::locate_cached().map_err(read_err)?);
         let out = git.run(
             self.root(),
             &["stash", "list", "--format=%H%x1f%P%x1f%ct%x1f%gs"],

@@ -5,7 +5,7 @@ settings:
   excludeLinksFromLockfile: false
 
 patchedDependencies:
-  three@0.187.0: 758fb5131661182df4a616d1f2e17678fcea057d7656622b3ac9782b72bce2ca
+  three@0.187.0: bf6b1ce6d67ac964f6e5046372e9855f232dfa8c8f154fc6d40a0fbcd93fd604
 
 importers:
 
@@ -22,7 +22,7 @@ importers:
         version: 6.5.438
       three:
         specifier: 0.187.0
-        version: 0.187.0(patch_hash=758fb5131661182df4a616d1f2e17678fcea057d7656622b3ac9782b72bce2ca)
+        version: 0.187.0(patch_hash=bf6b1ce6d67ac964f6e5046372e9855f232dfa8c8f154fc6d40a0fbcd93fd604)
     devDependencies:
       '@sveltejs/adapter-static':
         specifier: ^4.0.1
@@ -1776,7 +1776,7 @@ snapshots:
     transitivePeerDependencies:
       - '@typescript-eslint/types'
 
-  three@0.187.0(patch_hash=758fb5131661182df4a616d1f2e17678fcea057d7656622b3ac9782b72bce2ca): {}
+  three@0.187.0(patch_hash=bf6b1ce6d67ac964f6e5046372e9855f232dfa8c8f154fc6d40a0fbcd93fd604): {}
 
   tinybench@6.2.4: {}
 

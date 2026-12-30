@@ -226,6 +226,10 @@ export class ModelCache {
       this.models.set(key, hit);
       return hit.value;
     }
+    const prev = this.loaded.get(key);
+    if (prev) {
+      disposeAll(prev.geometries, prev.materials);
+    }
     const entry: Entry<Promise<LoadedModel>> = { value: load(), used: ++this.clock };
     this.models.delete(key);
     this.loaded.delete(key);
@@ -263,6 +267,9 @@ export class ModelCache {
       this.materials.delete(key);
       this.materials.set(key, hit);
       return hit.value;
+    }
+    if (hit) {
+      disposeAll([], [hit.value]);
     }
     const m = make();
     markShared([], [m]);

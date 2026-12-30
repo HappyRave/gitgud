@@ -218,6 +218,7 @@ impl Session {
             title: job.title(),
             after,
         });
+        let mut last_waiting: Option<String> = None;
         loop {
             let at = tasks
                 .queue
@@ -246,11 +247,12 @@ impl Session {
                 }
                 return Err(Error::Cancelled);
             }
-            match tasks.holds(at).or(ahead_live) {
+            let waiting_reason = match tasks.holds(at).or(ahead_live) {
                 None => {
                     if let Some(bg) = tasks.running.get(&key) {
                         // Only a background task can be here: it gives way.
                         bg.cancel.cancel();
+                        None
                     } else {
                         tasks.queue.remove(at);
                         tasks.running.insert(
@@ -267,7 +269,15 @@ impl Session {
                         return Ok((self.task_slot(key), cancel));
                     }
                 }
-                Some(reason) => job.waiting(Some(reason)),
+                Some(reason) => Some(reason),
+            };
+            if let Some(reason) = waiting_reason
+                && last_waiting.as_deref() != Some(reason.as_str())
+            {
+                drop(tasks);
+                job.waiting(Some(reason.clone()));
+                last_waiting = Some(reason);
+                tasks = lock(&self.tasks);
             }
             tasks = self
                 .tasks_cv

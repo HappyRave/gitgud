@@ -34,7 +34,7 @@ export class RepoNavigation {
   sideOpen = $state(false);
   /** The pane a narrow, short window shows. */
   shownPane = $state<"history" | "inspector">("history");
-  detail = $state<Detail | null>(null);
+  detail = $state.raw<Detail | null>(null);
   selectedRow = $state<number | null>(null);
   selectedCommit = $derived(detailCommit(this.detail));
   selectedFile = $state<{ path: string; side: Side } | null>(null);
@@ -52,6 +52,9 @@ export class RepoNavigation {
   });
 
   private compareKey = 0;
+  private keepSeq = 0;
+  private inspectSeq = 0;
+  private revealSeq = 0;
 
   constructor(private readonly deps: RepoNavigationDeps) {}
 
@@ -85,6 +88,7 @@ export class RepoNavigation {
   };
 
   private keepDetail(id: number) {
+    const mine = ++this.keepSeq;
     this.selectedRow = null;
     if (this.detail?.kind === "stash") {
       this.detail = null;
@@ -95,7 +99,7 @@ export class RepoNavigation {
     }
     graphRowOf(id, commitId).then(
       (row) => {
-        if (this.selectedCommit !== commitId) {
+        if (mine !== this.keepSeq || this.selectedCommit !== commitId) {
           return;
         }
         if (row != null) {
@@ -105,7 +109,7 @@ export class RepoNavigation {
         }
       },
       (err) => {
-        if (this.selectedCommit !== commitId || !this.deps.session.current(id)) {
+        if (mine !== this.keepSeq || this.selectedCommit !== commitId || !this.deps.session.current(id)) {
           return;
         }
         console.error("find the open commit:", err);
@@ -207,14 +211,19 @@ export class RepoNavigation {
       return;
     }
     const id = session.opened.id;
+    const mine = ++this.inspectSeq;
     // The graph scrolls to it and selects it too; a commit the graph doesn't show stays open unselected.
     graphRowOf(id, commitId).then(
       (row) => {
-        if (row != null && session.current(id) && this.selectedCommit === commitId) {
+        if (mine === this.inspectSeq && row != null && session.current(id) && this.selectedCommit === commitId) {
           this.deps.revealRow(row);
         }
       },
-      (err) => console.error("find the picked commit:", err),
+      (err) => {
+        if (mine === this.inspectSeq) {
+          console.error("find the picked commit:", err);
+        }
+      },
     );
   };
 
@@ -241,9 +250,10 @@ export class RepoNavigation {
     }
     this.sideOpen = false;
     this.shownPane = "history";
+    const mine = ++this.revealSeq;
     graphRowOf(id, commitId).then(
       (row) => {
-        if (session.current(id)) {
+        if (mine === this.revealSeq && session.current(id)) {
           if (row == null) {
             session.notice = "It isn't in the history";
           } else {
@@ -251,7 +261,11 @@ export class RepoNavigation {
           }
         }
       },
-      session.reportError,
+      (err) => {
+        if (mine === this.revealSeq) {
+          session.reportError(err);
+        }
+      },
     );
   };
 

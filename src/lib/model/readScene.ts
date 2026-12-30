@@ -87,8 +87,12 @@ export async function readScene(
           _createdBlobs?: string[];
         };
         loader.textureLoader = recorder;
-        const group = loader.parse(bytes, "");
-        createdBlobs = loader._createdBlobs ?? [];
+        let group: Awaited<ReturnType<typeof loader.parse>>;
+        try {
+          group = loader.parse(bytes, "");
+        } finally {
+          createdBlobs = loader._createdBlobs ?? [];
+        }
         const units = (group.userData.unitScaleFactor as number | undefined) ?? 1;
         group.scale.multiplyScalar(units / 100);
         root = group;

@@ -2,7 +2,7 @@ diff --git a/examples/jsm/loaders/FBXLoader.js b/examples/jsm/loaders/FBXLoader.
 index fc155a4dfae3175309a6970659a7f37fa39356ea..feb8c03ab12d3938ecd1a0fd5c60c8767e3d6055 100644
 --- a/examples/jsm/loaders/FBXLoader.js
 +++ b/examples/jsm/loaders/FBXLoader.js
-@@ -182,11 +182,22 @@ class FBXLoader extends Loader {
+@@ -182,11 +182,24 @@ class FBXLoader extends Loader {
  
  		// console.log( fbxTree );
  
@@ -23,9 +23,11 @@ index fc155a4dfae3175309a6970659a7f37fa39356ea..feb8c03ab12d3938ecd1a0fd5c60c876
 +		const parser = new FBXTreeParser( textureLoader, this.manager, this.trimAnimationClips );
 +		// gitgud: geometryOnly skips images and textures, so the parse can run in a worker.
 +		parser.geometryOnly = this.geometryOnly === true;
-+		const group = parser.parse( fbxTree );
-+		this._createdBlobs = parser.createdBlobs;
-+		return group;
++		try {
++			return parser.parse( fbxTree );
++		} finally {
++			this._createdBlobs = parser.createdBlobs;
++		}
  
  	}
  

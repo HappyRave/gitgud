@@ -2,13 +2,9 @@
   "extends": "$app/tsconfig",
   "include": [
     "src",
-    "test",
     "*"
   ],
-  "exclude": [
-    "src/service-worker",
-    "src/lib/model/vendor/FBXLoader.js"
-  ],
+  "exclude": [],
   "compilerOptions": {
     "paths": {
       "$lib": ["./src/lib"],

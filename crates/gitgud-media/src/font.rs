@@ -143,14 +143,7 @@ fn unwrap_web_font(
     bytes: &[u8],
 ) -> Result<(std::borrow::Cow<'_, [u8]>, Option<&'static str>), String> {
     if bytes.starts_with(b"wOF2") {
-        // The decoder reserves what the header claims before reading anything.
-        let total = crate::bin_io::be32(bytes, 16).ok_or("this WOFF2 file is damaged")? as usize;
-        if total > MAX_SFNT_BYTES {
-            return Err(format!(
-                "this WOFF2 file unpacks to over {} MiB",
-                MAX_SFNT_BYTES >> 20
-            ));
-        }
+        validate_woff2(bytes)?;
         let decoded = std::panic::catch_unwind(|| {
             woff2_patched::decode::convert_woff2_to_ttf(&mut &bytes[..])
         })
@@ -162,6 +155,156 @@ fn unwrap_web_font(
         return woff1_to_sfnt(bytes).map(|s| (std::borrow::Cow::Owned(s), Some("WOFF")));
     }
     Ok((std::borrow::Cow::Borrowed(bytes), None))
+}
+
+fn woff2_too_large() -> String {
+    format!(
+        "this WOFF2 file unpacks to over {} MiB",
+        MAX_SFNT_BYTES >> 20
+    )
+}
+
+fn read_u8_at(bytes: &[u8], cursor: &mut usize) -> Result<u8, String> {
+    let b = *bytes
+        .get(*cursor)
+        .ok_or_else(|| "this WOFF2 file is damaged".to_owned())?;
+    *cursor += 1;
+    Ok(b)
+}
+
+fn read_slice_at<'a>(bytes: &'a [u8], cursor: &mut usize, len: usize) -> Result<&'a [u8], String> {
+    let end = cursor
+        .checked_add(len)
+        .ok_or_else(|| "this WOFF2 file is damaged".to_owned())?;
+    let slice = bytes
+        .get(*cursor..end)
+        .ok_or_else(|| "this WOFF2 file is damaged".to_owned())?;
+    *cursor = end;
+    Ok(slice)
+}
+
+fn read_woff2_base128(bytes: &[u8], cursor: &mut usize) -> Result<u32, String> {
+    let bad = || "this WOFF2 file is damaged".to_owned();
+    let mut accum = 0u32;
+    for i in 0..5 {
+        let byte = read_u8_at(bytes, cursor)?;
+        if i == 0 && byte == 0x80 {
+            return Err(bad());
+        }
+        if accum >> 25 != 0 {
+            return Err(bad());
+        }
+        accum = (accum << 7) | u32::from(byte & 0x7F);
+        if byte & 0x80 == 0 {
+            return Ok(accum);
+        }
+    }
+    Err(bad())
+}
+
+fn read_woff2_255_u16(bytes: &[u8], cursor: &mut usize) -> Result<u16, String> {
+    const ONE_MORE_BYTE_CODE_1: u8 = 255;
+    const ONE_MORE_BYTE_CODE_2: u8 = 254;
+    const WORD_CODE: u8 = 253;
+    const LOWEST_UCODE: u16 = 253;
+    let code = read_u8_at(bytes, cursor)?;
+    match code {
+        WORD_CODE => {
+            let b = read_slice_at(bytes, cursor, 2)?;
+            Ok(u16::from_be_bytes([b[0], b[1]]))
+        }
+        ONE_MORE_BYTE_CODE_1 => Ok(u16::from(read_u8_at(bytes, cursor)?) + LOWEST_UCODE),
+        ONE_MORE_BYTE_CODE_2 => Ok(u16::from(read_u8_at(bytes, cursor)?) + 2 * LOWEST_UCODE),
+        _ => Ok(u16::from(code)),
+    }
+}
+
+fn check_brotli_cap(stream: &[u8], limit: usize) -> Result<(), String> {
+    let mut dec = brotli_decompressor::Decompressor::new(stream, 4096);
+    let mut buf = [0u8; 8192];
+    let mut total = 0usize;
+    loop {
+        let n = dec
+            .read(&mut buf)
+            .map_err(|_| "this WOFF2 file is damaged".to_owned())?;
+        if n == 0 {
+            return Ok(());
+        }
+        total = total.checked_add(n).ok_or_else(woff2_too_large)?;
+        if total > limit {
+            return Err(woff2_too_large());
+        }
+    }
+}
+
+fn validate_woff2(bytes: &[u8]) -> Result<(), String> {
+    use crate::bin_io::{be16, be32};
+    let bad = || "this WOFF2 file is damaged".to_owned();
+    if bytes.len() < 48 {
+        return Err(bad());
+    }
+    let flavor = be32(bytes, 4).ok_or_else(bad)?;
+    let num_tables = usize::from(be16(bytes, 12).ok_or_else(bad)?);
+    if num_tables == 0 || num_tables > MAX_TABLES {
+        return Err(bad());
+    }
+    let total_sfnt = be32(bytes, 16).ok_or_else(bad)? as usize;
+    if total_sfnt > MAX_SFNT_BYTES {
+        return Err(woff2_too_large());
+    }
+    let mut cursor = 48usize;
+    let mut total_orig = 0usize;
+    let mut total_src = 0usize;
+    for _ in 0..num_tables {
+        let flags = read_u8_at(bytes, &mut cursor)?;
+        let table_ref = flags & 0x3f;
+        let is_glyf_or_loca = if table_ref == 0x3f {
+            let tag = read_slice_at(bytes, &mut cursor, 4)?;
+            tag == b"glyf" || tag == b"loca"
+        } else {
+            table_ref == 10 || table_ref == 11
+        };
+        let orig_len = read_woff2_base128(bytes, &mut cursor)? as usize;
+        let xform_ver = flags & 0xC0;
+        let is_null = if is_glyf_or_loca {
+            xform_ver == 0xC0
+        } else {
+            xform_ver == 0x00
+        };
+        let src_len = if is_null {
+            orig_len
+        } else {
+            read_woff2_base128(bytes, &mut cursor)? as usize
+        };
+        total_orig = total_orig
+            .checked_add(orig_len)
+            .ok_or_else(woff2_too_large)?;
+        total_src = total_src.checked_add(src_len).ok_or_else(woff2_too_large)?;
+        if total_orig > MAX_SFNT_BYTES || total_src > MAX_SFNT_BYTES {
+            return Err(woff2_too_large());
+        }
+    }
+    if flavor == u32::from_be_bytes(*b"ttcf") {
+        let _version = read_slice_at(bytes, &mut cursor, 4)?;
+        let num_fonts = usize::from(read_woff2_255_u16(bytes, &mut cursor)?);
+        if num_fonts == 0 || num_fonts > MAX_TABLES {
+            return Err(bad());
+        }
+        for _ in 0..num_fonts {
+            let font_tables = usize::from(read_woff2_255_u16(bytes, &mut cursor)?);
+            if font_tables == 0 || font_tables > MAX_TABLES {
+                return Err(bad());
+            }
+            let _font_flavor = read_slice_at(bytes, &mut cursor, 4)?;
+            for _ in 0..font_tables {
+                let idx = usize::from(read_woff2_255_u16(bytes, &mut cursor)?);
+                if idx >= num_tables {
+                    return Err(bad());
+                }
+            }
+        }
+    }
+    check_brotli_cap(&bytes[cursor..], MAX_SFNT_BYTES)
 }
 
 /// More tables than any font has: past it the header is damaged.
@@ -470,9 +613,72 @@ mod tests {
     fn refuses_a_woff2_that_claims_gigabytes() {
         let mut woff2 = b"wOF2\0\x01\0\0".to_vec();
         woff2.resize(48, 0);
+        woff2[12..14].copy_from_slice(&1u16.to_be_bytes());
         woff2[16..20].copy_from_slice(&u32::MAX.to_be_bytes());
         let err = read_font(&woff2, 0).unwrap_err();
         assert!(err.contains("unpacks to over"), "{err}");
+    }
+
+    fn encode_woff2_base128(mut v: u32, out: &mut Vec<u8>) {
+        let mut buf = [0u8; 5];
+        let mut n = 0;
+        loop {
+            buf[n] = (v & 0x7F) as u8;
+            v >>= 7;
+            n += 1;
+            if v == 0 {
+                break;
+            }
+        }
+        for i in (0..n).rev() {
+            let b = buf[i] | if i > 0 { 0x80 } else { 0 };
+            out.push(b);
+        }
+    }
+
+    #[test]
+    fn refuses_a_woff2_with_huge_table_directory_despite_small_header() {
+        let mut woff2 = b"wOF2\0\x01\0\0".to_vec();
+        woff2.resize(48, 0);
+        woff2[12..14].copy_from_slice(&1u16.to_be_bytes());
+        woff2[16..20].copy_from_slice(&1024u32.to_be_bytes());
+        // Known table 'cmap' (0), null transform (0x00), orig_length = u32::MAX.
+        woff2.push(0);
+        encode_woff2_base128(u32::MAX, &mut woff2);
+        let err = read_font(&woff2, 0).unwrap_err();
+        assert!(err.contains("over 64 MiB"), "{err}");
+
+        // Two tables whose sum exceeds MAX_SFNT_BYTES even though each alone fits.
+        let mut two = b"wOF2\0\x01\0\0".to_vec();
+        two.resize(48, 0);
+        two[12..14].copy_from_slice(&2u16.to_be_bytes());
+        two[16..20].copy_from_slice(&1024u32.to_be_bytes());
+        two.push(0);
+        encode_woff2_base128(40 << 20, &mut two);
+        two.push(1);
+        encode_woff2_base128(40 << 20, &mut two);
+        let err = read_font(&two, 0).unwrap_err();
+        assert!(err.contains("over 64 MiB"), "{err}");
+
+        // Zero and over-MAX_TABLES counts are rejected.
+        let mut zero = b"wOF2\0\x01\0\0".to_vec();
+        zero.resize(48, 0);
+        assert!(read_font(&zero, 0).is_err());
+        let mut many = zero;
+        many[12..14].copy_from_slice(&((MAX_TABLES as u16) + 1).to_be_bytes());
+        assert!(read_font(&many, 0).is_err());
+    }
+
+    #[test]
+    fn rejects_brotli_stream_past_cap() {
+        // Valid uncompressed Brotli block encoding 64 bytes of 'A' (RFC 7932 LSB-first).
+        let payload = [0xf0u8, 0x03, 0x10];
+        let mut stream = payload.to_vec();
+        stream.extend(std::iter::repeat_n(b'A', 64));
+        stream.push(0x03); // ISLAST + ISLASTEMPTY
+        assert!(check_brotli_cap(&stream, 64).is_ok());
+        let err = check_brotli_cap(&stream, 32).unwrap_err();
+        assert!(err.contains("over 64 MiB"), "{err}");
     }
 
     #[test]

@@ -89,16 +89,17 @@ fn files_naming(
     if matches!(version, Version::Yours | Version::Theirs | Version::Draft) {
         let mut hits = Vec::new();
         for p in files.paths() {
+            let lower = p.to_ascii_lowercase();
             let matches_glob = globs.iter().any(|g| {
                 let ext = g.strip_prefix('*').unwrap_or(g);
-                p.ends_with(ext)
+                lower.ends_with(ext)
             });
-            if matches_glob
-                && files
-                    .read_text(p)?
-                    .is_some_and(|t| t.contains(guid.as_str()))
-            {
-                hits.push(p.clone());
+            if matches_glob {
+                match files.read_text(p) {
+                    Ok(Some(t)) if t.contains(guid.as_str()) => hits.push(p.clone()),
+                    Ok(_) | Err(Error::NotDownloaded(_)) => {}
+                    Err(e) => return Err(e),
+                }
             }
         }
         return Ok(hits);
@@ -106,7 +107,15 @@ fn files_naming(
     let rev = match version {
         Version::Head => Some("HEAD".to_owned()),
         Version::Commit(id) => Some(id.clone()),
-        Version::Parent(id) => Some(format!("{id}^")),
+        Version::Parent(id) => {
+            let gix = repo.gix();
+            let oid = gix::ObjectId::from_hex(id.as_bytes()).map_err(crate::repo::read_err)?;
+            let commit = gix.find_commit(oid).map_err(crate::repo::read_err)?;
+            if commit.parent_ids().next().is_none() {
+                return Ok(Vec::new());
+            }
+            Some(format!("{id}^"))
+        }
         _ => None,
     };
     let mut args = vec!["grep", "--no-color", "-l", "-z", "-F", "-e", guid.as_str()];
@@ -116,8 +125,9 @@ fn files_naming(
     if let Some(r) = &rev {
         args.push(r);
     }
+    let icase_globs: Vec<String> = globs.iter().map(|g| format!(":(icase){g}")).collect();
     args.push("--");
-    args.extend(globs);
+    args.extend(icase_globs.iter().map(String::as_str));
     let (code, out, err) = git.run_status(repo.root(), &args, None)?;
     if code > 1 {
         return Err(Error::Command {

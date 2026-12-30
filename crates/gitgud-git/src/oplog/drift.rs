@@ -6,7 +6,7 @@ use gix::bstr::BStr;
 use rayon::prelude::*;
 use serde::Serialize;
 
-use super::restore::{changed, entry_in};
+use super::restore::{TreeCache, changed, entry_in};
 use super::state::{
     HeadState, MergeContent, State, branch_tip, branch_tips, branches_elsewhere, branches_to_move,
     head_state, movable_branches, parse_index, staged_differently, stash_log, tip_in,
@@ -237,6 +237,8 @@ impl OpLog {
         target: usize,
     ) -> Result<(), Error> {
         let mut place = self.here(repo)?;
+        let gix = repo.gix();
+        let mut cache = TreeCache::new(&gix);
         // How each file is once the entries so far are undone, and as the first of them left it.
         let mut files = HashMap::new();
         let mut left: Vec<(String, _, &Entry)> = Vec::new();
@@ -253,11 +255,13 @@ impl OpLog {
             else {
                 continue;
             };
-            let paths = self.paths_of(entry)?;
+            let mut paths = self.paths_of(entry)?;
+            let mut seen_paths = HashSet::with_capacity(paths.len());
+            paths.retain(|p| seen_paths.insert(p.clone()));
             replaced.extend(changed(repo, &paths, after, before)?);
             for path in paths {
-                let expected = entry_in(repo, after, &path)?;
-                let undone = entry_in(repo, before, &path)?;
+                let expected = cache.entry_in(after, &path)?;
+                let undone = cache.entry_in(before, &path)?;
                 match files.insert(path.clone(), undone) {
                     Some(there) if there != expected => {
                         return Err(Step::Restore.refuse(&edited(
@@ -277,7 +281,7 @@ impl OpLog {
         let paths: Vec<String> = left.iter().map(|(path, ..)| path.clone()).collect();
         let now = Snapshots::for_repo(repo).take_scoped(repo, git, &paths)?;
         for (path, expected, entry) in left {
-            if entry_in(repo, &now, &path)? != expected {
+            if cache.entry_in(&now, &path)? != expected {
                 return Err(Step::Restore.refuse(&edited(Step::Restore, &entry.action, &[path])));
             }
         }

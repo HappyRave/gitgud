@@ -83,7 +83,7 @@ impl Session {
         branch: &str,
         upstream: Option<&str>,
     ) -> Result<Opened, Error> {
-        self.exclusive(id, &format!("Set upstream of {branch}"), |open, git| {
+        self.exclusive_no_files(id, &format!("Set upstream of {branch}"), |open, git| {
             open.repo.set_upstream(git, branch, upstream)
         })?;
         self.refresh_inner(id, RefreshKind::RefsOnly, true)
@@ -207,7 +207,7 @@ impl Session {
         target: Option<&str>,
         message: Option<&str>,
     ) -> Result<Opened, Error> {
-        self.exclusive(id, &format!("Create tag {name}"), |open, git| {
+        self.exclusive_no_files(id, &format!("Create tag {name}"), |open, git| {
             open.repo.create_tag(git, name, target, message)
         })?;
         self.refresh(id)
@@ -218,7 +218,7 @@ impl Session {
     /// # Errors
     /// [`Error::UnknownRepo`] or [`Error::Command`].
     pub fn delete_tag(&self, id: u32, name: &str) -> Result<Opened, Error> {
-        self.exclusive(id, &format!("Delete tag {name}"), |open, git| {
+        self.exclusive_no_files(id, &format!("Delete tag {name}"), |open, git| {
             open.repo.delete_tag(git, name)
         })?;
         self.refresh(id)

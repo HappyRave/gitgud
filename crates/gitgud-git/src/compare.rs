@@ -4,7 +4,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::change_stats::{FileStat, modified_in, side_stats, untracked_stat};
 use crate::cli::GitCli;
-use crate::diff::{FileChange, FileDiff, blob_at, file_diff_in_repo, find_commit, tree_files};
+use crate::diff::{
+    DiffBlob, FileChange, FileDiff, MAX_DIFF_BYTES, blob_at, blob_at_bounded, file_diff_bounded,
+    find_commit, tree_files,
+};
 use crate::repo::{Change, Error, Repo, read_err};
 use crate::worktree::Versions;
 
@@ -193,12 +196,42 @@ pub fn file_diff(
     path: &str,
     ignore_whitespace: bool,
 ) -> Result<FileDiff, Error> {
-    let v = versions(repo, from, to, path)?;
-    Ok(file_diff_in_repo(
+    let gix = repo.gix();
+    let read = |p: &Point| -> Result<Option<DiffBlob>, Error> {
+        match p {
+            Point::Rev { rev } => {
+                let id = gix.rev_parse_single(rev.as_str()).map_err(read_err)?;
+                let commit = id
+                    .object()
+                    .map_err(read_err)?
+                    .peel_to_commit()
+                    .map_err(read_err)?;
+                blob_at_bounded(&gix, &commit, path, MAX_DIFF_BYTES)
+            }
+            Point::Worktree => {
+                if let Ok(full) = crate::paths::work_tree_path(repo.root(), path)
+                    && let Ok(meta) = std::fs::symlink_metadata(&full)
+                    && meta.is_file()
+                    && meta.len() > MAX_DIFF_BYTES as u64
+                    && !repo.lfs_paths(&[path.to_owned()])?.contains(path)
+                {
+                    return Ok(Some(DiffBlob::TooBig(meta.len())));
+                }
+                repo.worktree_as_git(&gix, path)
+                    .map(|opt| opt.map(DiffBlob::Bytes))
+            }
+        }
+    };
+    let old = read(from)?;
+    let new = read(to)?;
+    if old.is_none() && new.is_none() {
+        return Err(Error::Read(format!("{path} is on neither side")));
+    }
+    Ok(file_diff_bounded(
         Some(repo),
         path,
-        v.old.as_deref(),
-        v.new.as_deref(),
+        old.as_ref(),
+        new.as_ref(),
         ignore_whitespace,
     ))
 }
@@ -209,7 +242,7 @@ pub fn file_diff(
 /// # Errors
 /// Git's error.
 pub fn take_version(git: &GitCli, repo: &Repo, rev: &str, path: &str) -> Result<(), Error> {
-    crate::paths::work_tree_path(repo.root(), path)?;
+    let full = crate::paths::work_tree_path(repo.root(), path)?;
     let id = commit_of(
         git,
         repo,
@@ -232,7 +265,13 @@ pub fn take_version(git: &GitCli, repo: &Repo, rev: &str, path: &str) -> Result<
             .map(drop)
         }
         Some(_) => repo.with_paths(git, &["checkout", &id], &[path]),
-        None => repo.with_paths(git, &["rm", "-q", "-f", "--ignore-unmatch"], &[path]),
+        None => {
+            repo.with_paths(git, &["rm", "-q", "-f", "--ignore-unmatch"], &[path])?;
+            if std::fs::symlink_metadata(&full).is_ok() {
+                crate::paths::remove_worktree_path(&full).map_err(read_err)?;
+            }
+            Ok(())
+        }
     }
 }
 

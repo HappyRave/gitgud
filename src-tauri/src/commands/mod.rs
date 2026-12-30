@@ -5,9 +5,8 @@ macro_rules! session_cmd {
         pub async fn $name<R: tauri::Runtime>(
             app: tauri::AppHandle<R>,
             $($arg: $ty),*
-        ) -> Result<$ret, gitgud_core::repo::Error> {
-            crate::blocking(app, move |app| {
-                let $session = tauri::Manager::state::<gitgud_core::session::Session>(app);
+        ) -> Result<$ret, crate::JobError> {
+            crate::with_job_error(app, move |$session| {
                 $body
             })
             .await

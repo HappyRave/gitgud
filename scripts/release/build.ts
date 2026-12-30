@@ -32,16 +32,20 @@ export function signingEnv(): NodeJS.ProcessEnv {
   return env;
 }
 
+export function versionConfig(version: string, unsigned: boolean) {
+  return unsigned ? { version, bundle: { createUpdaterArtifacts: false } } : { version };
+}
+
 /**
- * Builds the installer (signed for the updater) and the portable files for `version`. The version is
- * handed to Tauri as config and to cargo / vite as `GITGUD_VERSION`; the version files are not touched.
+ * Builds the installer (signed for the updater unless `unsigned` is true) and the portable files for `version`.
+ * The version is handed to Tauri as config and to cargo / vite as `GITGUD_VERSION`; the version files are not touched.
  */
-export function build(version: string) {
+export function build(version: string, { unsigned = false }: { unsigned?: boolean } = {}) {
   parse(version);
-  const env: NodeJS.ProcessEnv = { GITGUD_VERSION: version, ...signingEnv() };
+  const env: NodeJS.ProcessEnv = { GITGUD_VERSION: version, ...(unsigned ? {} : signingEnv()) };
   const versionConf = join(ROOT, "target", "gitgud-version.conf.json");
   mkdirSync(join(ROOT, "target"), { recursive: true });
-  writeFileSync(versionConf, JSON.stringify({ version }));
+  writeFileSync(versionConf, JSON.stringify(versionConfig(version, unsigned)));
   powershell("bundled git + CLI", "prepare-bundle.ps1", [], env);
   pnpm(
     "installer",
@@ -49,7 +53,9 @@ export function build(version: string) {
     env,
   );
   powershell("portable", "package-portable.ps1", ["-SkipBuild", "-Version", version], env);
-  for (const f of Object.values(builtFiles(version))) {
+  const built = builtFiles(version);
+  const required = unsigned ? [built.setup, built.zip, built.exe] : Object.values(built);
+  for (const f of required) {
     if (!existsSync(f)) {
       fail(`the build left no ${f}`);
     }
@@ -57,5 +63,6 @@ export function build(version: string) {
 }
 
 if (resolve(process.argv[1] ?? "") === fileURLToPath(import.meta.url)) {
-  build(args().values.get("version") ?? fileVersion());
+  const parsed = args();
+  build(parsed.values.get("version") ?? fileVersion(), { unsigned: parsed.flags.has("unsigned") });
 }

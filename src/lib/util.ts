@@ -6,6 +6,17 @@ export function sameData(a: unknown, b: unknown): boolean {
   if (typeof a !== "object" || typeof b !== "object" || a === null || b === null || Array.isArray(a) !== Array.isArray(b)) {
     return false;
   }
+  if (Array.isArray(a) && Array.isArray(b)) {
+    if (a.length !== b.length) {
+      return false;
+    }
+    for (let i = 0; i < a.length; i++) {
+      if (!sameData(a[i], b[i])) {
+        return false;
+      }
+    }
+    return true;
+  }
   const keys = Object.keys(a);
   return (
     keys.length === Object.keys(b).length &&

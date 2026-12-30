@@ -54,7 +54,7 @@ export class RepoMenus {
 
   /** As `waiting`, for what a stopped merge or rebase also blocks. */
   get blocked(): string | null {
-    return this.waiting ?? (this.deps.conflicts.view ? this.deps.session.stopped : null);
+    return this.waiting ?? this.deps.session.stopped;
   }
 
   /** Merging a commit from the history into the checked-out branch: by its branches, else by id. */

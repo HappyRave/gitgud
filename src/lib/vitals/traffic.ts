@@ -1,9 +1,10 @@
 import type { JobKind, Moved, RepoTraffic } from "$lib/api";
+import { pathKey } from "$lib/library/filter";
 
 const NOTHING: Moved = { down: 0, up: 0 };
 
 /** The same for one folder however its path is written. */
-export const rootKey = (root: string) => root.replaceAll("\\", "/").replace(/\/+$/, "").toLowerCase();
+export const rootKey = pathKey;
 
 export const sumMoved = (m: Moved) => m.down + m.up;
 

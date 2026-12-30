@@ -12,22 +12,43 @@ fn open_copies_dir() -> PathBuf {
     all_copies_dir().join(std::process::id().to_string())
 }
 
+/// Extensions that execute code or open shell handlers directly when handed to the OS.
+const BLOCKED_OPEN_EXTS: &[&str] = &[
+    "exe", "bat", "cmd", "com", "pif", "scr", "msi", "msp", "mst", "ps1", "psm1", "psd1", "vbs",
+    "vbe", "js", "jse", "wsf", "wsh", "hta", "lnk", "url", "reg", "msc", "cpl", "jar", "inf",
+    "scf", "sh", "command", "app", "dmg", "pkg", "appimage", "desktop", "dll", "ocx",
+];
+
+fn is_blocked_open_extension(ext: &str) -> bool {
+    let trimmed = ext.trim_end_matches(['.', ' ']);
+    BLOCKED_OPEN_EXTS
+        .iter()
+        .any(|blocked| trimmed.eq_ignore_ascii_case(blocked))
+}
+
 /// Writes `bytes` as a read-only copy named after `path` (with `label` in the name, so
 /// two versions can be open at once) and returns where.
 ///
 /// # Errors
-/// [`Error::Read`] when the copy can't be written.
+/// [`Error::Refused`] for executable or script files, [`Error::Read`] when the copy can't be written.
 pub fn write_open_copy(path: &str, label: &str, bytes: &[u8]) -> Result<PathBuf, Error> {
     let name = Path::new(path)
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or("file");
-    let (stem, ext) = name.rsplit_once('.').unwrap_or((name, ""));
+    let clean_name = name.trim_end_matches(['.', ' ']);
+    let (stem, ext) = clean_name.rsplit_once('.').unwrap_or((clean_name, ""));
+    if is_blocked_open_extension(ext) {
+        return Err(Error::Refused(format!(
+            "refusing to open executable or script file {name} in its default app"
+        )));
+    }
     let safe: String = label
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
         .collect();
-    let dir = open_copies_dir();
+    let path_hash = xxhash_rust::xxh64::xxh64(path.as_bytes(), 0) as u32;
+    let dir = open_copies_dir().join(format!("{path_hash:08x}"));
     std::fs::create_dir_all(&dir).map_err(read_err)?;
     let file = dir.join(if ext.is_empty() {
         format!("{stem} ({safe})")
@@ -78,19 +99,28 @@ pub fn clean_stale_open_copies() {
 }
 
 fn remove_copies(dir: &Path) {
-    let Ok(files) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for f in files.flatten() {
-        if let Ok(meta) = f.metadata() {
-            let mut perms = meta.permissions();
-            #[allow(clippy::permissions_set_readonly_false)]
-            perms.set_readonly(false);
-            let _ = std::fs::set_permissions(f.path(), perms);
-        }
-    }
+    clear_readonly_recursive(dir);
     if let Err(e) = std::fs::remove_dir_all(dir) {
         eprintln!("gitgud: cannot delete {}: {e}", dir.display());
+    }
+}
+
+fn clear_readonly_recursive(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if let Ok(meta) = entry.metadata() {
+            if meta.is_dir() {
+                clear_readonly_recursive(&path);
+            } else {
+                let mut perms = meta.permissions();
+                #[allow(clippy::permissions_set_readonly_false)]
+                perms.set_readonly(false);
+                let _ = std::fs::set_permissions(&path, perms);
+            }
+        }
     }
 }
 
@@ -98,8 +128,11 @@ fn remove_copies(dir: &Path) {
 mod tests {
     use super::*;
 
+    static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn copies_are_read_only_rewritten_and_cleaned_up() {
+        let _one = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let copy = write_open_copy("Assets/Audio/horn.wav", "HEAD 1a2b", b"RIFF-one").unwrap();
         assert!(copy.ends_with("horn (HEAD-1a2b).wav"));
         assert_eq!(std::fs::read(&copy).unwrap(), b"RIFF-one");
@@ -109,5 +142,28 @@ mod tests {
         assert_eq!(std::fs::read(&copy).unwrap(), b"RIFF-new");
         clean_open_copies();
         assert!(!copy.exists());
+    }
+
+    #[test]
+    fn refuses_executable_and_script_extensions() {
+        let _one = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        for bad in [
+            "run.exe",
+            "SETUP.EXE",
+            "fix.bat",
+            "fix.bat.",
+            "script.ps1",
+            "launch.cmd",
+            "evil.lnk",
+            "macro.vbs",
+            "drop.msi",
+            "tool.sh",
+        ] {
+            let err = write_open_copy(bad, "HEAD", b"payload").unwrap_err();
+            assert!(matches!(err, Error::Refused(_)), "{bad}: {err:?}");
+        }
+        let ok = write_open_copy("Assets/scene.asset", "HEAD", b"%YAML 1.1").unwrap();
+        assert!(ok.is_file());
+        clean_open_copies();
     }
 }

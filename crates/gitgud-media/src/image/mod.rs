@@ -11,9 +11,9 @@ use decode::{
     checked_dimensions, decode_dds_to_rgba, decode_hdr_format_to_rgba, decode_psd_to_rgba,
     decode_tga_to_rgba, decode_tiff_to_rgba,
 };
+use gitgud_git::paths::extension_lower;
 use gitgud_git::repo::{Error, Repo};
 use gitgud_git::sync::lock;
-use gitgud_git::unity_scan::extension_lower;
 pub use gitgud_git::version::Version;
 #[cfg(test)]
 pub(crate) use shrunk::forget_shrunk;
@@ -290,6 +290,19 @@ pub fn preview_texture(
     for &(kind, key) in &keys {
         if let Some(out) = prepare_keyed(repo_key, key, max, kind, Some(&disk), &mut read)? {
             return Ok(wrap(kind, out));
+        }
+    }
+    if decoded_here(path) {
+        let shown_key = texture_key_from_hash(content_hash, 0, Prepared::Shown);
+        if let Some(out) = prepare_keyed(
+            repo_key,
+            shown_key,
+            0,
+            Prepared::Shown,
+            Some(&disk),
+            &mut read,
+        )? {
+            return Ok(PreviewTexture::Original(out));
         }
     }
     read()?;

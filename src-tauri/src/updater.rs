@@ -259,12 +259,18 @@ fn ensure_no_work(jobs: &[Job]) -> Result<(), Error> {
 pub async fn update_install<R: Runtime>(
     app: AppHandle<R>,
     pending: State<'_, PendingUpdate>,
-) -> Result<(), Error> {
+) -> Result<(), crate::JobError> {
+    let bare = |error: Error| crate::JobError { error, job: None };
+    if is_portable(&exe_dir().map_err(bare)?) {
+        return Err(bare(Error::Refused(
+            "portable builds cannot install updates in place".into(),
+        )));
+    }
     let session = app.state::<Session>();
-    ensure_no_work(&session.jobs().list())?;
+    ensure_no_work(&session.jobs().list()).map_err(bare)?;
     let update = lock(&pending.0)
         .take()
-        .ok_or_else(|| Error::Refused("no update to install; check again".into()))?;
+        .ok_or_else(|| bare(Error::Refused("no update to install; check again".into())))?;
     let job = session.jobs().start(
         JobSpec::new(
             JobKind::Update,
@@ -290,18 +296,45 @@ pub async fn update_install<R: Runtime>(
         .await;
     let failed =
         |e: tauri_plugin_updater::Error| Error::Refused(format!("cannot install the update: {e}"));
-    let installed = downloaded.map_err(failed).and_then(|installer| {
-        ensure_no_work(&session.jobs().list())?;
-        update.install(installer).map_err(failed)
-    });
-    if let Err(e) = installed {
-        let mut slot = lock(&pending.0);
-        if slot.is_none() {
-            *slot = Some(update);
+    let installed = match downloaded.map_err(failed) {
+        Err(e) => Err(Box::new((update, e))),
+        Ok(installer) => {
+            let app_for_install = app.clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                let session = app_for_install.state::<Session>();
+                session.wait_for_writes();
+                if let Err(e) = ensure_no_work(&session.jobs().list()) {
+                    return Err(Box::new((update, e)));
+                }
+                update
+                    .install(installer)
+                    .map_err(|e| Box::new((update, failed(e))))
+            })
+            .await
+            .map_err(|e| crate::JobError {
+                error: Error::Refused(format!("cannot install the update: {e}")),
+                job: Some(job.id()),
+            })?
         }
+    };
+    if let Err(e) = match installed {
+        Ok(()) => Ok(()),
+        Err(boxed) => {
+            let (update, e) = *boxed;
+            let mut slot = lock(&pending.0);
+            if slot.is_none() {
+                *slot = Some(update);
+            }
+            Err(e)
+        }
+    } {
         let message = e.to_string();
+        let job_id = job.id();
         job.finish(&Err::<(), _>(e));
-        return Err(Error::Refused(message));
+        return Err(crate::JobError {
+            error: Error::Refused(message),
+            job: Some(job_id),
+        });
     }
     job.finish(&Ok::<(), Error>(()));
     app.restart()

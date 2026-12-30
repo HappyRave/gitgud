@@ -44,8 +44,8 @@ export class ProposedMessages {
   }
 
   /** Offers the message of a redone approval again. */
-  redo(action: string) {
-    const message = this.#all.find((m) => m.undone && m.action === action);
+  redo(action: string, proposalId?: string | null) {
+    const message = this.#all.find((m) => m.undone && (proposalId ? m.proposal === proposalId : m.action === action));
     if (message) {
       message.undone = false;
       message.used = false;

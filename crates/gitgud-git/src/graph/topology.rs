@@ -67,8 +67,8 @@ pub struct Topology {
     stash_refs: Vec<ObjectId>,
     /// Active agent proposal rows (`row -> proposal_id`), spliced above their base commit.
     proposals: HashMap<u32, String>,
-    /// Ordered proposal commit OIDs at walk time, so `refresh` spots proposal changes.
-    proposal_refs: Vec<ObjectId>,
+    /// Ordered proposal `(id, commit_oid)` pairs at walk time, so `refresh` spots proposal changes.
+    proposal_refs: Vec<(String, ObjectId)>,
     /// What the walk read, so [`Topology::reorder`] sorts again without walking.
     history: Arc<History>,
 }
@@ -223,8 +223,10 @@ impl Topology {
             .iter()
             .filter_map(|s| ObjectId::from_hex(s.id.as_bytes()).ok())
             .collect();
-        let proposal_refs: Vec<ObjectId> =
-            active_proposals.iter().map(|(_, oid, _)| *oid).collect();
+        let proposal_refs: Vec<(String, ObjectId)> = active_proposals
+            .iter()
+            .map(|(id, oid, _)| (id.clone(), *oid))
+            .collect();
 
         let shallow = shallow_commits(&gix_repo)?;
         let same_cut = shallow == self.history.shallow;
@@ -293,7 +295,6 @@ impl Topology {
 
         if visited_order.is_empty()
             && order == self.order
-            && wip == self.asked_wip
             && stash_refs == self.stash_refs
             && proposal_refs == self.proposal_refs
         {
@@ -307,13 +308,23 @@ impl Topology {
                 .copied()
                 .filter(|id| old_max_set.contains(id) && seen_max.insert(*id))
                 .collect();
-            if new_wip_parent == self.history.wip_parent
+            if wip == self.asked_wip
+                && new_wip_parent == self.history.wip_parent
                 && new_max_ordered == self.history.maximal_tips
             {
                 let commit_labels = build_commit_labels(labels_by_id, &self.history.index_of);
                 return Ok(TopologyUpdate::LabelsOnly(
                     self.with_updated_labels(commit_labels, new_refs),
                 ));
+            }
+            if wip != self.asked_wip && new_max_ordered == self.history.maximal_tips {
+                let commit_labels = build_commit_labels(labels_by_id, &self.history.index_of);
+                return Ok(TopologyUpdate::Incremental(self.with_toggled_wip(
+                    wip,
+                    new_wip_parent,
+                    commit_labels,
+                    new_refs,
+                )));
             }
         }
 
@@ -429,8 +440,8 @@ impl Topology {
 
         let mut stash_refs = Vec::with_capacity(stash_list.len());
         let mut proposal_refs = Vec::with_capacity(active_proposals.len());
-        for (_, commit_oid, _) in &active_proposals {
-            proposal_refs.push(*commit_oid);
+        for (id, commit_oid, _) in &active_proposals {
+            proposal_refs.push((id.clone(), *commit_oid));
         }
         for s in &stash_list {
             if let Ok(oid) = ObjectId::from_hex(s.id.as_bytes()) {
@@ -457,6 +468,46 @@ impl Topology {
         topology.stash_refs = self.stash_refs.clone();
         topology.proposal_refs = self.proposal_refs.clone();
         topology
+    }
+
+    fn with_toggled_wip(
+        &self,
+        asked_wip: bool,
+        new_wip_parent: Option<u32>,
+        commit_labels: HashMap<u32, Vec<RefLabel>>,
+        refs: RefSnapshot,
+    ) -> Self {
+        let mut history = (*self.history).clone();
+        history.wip_parent = new_wip_parent;
+        let has_wip = new_wip_parent.is_some();
+        if has_wip == self.wip {
+            let mut out = self.with_updated_labels(commit_labels, refs);
+            out.asked_wip = asked_wip;
+            out.history = Arc::new(history);
+            if has_wip {
+                let parent_row =
+                    new_wip_parent.and_then(|c| out.commit_to_row.get(c as usize).copied());
+                let end = out.parent_start.get(1).copied().unwrap_or(0) as usize;
+                let mut parents = Vec::with_capacity(out.parents.len());
+                if let Some(p) = parent_row {
+                    parents.push(p);
+                }
+                parents.extend_from_slice(&out.parents[end..]);
+                let delta = (parents.len() as isize) - (end as isize);
+                for slot in out.parent_start.iter_mut().skip(1) {
+                    *slot = (*slot as isize + delta) as u32;
+                }
+                out.parents = parents;
+            }
+            return out;
+        }
+        let mut out = Self::assemble(Arc::new(history), self.order, self.hash);
+        out.commit_labels = commit_labels;
+        out.asked_wip = asked_wip;
+        out.refs = refs;
+        out.stash_refs = self.stash_refs.clone();
+        out.proposal_refs = self.proposal_refs.clone();
+        out
     }
 
     fn with_updated_labels(

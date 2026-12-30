@@ -1,8 +1,11 @@
 import { join } from "node:path";
-import { marked } from "marked";
+import { Marked } from "marked";
 import type { Plugin } from "vite";
 import type { Entry } from "../../scripts/release/changelog.ts";
 import { readChangelog } from "../../scripts/release/changelogFiles.ts";
+import { safeMarkdownRenderer } from "../../scripts/release/markdown.ts";
+
+const markdown = new Marked({ renderer: safeMarkdownRenderer });
 
 const ID = "virtual:changelog";
 const RESOLVED = `\0${ID}`;
@@ -10,7 +13,7 @@ const RESOLVED = `\0${ID}`;
 export type Note = Omit<Entry, "body"> & { html: string };
 
 export function render(entries: readonly Entry[]): Note[] {
-  return entries.map(({ body, ...rest }) => ({ ...rest, html: marked.parse(body, { async: false }) }));
+  return entries.map(({ body, ...rest }) => ({ ...rest, html: markdown.parse(body, { async: false }) }));
 }
 
 /** `virtual:changelog`: every notes file under `docs/changelog`, rendered, newest first. */

@@ -143,7 +143,7 @@ impl Repo {
                 if !excluded(path, gix::index::entry::Mode::FILE) {
                     return false;
                 }
-                if !has_negation_ignores(self.root(), ancestors()) {
+                if !has_negation_ignores(self.root(), gix.common_dir(), ancestors()) {
                     // Remember the outermost ignored folder, so its other files skip this check.
                     ignored_dir = ancestors().find(|dir| {
                         excluded(dir.trim_end_matches('/'), gix::index::entry::Mode::DIR)
@@ -271,14 +271,18 @@ fn format_bytes(bytes: u64) -> String {
     }
 }
 
-fn has_negation_ignores(root: &Path, ancestors: impl Iterator<Item = String>) -> bool {
+fn has_negation_ignores(
+    root: &Path,
+    common_dir: &Path,
+    ancestors: impl Iterator<Item = String>,
+) -> bool {
     let has_bang = |path: std::path::PathBuf| {
         std::fs::read_to_string(path).is_ok_and(|text| {
             text.lines()
                 .any(|line| line.trim_start_matches([' ', '\t']).starts_with('!'))
         })
     };
-    if has_bang(root.join(".git/info/exclude")) || has_bang(root.join(".gitignore")) {
+    if has_bang(common_dir.join("info/exclude")) || has_bang(root.join(".gitignore")) {
         return true;
     }
     ancestors

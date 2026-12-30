@@ -108,7 +108,7 @@ describe("HistoryEdits", () => {
       id: 1,
       op: { kind: "quickEdit", commit: "d".repeat(40), action: "drop" },
     });
-    expect(edits.done).toMatchObject({ branch: "main", before: 2, after: 0, pushed: "origin/main" });
+    expect(edits.done).toMatchObject({ branch: "main", before: 1, after: 0, pushed: "origin/main" });
     expect(session.notice).toBe(`Dropped "subject ${"d".repeat(40)}" · Ctrl+Z undoes it`);
   });
 

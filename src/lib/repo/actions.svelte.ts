@@ -73,21 +73,9 @@ export function createRepoActions(deps: RepoActionsDeps) {
     tag: (a, name, message) => write((id) => createTag(id, name, a.target, message), `Created tag ${name}`, `Creating tag ${name}…`),
   };
 
-  return {
-    ...staging,
-    ...branching,
-    ...sync,
-    ...proposals,
-    dialogActions,
-    // A spread copies a getter's value once, so the reactive ones are declared again.
-    get heldSwitch() {
-      return branching.heldSwitch;
-    },
-    get pullAfterCommit() {
-      return sync.pullAfterCommit;
-    },
-    set pullAfterCommit(v: boolean) {
-      sync.pullAfterCommit = v;
-    },
-  };
+  const merged = {} as typeof staging & typeof branching & typeof sync & typeof proposals & { dialogActions: DialogActions };
+  for (const part of [staging, branching, sync, proposals, { dialogActions }]) {
+    Object.defineProperties(merged, Object.getOwnPropertyDescriptors(part));
+  }
+  return merged;
 }

@@ -65,12 +65,25 @@ pub fn check_file_integrity(
 
     let mut reported_missing_fid = HashSet::new();
     let mut reported_missing_guid = HashSet::new();
-    // Unity wraps a long reference after a comma.
+    // Unity wraps a long reference after a comma, and strings may span multiple lines.
     let mut wrapped = String::new();
+    let mut open_quote: Option<char> = None;
     for raw in content.lines() {
         let line = raw.trim_end_matches('\r');
+        if let Some(q) = open_quote {
+            if !crate::yaml_text::still_open(line, q, true) {
+                open_quote = None;
+            }
+            continue;
+        }
         if line.starts_with("--- !u!") || line.trim_start().starts_with('#') {
             wrapped.clear();
+            continue;
+        }
+        if wrapped.is_empty()
+            && let Some(q) = opened_multiline_quote(line)
+        {
+            open_quote = Some(q);
             continue;
         }
         wrapped.push_str(line);
@@ -160,6 +173,41 @@ fn hierarchy_problems(content: &str) -> Vec<(String, String)> {
         clear.extend(chain);
     }
     problems
+}
+
+/// If `line` opens a quoted YAML scalar that does not close on the same line, returns its quote.
+fn opened_multiline_quote(line: &str) -> Option<char> {
+    let mut in_single = false;
+    let mut in_double = false;
+    let mut chars = line.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if in_double {
+            if ch == '\\' {
+                chars.next();
+            } else if ch == '"' {
+                in_double = false;
+            }
+        } else if in_single {
+            if ch == '\'' {
+                if chars.peek() == Some(&'\'') {
+                    chars.next();
+                } else {
+                    in_single = false;
+                }
+            }
+        } else if ch == '\'' {
+            in_single = true;
+        } else if ch == '"' {
+            in_double = true;
+        }
+    }
+    if in_double {
+        Some('"')
+    } else if in_single {
+        Some('\'')
+    } else {
+        None
+    }
 }
 
 /// The `{fileID: …, guid: …}` references written on `line`, outside quoted strings, and

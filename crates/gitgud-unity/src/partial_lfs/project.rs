@@ -1,10 +1,10 @@
 use std::path::PathBuf;
 
 use super::walk::REFERENCING;
+use crate::paths::extension_lower;
 use crate::paths::read_present;
 use crate::repo::{Error, Repo};
 use crate::unity::{find_unity_root, is_editor_open};
-use crate::unity_scan::extension_lower;
 
 const OPEN_SCENES: &str = "Library/LastSceneManagerSetup.txt";
 /// Model files Unity imports a mesh from.
@@ -37,17 +37,22 @@ pub(super) fn open_scenes_file(repo: &Repo) -> Option<PathBuf> {
 /// The scenes enabled in `ProjectSettings/EditorBuildSettings.asset`, as repo paths.
 pub(super) fn build_scenes(repo: &Repo, prefix: &str) -> Result<Vec<String>, Error> {
     let text = project_text(repo, "ProjectSettings/EditorBuildSettings.asset")?;
+    let body = strip_unity_doc_header(&text);
+    let Ok(loader) = crate::yaml_load::load_yaml(body) else {
+        return Ok(Vec::new());
+    };
     let mut out = Vec::new();
-    let mut enabled = false;
-    for line in text.lines() {
-        let t = line.trim_start().trim_start_matches("- ");
-        if let Some(v) = t.strip_prefix("enabled:") {
-            enabled = v.trim() == "1";
-        } else if let Some(p) = t.strip_prefix("path:")
-            && enabled
-        {
-            let p = unquote_yaml_scalar(p);
-            if !p.is_empty() {
+    for doc in loader.documents() {
+        let Some(entries) = doc["EditorBuildSettings"]["m_Scenes"].as_vec() else {
+            continue;
+        };
+        for entry in entries {
+            let enabled =
+                entry["enabled"].as_i64() == Some(1) || entry["enabled"].as_bool() == Some(true);
+            if enabled
+                && let Some(p) = entry["path"].as_str()
+                && !p.is_empty()
+            {
                 out.push(format!("{prefix}{p}"));
             }
         }
@@ -57,17 +62,31 @@ pub(super) fn build_scenes(repo: &Repo, prefix: &str) -> Result<Vec<String>, Err
 
 /// The scenes Unity has open, as repo paths.
 pub(super) fn open_scenes(repo: &Repo, prefix: &str) -> Result<Vec<String>, Error> {
-    Ok(project_text(repo, OPEN_SCENES)?
-        .lines()
-        .filter_map(|l| {
-            l.trim_start()
-                .trim_start_matches("- ")
-                .strip_prefix("path:")
-        })
-        .map(unquote_yaml_scalar)
-        .filter(|p| !p.is_empty())
-        .map(|p| format!("{prefix}{p}"))
-        .collect())
+    let text = project_text(repo, OPEN_SCENES)?;
+    let Ok(loader) = crate::yaml_load::load_yaml(strip_unity_doc_header(&text)) else {
+        return Ok(Vec::new());
+    };
+    let mut out = Vec::new();
+    for doc in loader.documents() {
+        let Some(entries) = doc["sceneSetups"].as_vec() else {
+            continue;
+        };
+        for entry in entries {
+            if let Some(p) = entry["path"].as_str()
+                && !p.is_empty()
+            {
+                out.push(format!("{prefix}{p}"));
+            }
+        }
+    }
+    Ok(out)
+}
+
+fn strip_unity_doc_header(text: &str) -> &str {
+    crate::yaml_text::split_unity_docs(text)
+        .into_iter()
+        .next()
+        .map_or(text, |raw| &text[raw.body_range])
 }
 
 /// A file of the Unity project as text, empty when there is none.
@@ -77,21 +96,6 @@ fn project_text(repo: &Repo, path: &str) -> Result<String, Error> {
     };
     let bytes = read_present(&project.join(path))?.unwrap_or_default();
     Ok(String::from_utf8_lossy(&bytes).into_owned())
-}
-
-fn unquote_yaml_scalar(raw: &str) -> String {
-    let t = raw.trim();
-    if (t.starts_with('"') && t.ends_with('"') && t.len() >= 2)
-        || (t.starts_with('\'') && t.ends_with('\'') && t.len() >= 2)
-    {
-        if let Ok(parsed) = crate::yaml_load::load_yaml(t)
-            && let Some(yaml_rust2::Yaml::String(s)) = parsed.documents().first()
-        {
-            return s.clone();
-        }
-        return t[1..t.len() - 1].to_owned();
-    }
-    t.to_owned()
 }
 
 /// The tracked paths a plan reads references from or offers to follow.

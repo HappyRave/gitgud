@@ -2,7 +2,8 @@ pub mod history;
 
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock, Weak, mpsc};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -24,7 +25,7 @@ const SAVE_AFTER: Duration = Duration::from_millis(300);
 pub type JobId = u64;
 
 /// What a job does, for its icon and wording.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum JobKind {
     Fetch,
@@ -37,7 +38,7 @@ pub enum JobKind {
     Update,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum JobState {
     Queued,
@@ -54,7 +55,7 @@ impl JobState {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum StepState {
     Pending,
@@ -102,7 +103,7 @@ pub struct Job {
     pub ended_at: Option<u64>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum LogKind {
     /// A command line gitgud ran.
@@ -262,8 +263,38 @@ struct Shared {
     listener: RwLock<Option<Listener>>,
     /// Wakes the history writer, once [`Jobs::keep_history`] started it.
     history: Mutex<Option<mpsc::Sender<()>>>,
+    history_path: Mutex<Option<PathBuf>>,
+    history_dirty: AtomicBool,
     #[cfg(any(test, feature = "test-util"))]
     progress_seen: Mutex<Vec<Progress>>,
+}
+
+impl Shared {
+    fn save_if_dirty(&self) {
+        if !self.history_dirty.swap(false, Ordering::AcqRel) {
+            return;
+        }
+        let Some(path) = lock(&self.history_path).clone() else {
+            return;
+        };
+        let jobs = {
+            let reg = lock(&self.state);
+            reg.ended.iter().map(|c| lock(&c.record).detail()).collect()
+        };
+        if let Err(e) = history::save(&path, jobs) {
+            self.history_dirty.store(true, Ordering::Release);
+            eprintln!(
+                "gitgud: cannot save the job history {}: {e}",
+                path.display()
+            );
+        }
+    }
+}
+
+impl Drop for Shared {
+    fn drop(&mut self) {
+        self.save_if_dirty();
+    }
 }
 
 #[derive(Default)]
@@ -276,6 +307,8 @@ struct Registry {
 struct Cell {
     id: JobId,
     cancel: Cancel,
+    /// Serializes snapshot + listener dispatch so events for one job stay ordered.
+    notify_lock: Mutex<()>,
     record: Mutex<Record>,
 }
 
@@ -323,6 +356,7 @@ impl Jobs {
             let cell = Arc::new(Cell {
                 id: reg.next,
                 cancel: spec.cancel.unwrap_or_default(),
+                notify_lock: Mutex::new(()),
                 record: Mutex::new(Record {
                     job: Job {
                         id: reg.next,
@@ -467,22 +501,23 @@ impl Jobs {
         }
         let (tx, rx) = mpsc::channel();
         let shared = Arc::downgrade(&self.0);
+        *lock(&self.0.history_path) = Some(path.clone());
         match std::thread::Builder::new()
             .name("gitgud-job-history".into())
-            .spawn(move || write_history(&path, &shared, &rx))
+            .spawn(move || write_history(&shared, &rx))
         {
             Ok(_) => *lock(&self.0.history) = Some(tx),
             Err(e) => eprintln!("gitgud: cannot start the job history writer: {e}"),
         }
     }
 
-    /// The ended jobs as the history saves them, newest first.
-    fn saved(&self) -> Vec<JobDetail> {
-        let reg = lock(&self.0.state);
-        reg.ended.iter().map(|c| lock(&c.record).detail()).collect()
+    /// Writes any pending job history changes synchronously.
+    pub fn flush(&self) {
+        self.0.save_if_dirty();
     }
 
     fn changed(&self) {
+        self.0.history_dirty.store(true, Ordering::Release);
         if let Some(tx) = lock(&self.0.history).as_ref()
             && tx.send(()).is_err()
         {
@@ -542,6 +577,7 @@ impl Cell {
         Self {
             id: detail.job.id,
             cancel: Cancel::default(),
+            notify_lock: Mutex::new(()),
             record: Mutex::new(Record {
                 job: detail.job,
                 files: detail.files,
@@ -554,19 +590,13 @@ impl Cell {
     }
 }
 
-fn write_history(path: &Path, shared: &Weak<Shared>, changes: &mpsc::Receiver<()>) {
+fn write_history(shared: &Weak<Shared>, changes: &mpsc::Receiver<()>) {
     while changes.recv().is_ok() {
         while changes.recv_timeout(SAVE_AFTER).is_ok() {}
         let Some(shared) = shared.upgrade() else {
             return;
         };
-        let jobs = Jobs(shared).saved();
-        if let Err(e) = history::save(path, jobs) {
-            eprintln!(
-                "gitgud: cannot save the job history {}: {e}",
-                path.display()
-            );
-        }
+        shared.save_if_dirty();
     }
 }
 
@@ -606,13 +636,20 @@ impl JobHandle {
 
     /// Why the job is about to end cancelled: shown as its error.
     pub fn note(&self, reason: String) {
-        lock(&self.cell.record).job.error = Some(reason);
+        let mut r = lock(&self.cell.record);
+        if r.job.state.ended() {
+            return;
+        }
+        r.job.error = Some(reason);
     }
 
     /// Why a queued job waits, or `None` once it runs.
     pub fn waiting(&self, reason: Option<String>) {
         let changed = {
             let mut r = lock(&self.cell.record);
+            if r.job.state.ended() {
+                return;
+            }
             let changed = r.job.waiting != reason;
             r.job.waiting = reason;
             changed
@@ -627,6 +664,9 @@ impl JobHandle {
         lock(&self.jobs.0.progress_seen).push(progress.clone());
         let due = {
             let mut r = lock(&self.cell.record);
+            if r.job.state.ended() {
+                return;
+            }
             r.job.progress = Some(progress.clone());
             r.notified.is_none_or(|at| at.elapsed() >= PROGRESS_EVERY)
         };
@@ -639,6 +679,9 @@ impl JobHandle {
     pub fn step(&self, name: &str) {
         {
             let mut r = lock(&self.cell.record);
+            if r.job.state.ended() {
+                return;
+            }
             end_running_step(&mut r.job.steps, StepState::Done);
             let at = match r.job.steps.iter().position(|s| s.name == name) {
                 Some(at) => at,
@@ -667,6 +710,9 @@ impl JobHandle {
 
     pub fn log(&self, kind: LogKind, text: impl Into<String>) {
         let mut r = lock(&self.cell.record);
+        if r.job.state.ended() {
+            return;
+        }
         if r.log.len() >= LOG_LINES {
             r.log.pop_front();
             r.log_dropped += 1;
@@ -681,6 +727,9 @@ impl JobHandle {
     /// An LFS file's bytes so far.
     pub fn file(&self, path: &str, done: u64, total: u64) {
         let mut r = lock(&self.cell.record);
+        if r.job.state.ended() {
+            return;
+        }
         match r.file_index.get(path).copied() {
             Some(at) => {
                 let f = &mut r.files[at];
@@ -705,6 +754,7 @@ impl JobHandle {
     }
 
     fn notify_dropping(&self, dropped: &[JobId]) {
+        let _serial = lock(&self.cell.notify_lock);
         let job = {
             let mut r = lock(&self.cell.record);
             r.notified = Some(Instant::now());
@@ -1323,5 +1373,38 @@ mod tests {
         let texts: Vec<_> = i.log.iter().map(|l| l.text.as_str()).collect();
         assert_eq!(texts, ["a", " b"]);
         assert_eq!(i.files.len(), 1);
+    }
+
+    #[test]
+    fn ended_job_ignores_late_updates_and_flushes_history_on_drop() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("jobs.json");
+        let events = Arc::new(Mutex::new(Vec::<JobState>::new()));
+        {
+            let jobs = Jobs::default();
+            jobs.keep_history(path.clone());
+            let seen = events.clone();
+            jobs.set_listener(move |j, _| lock(&seen).push(j.state));
+            let run = jobs.start(spec());
+            let handle = run.handle();
+            let id = run.id();
+            run.finish(&Ok::<(), Error>(()));
+
+            let count_before = lock(&events).len();
+            handle.progress(&Progress::uncancellable_step("late"));
+            handle.waiting(Some("late".into()));
+            handle.step("late");
+            handle.log(LogKind::Out, "late");
+            assert_eq!(lock(&events).len(), count_before);
+            assert_eq!(jobs.state_of(id), Some(JobState::Done));
+            assert!(jobs.detail(id).unwrap().log.is_empty());
+        }
+        assert!(
+            path.is_file(),
+            "dropping Jobs must flush history immediately"
+        );
+        let saved = history::load(&path, unix_ms());
+        assert_eq!(saved.len(), 1);
+        assert_eq!(saved[0].job.state, JobState::Done);
     }
 }

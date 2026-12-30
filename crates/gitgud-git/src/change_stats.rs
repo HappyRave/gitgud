@@ -47,7 +47,7 @@ pub struct ChangeStats {
 }
 
 /// The last [`change_stats`] of a repo, so a file that didn't move isn't counted again.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub(crate) struct Counted {
     rules: Rules,
     staged: Counts,
@@ -68,7 +68,7 @@ struct Key {
 pub(crate) type Stamp = Option<(u64, Option<SystemTime>)>;
 
 /// What every count depends on: HEAD's tree, and the attributes not committed in it.
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Rules {
     head: Option<gix::ObjectId>,
     attributes: Vec<(PathBuf, Stamp)>,
@@ -105,14 +105,18 @@ pub(crate) fn stamp(path: &Path) -> Stamp {
 /// # Errors
 /// Git failures.
 pub fn change_stats(git: &GitCli, repo: &Repo, status: &Status) -> Result<ChangeStats, Error> {
-    let slot = repo.caches.get::<Counted>();
+    let slot = repo.caches.get_carry::<Counted>(false);
     let saved = || lock(&slot);
     let rules = Rules::read(repo, status)?;
     let index = repo.cached_index()?;
-    let mut last = std::mem::take(&mut *saved());
-    if last.rules != rules {
-        last = Counted::default();
-    }
+    let mut last = {
+        let guard = saved();
+        if guard.rules == rules {
+            guard.clone()
+        } else {
+            Counted::default()
+        }
+    };
     let blob = |path: &str| {
         index
             .entry_by_path(path.into())
@@ -141,7 +145,7 @@ pub fn change_stats(git: &GitCli, repo: &Repo, status: &Status) -> Result<Change
     });
     let mut new = BTreeMap::new();
     for e in &status.entries {
-        if e.kind == EntryKind::Untracked {
+        if e.kind == EntryKind::Untracked && !e.lfs {
             let key = Key {
                 index: None,
                 file: stamp(&repo.root().join(&e.path)),

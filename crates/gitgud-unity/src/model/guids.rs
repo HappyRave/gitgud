@@ -219,19 +219,44 @@ impl<'a> Guids<'a> {
         Ok(out)
     }
 
-    /// The index's or work tree's `.meta` GUIDs, the files read in parallel.
+    /// The index's or work tree's `.meta` GUIDs, stopping after `guid:` on worktree files.
     fn scan_live(&self) -> Result<HashMap<String, String>, Error> {
         let paths: Vec<String> = self.meta_files().map(|(_, p)| p.to_owned()).collect();
-        self.files.prefetch(&paths);
+        let is_worktree = *self.files.version == crate::version::Version::Worktree;
+        if !is_worktree {
+            self.files.prefetch(&paths);
+        }
         let mut out = HashMap::new();
         for p in paths {
-            if let Some(g) = self.files.read_text(&p)?.and_then(|t| Meta::guid_only(&t)) {
+            let guid = if is_worktree {
+                read_meta_guid_head(&self.files.repo.root().join(&p))
+            } else {
+                self.files.read_text(&p)?.and_then(|t| Meta::guid_only(&t))
+            };
+            if let Some(g) = guid {
                 out.entry(g)
                     .or_insert_with(|| p[..p.len() - ".meta".len()].to_owned());
             }
         }
         Ok(out)
     }
+}
+
+fn read_meta_guid_head(path: &std::path::Path) -> Option<String> {
+    use std::io::{BufRead, BufReader};
+    let file = std::fs::File::open(path).ok()?;
+    let mut reader = BufReader::new(file);
+    let mut line = String::new();
+    for _ in 0..32 {
+        line.clear();
+        if reader.read_line(&mut line).ok()? == 0 {
+            break;
+        }
+        if let Some(g) = Meta::guid_only(&line) {
+            return Some(g);
+        }
+    }
+    None
 }
 
 fn insert_meta_blob_guids(

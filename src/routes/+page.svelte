@@ -369,6 +369,8 @@
       />
     </PaneGuard>
   {/key}
+{:else if settingsRepo && panel === "settings" && settingsModal.error}
+  <p class="err" role="alert">Couldn't open Settings: {settingsModal.error}</p>
 {/if}
 
 {#if updates.offer}

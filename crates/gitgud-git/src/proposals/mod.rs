@@ -97,6 +97,10 @@ pub(crate) struct Review {
 }
 
 impl Review {
+    pub(crate) fn id(&self) -> &str {
+        &self.id
+    }
+
     pub(crate) fn of(repo: &Repo, proposal_id: &str) -> Result<Self, Error> {
         let prop = get_proposal(repo, proposal_id)?;
         Ok(Self {

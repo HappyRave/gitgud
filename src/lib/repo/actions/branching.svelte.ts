@@ -250,7 +250,7 @@ export function createBranchingActions(
       if (a.type === "remote" && a.remote) {
         const remote = a.remote;
         const { session } = deps;
-        void session.task(`Deleting ${remote}/${a.branch}…`, async (id) => {
+        void session.network("push", async (id) => {
           const next = await deleteRemoteBranch(id, remote, a.branch);
           if (!session.current(id)) {
             return null;

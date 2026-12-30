@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use super::engine::{self, RawRow, RowKind};
 use super::objects::{Group, GroupKind, ref_in};
@@ -427,9 +427,10 @@ impl<'a> Names<'a> {
     fn changes(&self, g: &Group, at: At) -> Vec<String> {
         let base = &self.scenes[0];
         let other = &self.scenes[at as usize];
+        let members: HashSet<&str> = g.members.iter().map(String::as_str).collect();
         let mut out = Vec::new();
         for doc in &other.file.docs {
-            if !g.members.contains(&doc.id) {
+            if !members.contains(doc.id.as_str()) {
                 continue;
             }
             let (object_path, component) = other.labels_for(&doc.id, self.guids);

@@ -32,8 +32,12 @@
     }
   });
   $effect(() => {
+    void rowBlocks.length;
     const at = current ? rows.findIndex((r) => r.kind === "file" && r.item.entry.path === current) : -1;
-    untrack(() => shown.draw(Math.floor(at / BLOCK)));
+    untrack(() => {
+      shown.reset();
+      shown.draw(Math.floor(at / BLOCK));
+    });
   });
 </script>
 

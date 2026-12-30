@@ -167,7 +167,7 @@ fn approve(
                 .map(str::trim)
                 .filter(|m| !m.is_empty())
                 .unwrap_or(message);
-            git.run(root, &["commit", "-m", message], None)?;
+            git.run(root, &["commit", "-F", "-"], Some(message.as_bytes()))?;
         }
         Ok((applied, plan, message.to_owned()))
     };

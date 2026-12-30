@@ -50,8 +50,9 @@ pub(super) fn lfs_files(git: &GitCli, repo: &Repo) -> Result<Vec<LfsFile>, Error
             list
         }
     };
+    use rayon::prelude::*;
     Ok(list
-        .iter()
+        .par_iter()
         .map(|(name, oid, size)| LfsFile {
             checkout: checked_out(repo, name, oid, *size),
             name: name.clone(),

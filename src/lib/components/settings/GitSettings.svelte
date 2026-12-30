@@ -79,7 +79,13 @@
     }
     let choice: GitChoice;
     if (mode === "custom") {
-      const path = await pickGitExe();
+      let path: string | null;
+      try {
+        path = await pickGitExe();
+      } catch (err) {
+        error = String(err);
+        return;
+      }
       if (!path) {
         return;
       }

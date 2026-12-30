@@ -12,7 +12,7 @@ use crate::repo::{
     short_oid,
 };
 use crate::task::Cancel;
-use crate::undone_lines::takes_back;
+use crate::undone_lines::PreparedStaged;
 
 /// How many commits back from HEAD an undone change is looked for.
 const LOOK_BACK: usize = 1000;
@@ -263,18 +263,20 @@ fn some_lines(
             }
         }
     }
-    let found: Vec<Vec<(usize, String)>> = touched
-        .into_par_iter()
-        .filter(|(_, commits)| !commits.is_empty())
-        .map(|(key, commits)| {
-            let staged = &left[key];
-            let undone = lines_undone(repo, past, &commits, staged)?;
-            Ok(undone
-                .into_iter()
-                .map(|at| (at, staged.path.clone()))
-                .collect())
-        })
-        .collect::<Result<_, Error>>()?;
+    let found: Vec<Vec<(usize, String)>> = crate::sync::io_pool().install(|| {
+        touched
+            .into_par_iter()
+            .filter(|(_, commits)| !commits.is_empty())
+            .map(|(key, commits)| {
+                let staged = &left[key];
+                let undone = lines_undone(repo, past, &commits, staged)?;
+                Ok(undone
+                    .into_iter()
+                    .map(|at| (at, staged.path.clone()))
+                    .collect())
+            })
+            .collect::<Result<_, Error>>()
+    })?;
     Ok(found.into_iter().flatten().collect())
 }
 
@@ -288,12 +290,17 @@ fn lines_undone(
     let gix = repo.gix();
     let text = |id: Option<ObjectId>| -> Result<Option<Vec<u8>>, Error> {
         let Some(id) = id else { return Ok(None) };
+        let header = gix.find_header(id).map_err(read_err)?;
+        if header.size() > MAX_LINE_BYTES as u64 {
+            return Ok(None);
+        }
         let bytes = repo.blob(id)?;
-        Ok((bytes.len() <= MAX_LINE_BYTES && !is_binary_or_lfs(&bytes)).then_some(bytes))
+        Ok((!is_binary_or_lfs(&bytes)).then_some(bytes))
     };
     let (Some(head), Some(now)) = (text(staged.head)?, text(staged.blob)?) else {
         return Ok(Vec::new());
     };
+    let prepared = PreparedStaged::new(&head, &now);
     let mut undone = Vec::new();
     for &at in commits {
         let id = past[at].id;
@@ -312,7 +319,7 @@ fn lines_undone(
         ) else {
             continue;
         };
-        if takes_back(&before, &after, &head, &now) {
+        if prepared.takes_back_from(&before, &after) {
             undone.push(at);
         }
     }

@@ -129,9 +129,9 @@ export function createSyncActions(
         const result = kind === "undo" ? await undo(id) : await redo(id);
         edits.done = null;
         if (kind === "undo") {
-          session.proposed.undo(id, (m) => m.action === result.action);
+          session.proposed.undo(id, (m) => (result.proposalId ? m.proposal === result.proposalId : m.action === result.action));
         } else {
-          session.proposed.redo(result.action);
+          session.proposed.redo(result.action, result.proposalId);
         }
         await session.present(result.opened);
         return `${kind === "undo" ? "Undid" : "Redid"}: ${result.action}`;

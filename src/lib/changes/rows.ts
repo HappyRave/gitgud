@@ -187,6 +187,15 @@ interface Node {
   metas: Entry[];
 }
 
+interface NodeSummary {
+  items: Item[];
+  metas: Entry[];
+  paths: string[];
+  added: number;
+  removed: number;
+  eolOnly: boolean;
+}
+
 /** Folders first, by name, then files; a folder holding only one folder joins it on one row. */
 function treeRows(items: Item[], pane: PaneKind, o: PaneOptions): Row[] {
   const root: Node = { name: "", path: "", dirs: new Map(), items: [], metas: [] };
@@ -206,6 +215,40 @@ function treeRows(items: Item[], pane: PaneKind, o: PaneOptions): Row[] {
   if (o.foldMeta) {
     foldFolderMetas(root);
   }
+  const summaries = new Map<Node, NodeSummary>();
+  const summarize = (node: Node): NodeSummary => {
+    const items: Item[] = [...node.items];
+    const metas: Entry[] = [...node.metas];
+    let added = 0;
+    let removed = 0;
+    let eolOnly = true;
+    for (const item of node.items) {
+      const s = statOf(o.stats, item.entry, pane);
+      if (s && !s.binary && !s.eolOnly) {
+        added += s.added;
+        removed += s.removed;
+      }
+      eolOnly &&= s?.eolOnly === true && !item.meta;
+    }
+    for (const child of node.dirs.values()) {
+      const cs = summarize(child);
+      for (const it of cs.items) {
+        items.push(it);
+      }
+      for (const m of cs.metas) {
+        metas.push(m);
+      }
+      added += cs.added;
+      removed += cs.removed;
+      eolOnly &&= cs.eolOnly;
+    }
+    eolOnly = items.length > 0 && metas.length === 0 && eolOnly;
+    const paths = [...metas.map((m) => m.path), ...items.flatMap(itemPaths)];
+    const summary = { items, metas, paths, added, removed, eolOnly };
+    summaries.set(node, summary);
+    return summary;
+  };
+  summarize(root);
   const rows: Row[] = [];
   const walk = (node: Node, depth: number) => {
     for (const first of [...node.dirs.values()].sort((a, b) => byName(a.name, b.name))) {
@@ -215,22 +258,9 @@ function treeRows(items: Item[], pane: PaneKind, o: PaneOptions): Row[] {
         dir = dir.dirs.values().next().value!;
         name += `/${dir.name}`;
       }
-      const inside = collect(dir);
-      const metas = collectMetas(dir);
-      let added = 0;
-      let removed = 0;
-      let eolOnly = inside.length > 0 && metas.length === 0;
-      for (const item of inside) {
-        const s = statOf(o.stats, item.entry, pane);
-        if (s && !s.binary && !s.eolOnly) {
-          added += s.added;
-          removed += s.removed;
-        }
-        eolOnly &&= s?.eolOnly === true && !item.meta;
-      }
+      const { items: inside, paths, added, removed, eolOnly } = summaries.get(dir)!;
       const key = `${pane}:${dir.path}`;
       const open = o.folds.get(key) ?? (!eolOnly && !o.folded);
-      const paths = [...metas.map((m) => m.path), ...inside.flatMap(itemPaths)];
       rows.push({ kind: "dir", key, path: dir.path, name, depth, open, items: inside, hasMeta: dir.metas.length > 0, paths, added, removed, eolOnly });
       if (open) {
         walk(dir, depth + 1);
@@ -259,27 +289,6 @@ function foldFolderMetas(node: Node) {
   for (const child of node.dirs.values()) {
     foldFolderMetas(child);
   }
-}
-
-/** One array down the recursion: spreading a folder of 100k files into `push` overflows the stack. */
-function collect(node: Node, out: Item[] = []): Item[] {
-  for (const item of node.items) {
-    out.push(item);
-  }
-  for (const d of node.dirs.values()) {
-    collect(d, out);
-  }
-  return out;
-}
-
-function collectMetas(node: Node, out: Entry[] = []): Entry[] {
-  for (const meta of node.metas) {
-    out.push(meta);
-  }
-  for (const d of node.dirs.values()) {
-    collectMetas(d, out);
-  }
-  return out;
 }
 
 /** The files the arrow keys walk, in drawn order, over the given panes' lists (folded folders skipped). */

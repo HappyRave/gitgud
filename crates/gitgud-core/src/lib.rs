@@ -22,8 +22,8 @@ pub use gitgud_git::{
 };
 pub use gitgud_media::{audio, disk_cache, font, image, open_copies, preview, video};
 pub use gitgud_unity::{
-    integrity, model, partial_lfs, repo_setup, scene_watch, smart_merge, unity, unity_merge,
-    unity_yaml,
+    asset_info, integrity, model, partial_lfs, repo_setup, scene_watch, smart_merge, unity,
+    unity_merge, unity_yaml,
 };
 
 use gitgud_git::{atomic_file, clock, debug_env, file_lock, job, unity_scan, version};

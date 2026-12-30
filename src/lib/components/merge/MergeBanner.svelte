@@ -32,6 +32,8 @@
     ·
     {#if done}
       {total ? `all ${total} ${total === 1 ? "file" : "files"} resolved` : "ready to commit"}
+    {:else if left === 0 && unconfirmed > 0}
+      {unconfirmed} Smart Merge {unconfirmed === 1 ? "item" : "items"} to verify
     {:else}
       {left} of {total} {total === 1 ? "file" : "files"} left
     {/if}

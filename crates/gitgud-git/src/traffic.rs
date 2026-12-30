@@ -242,17 +242,31 @@ impl Traffic {
     /// Adds what was counted since the last save to the file, which another gitgud may have
     /// written to meanwhile.
     pub fn save(&self) {
-        let mut state = lock(&self.0);
-        let Some(path) = state.path.clone().filter(|_| !state.unsaved.is_empty()) else {
-            return;
+        let (path, pending) = {
+            let mut state = lock(&self.0);
+            let Some(path) = state.path.clone().filter(|_| !state.unsaved.is_empty()) else {
+                return;
+            };
+            (path, std::mem::take(&mut state.unsaved))
         };
-        match save_to(&path, &state.unsaved, local_day()) {
+        match save_to(&path, &pending, local_day()) {
             Ok(days) => {
-                state.saved = days;
-                state.unsaved.clear();
+                lock(&self.0).saved = days;
             }
-            Err(e) => eprintln!("gitgud: cannot save the network totals: {e}"),
+            Err(e) => {
+                eprintln!("gitgud: cannot save the network totals: {e}");
+                let mut state = lock(&self.0);
+                for entry in pending {
+                    merge(&mut state.unsaved, entry);
+                }
+            }
         }
+    }
+}
+
+impl Drop for Traffic {
+    fn drop(&mut self) {
+        self.save();
     }
 }
 
@@ -264,8 +278,19 @@ fn save_to(path: &Path, new: &[Entry], today: i64) -> Result<Vec<Entry>, String>
     )
     .map_err(|e| e.to_string())?;
     let mut days = load(path)?;
+    let mut index: std::collections::HashMap<(i64, JobKind, Option<String>), usize> = days
+        .iter()
+        .enumerate()
+        .map(|(i, d)| ((d.day, d.kind, d.repo_key()), i))
+        .collect();
     for entry in new {
-        merge(&mut days, entry.clone());
+        let k = (entry.day, entry.kind, entry.repo_key());
+        if let Some(&i) = index.get(&k) {
+            days[i].moved.add(entry.moved);
+        } else {
+            index.insert(k, days.len());
+            days.push(entry.clone());
+        }
     }
     prune(&mut days, today);
     let file = File {

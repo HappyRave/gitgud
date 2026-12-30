@@ -17,6 +17,9 @@ export function wordRanges(root: HTMLElement, words: string[]): Range[] {
   for (let node = texts.nextNode(); node; node = texts.nextNode()) {
     const text = node.nodeValue?.toLowerCase() ?? "";
     for (const word of words) {
+      if (!word) {
+        continue;
+      }
       for (let at = text.indexOf(word); at >= 0; at = text.indexOf(word, at + word.length)) {
         const range = document.createRange();
         range.setStart(node, at);

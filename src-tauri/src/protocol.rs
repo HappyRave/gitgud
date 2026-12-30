@@ -11,30 +11,62 @@ use tauri::http::{Response, StatusCode, header};
 
 type Task = Box<dyn FnOnce() + Send + 'static>;
 
-/// Bounded, lazily started worker pool for `gitgud://` requests, keeping heavy
-/// decodes and LFS waits off Tokio's shared blocking pool. Its workers end with it.
+/// Bounded, lazily started split worker pool for `gitgud://` requests.
+/// Separates fast local reads (`/file`, `/geometry`, `/ref`, `/audio`) from
+/// heavy/LFS-fetching routes (`/image`, `/model`) so slow transfers never starve
+/// local reads, and bounds each queue to prevent unbounded memory growth.
 #[derive(Default)]
 pub(crate) struct ProtocolPool {
-    tasks: OnceLock<mpsc::Sender<Task>>,
+    lanes: OnceLock<(mpsc::SyncSender<Task>, mpsc::SyncSender<Task>)>,
 }
 
+const PROTOCOL_QUEUE_CAP: usize = 256;
+
 impl ProtocolPool {
-    pub(crate) fn spawn(&self, task: impl FnOnce() + Send + 'static) {
-        let tasks = self.tasks.get_or_init(start_workers);
-        if tasks.send(Box::new(task)).is_err() {
-            eprintln!("gitgud: no thread left to answer a file request");
+    pub(crate) fn spawn_for(&self, uri: &str, task: impl FnOnce() + Send + 'static) -> bool {
+        let (fast, slow) = self.lanes.get_or_init(|| {
+            let total =
+                std::thread::available_parallelism().map_or(8, |n| (n.get() * 2).clamp(8, 16));
+            let fast_workers = (total / 2).max(4);
+            let slow_workers = (total - fast_workers).max(4);
+            (
+                start_workers("fast", fast_workers),
+                start_workers("slow", slow_workers),
+            )
+        });
+        let tx = if is_slow_route(uri) { slow } else { fast };
+        match tx.try_send(Box::new(task)) {
+            Ok(()) => true,
+            Err(mpsc::TrySendError::Full(_)) => false,
+            Err(mpsc::TrySendError::Disconnected(_)) => {
+                eprintln!("gitgud: no thread left to answer a file request");
+                false
+            }
         }
     }
 }
 
-fn start_workers() -> mpsc::Sender<Task> {
-    let workers = std::thread::available_parallelism().map_or(8, |n| (n.get() * 2).clamp(8, 16));
-    let (tx, rx) = mpsc::channel::<Task>();
+fn is_slow_route(uri: &str) -> bool {
+    let path = Url::parse(uri).ok().map(|u| u.path().to_owned());
+    matches!(path.as_deref(), Some("/image" | "/model"))
+}
+
+pub(crate) fn service_unavailable() -> Response<Vec<u8>> {
+    Response::builder()
+        .status(StatusCode::SERVICE_UNAVAILABLE)
+        .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
+        .header(header::RETRY_AFTER, "1")
+        .body(b"too many concurrent preview requests".to_vec())
+        .expect("503 response")
+}
+
+fn start_workers(lane: &'static str, workers: usize) -> mpsc::SyncSender<Task> {
+    let (tx, rx) = mpsc::sync_channel::<Task>(PROTOCOL_QUEUE_CAP);
     let rx = Arc::new(Mutex::new(rx));
     for i in 0..workers {
         let rx = rx.clone();
         let started = std::thread::Builder::new()
-            .name(format!("gitgud-protocol-{i}"))
+            .name(format!("gitgud-protocol-{lane}-{i}"))
             .spawn(move || {
                 loop {
                     let next = lock(&rx).recv();
@@ -43,7 +75,7 @@ fn start_workers() -> mpsc::Sender<Task> {
                 }
             });
         if let Err(e) = started {
-            eprintln!("gitgud: cannot start file request thread {i}: {e}");
+            eprintln!("gitgud: cannot start {lane} file request thread {i}: {e}");
         }
     }
     tx
@@ -72,18 +104,41 @@ const RANGE_CHUNK: u64 = 4 * 1024 * 1024;
 /// (waiting for a thread), `read` (the file's bytes as stored), `shrink` (texture work,
 /// reading an LFS object, waiting for a decode slot and decoding included when the
 /// texture wasn't kept) and `total`.
+fn allowed_origin(origin: Option<&str>) -> Option<&'static str> {
+    match origin? {
+        "http://tauri.localhost" => Some("http://tauri.localhost"),
+        "https://tauri.localhost" => Some("https://tauri.localhost"),
+        "tauri://localhost" => Some("tauri://localhost"),
+        #[cfg(debug_assertions)]
+        "http://localhost:1420" => Some("http://localhost:1420"),
+        #[cfg(debug_assertions)]
+        "http://127.0.0.1:1420" => Some("http://127.0.0.1:1420"),
+        _ => None,
+    }
+}
+
 pub fn respond_timed(
     session: &Session,
     method: &str,
     uri: &str,
     range: Option<&str>,
+    origin: Option<&str>,
     body: &[u8],
     arrived: Instant,
 ) -> Response<Vec<u8>> {
+    let cors_origin = allowed_origin(origin);
     if method == "OPTIONS" {
+        let Some(ao) = cors_origin else {
+            return Response::builder()
+                .status(StatusCode::FORBIDDEN)
+                .header(header::VARY, "Origin")
+                .body(Vec::new())
+                .expect("static headers are valid");
+        };
         return Response::builder()
             .status(StatusCode::NO_CONTENT)
-            .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+            .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, ao)
+            .header(header::VARY, "Origin")
             .header(header::ACCESS_CONTROL_ALLOW_METHODS, "GET, POST, OPTIONS")
             .header(header::ACCESS_CONTROL_ALLOW_HEADERS, "Content-Type, Range")
             .header(header::ACCESS_CONTROL_MAX_AGE, "86400")
@@ -116,41 +171,54 @@ pub fn respond_timed(
                 reply = reply.header(header::ACCEPT_RANGES, "bytes");
             }
             if let Some((start, total)) = part {
-                let last = (start + bytes.len() as u64).saturating_sub(1);
-                reply = reply.status(StatusCode::PARTIAL_CONTENT).header(
-                    header::CONTENT_RANGE,
-                    format!("bytes {start}-{last}/{total}"),
-                );
+                if bytes.is_empty() {
+                    reply = reply
+                        .status(StatusCode::RANGE_NOT_SATISFIABLE)
+                        .header(header::CONTENT_RANGE, format!("bytes */{total}"));
+                } else {
+                    let last = start + bytes.len() as u64 - 1;
+                    let total = total.max(last + 1);
+                    reply = reply.status(StatusCode::PARTIAL_CONTENT).header(
+                        header::CONTENT_RANGE,
+                        format!("bytes {start}-{last}/{total}"),
+                    );
+                }
             }
             let cache_control = if immutable {
                 "public, max-age=31536000, immutable"
             } else {
                 "no-store"
             };
-            reply
+            reply = reply
                 .header(header::CONTENT_TYPE, mime)
                 .header(header::CONTENT_LENGTH, bytes.len())
                 .header(header::CACHE_CONTROL, cache_control)
                 // Repo files are data: never sniffed, and an SVG or HTML one can't run script.
                 .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
                 .header(header::CONTENT_SECURITY_POLICY, "sandbox")
-                .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+                .header(header::VARY, "Origin")
                 .header(
                     header::ACCESS_CONTROL_EXPOSE_HEADERS,
                     "Content-Length, Content-Range, Server-Timing, X-Gitgud-Error",
                 )
-                .header("Server-Timing", timing)
-                .body(bytes)
+                .header("Server-Timing", timing);
+            if let Some(ao) = cors_origin {
+                reply = reply.header(header::ACCESS_CONTROL_ALLOW_ORIGIN, ao);
+            }
+            reply.body(bytes)
         }
         Err(err) => {
             let mut reply = Response::builder()
                 .status(err.status)
                 .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
-                .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+                .header(header::VARY, "Origin")
                 .header(
                     header::ACCESS_CONTROL_EXPOSE_HEADERS,
                     "Content-Range, X-Gitgud-Error",
                 );
+            if let Some(ao) = cors_origin {
+                reply = reply.header(header::ACCESS_CONTROL_ALLOW_ORIGIN, ao);
+            }
             if let Some(kind) = err.kind {
                 reply = reply.header("X-Gitgud-Error", kind);
             }
@@ -225,7 +293,15 @@ fn guarded(read: impl FnOnce() -> Answer) -> Answer {
 
 #[cfg(test)]
 pub fn respond(session: &Session, uri: &str) -> Response<Vec<u8>> {
-    respond_timed(session, "GET", uri, None, &[], Instant::now())
+    respond_timed(
+        session,
+        "GET",
+        uri,
+        None,
+        Some("http://tauri.localhost"),
+        &[],
+        Instant::now(),
+    )
 }
 
 /// Where a `Range: bytes=a-b` or `bytes=a-` header starts and, if it says, ends
@@ -427,16 +503,22 @@ fn serve_file(
         let got = timed(&mut steps.read, || {
             session.file_range(repo, path, version, start, asked.min(RANGE_CHUNK))
         })?;
-        if start >= got.total {
+        if start >= got.total || got.bytes.is_empty() {
+            let actual = if got.bytes.is_empty() && start < got.total {
+                start
+            } else {
+                got.total
+            };
             return Err(ErrReply {
-                content_range: Some(format!("bytes */{}", got.total)),
+                content_range: Some(format!("bytes */{actual}")),
                 ..ErrReply::plain(
                     StatusCode::RANGE_NOT_SATISFIABLE,
-                    format!("{path} is {} bytes", got.total),
+                    format!("{path} is {actual} bytes"),
                 )
             });
         }
-        (got.bytes, Some((got.start, got.total)))
+        let total = got.total.max(got.start + got.bytes.len() as u64);
+        (got.bytes, Some((got.start, total)))
     } else {
         let bytes = timed(&mut steps.read, || session.file_bytes(repo, path, version))?;
         (bytes, None)
@@ -531,7 +613,10 @@ mod tests {
         );
         assert_eq!(r.status(), StatusCode::OK);
         assert_eq!(r.headers()[header::CONTENT_TYPE], "image/png");
-        assert_eq!(r.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN], "*");
+        assert_eq!(
+            r.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN],
+            "http://tauri.localhost"
+        );
         assert_eq!(r.body(), b"\x89PNG\0one");
         let timing = r.headers()["Server-Timing"].to_str().unwrap();
         assert!(
@@ -754,7 +839,10 @@ mod tests {
         for (query, status) in cases {
             let r = respond(&session, &format!("http://gitgud.localhost/image?{query}"));
             assert_eq!(r.status(), status, "{query}: {}", body(&r));
-            assert_eq!(r.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN], "*");
+            assert_eq!(
+                r.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN],
+                "http://tauri.localhost"
+            );
         }
     }
 
@@ -801,11 +889,35 @@ mod tests {
         let url = format!("http://gitgud.localhost/geometry?repo={id}&key=fbx%7Cblob1%7C1");
         let at = Instant::now();
 
-        let missing = respond_timed(&session, "GET", &url, None, &[], at);
+        let missing = respond_timed(
+            &session,
+            "GET",
+            &url,
+            None,
+            Some("http://tauri.localhost"),
+            &[],
+            at,
+        );
         assert_eq!(missing.status(), StatusCode::NOT_FOUND);
-        let kept = respond_timed(&session, "POST", &url, None, b"packed", at);
+        let kept = respond_timed(
+            &session,
+            "POST",
+            &url,
+            None,
+            Some("http://tauri.localhost"),
+            b"packed",
+            at,
+        );
         assert_eq!(kept.status(), StatusCode::OK);
-        let hit = respond_timed(&session, "GET", &url, None, &[], at);
+        let hit = respond_timed(
+            &session,
+            "GET",
+            &url,
+            None,
+            Some("http://tauri.localhost"),
+            &[],
+            at,
+        );
         assert_eq!(hit.status(), StatusCode::OK);
         assert_eq!(hit.body(), b"packed");
         assert_eq!(
@@ -814,7 +926,15 @@ mod tests {
         );
 
         let other = format!("http://gitgud.localhost/image?repo={id}&path=a.png&at=head");
-        let refused = respond_timed(&session, "POST", &other, None, b"x", at);
+        let refused = respond_timed(
+            &session,
+            "POST",
+            &other,
+            None,
+            Some("http://tauri.localhost"),
+            b"x",
+            at,
+        );
         assert_eq!(refused.status(), StatusCode::METHOD_NOT_ALLOWED);
     }
 
@@ -827,7 +947,15 @@ mod tests {
         let id = session.open(repo.path()).unwrap().id;
         let get = |at: &str, range: &str| {
             let url = format!("http://gitgud.localhost/file?repo={id}&path=clip.mp4&at={at}");
-            respond_timed(&session, "GET", &url, Some(range), &[], Instant::now())
+            respond_timed(
+                &session,
+                "GET",
+                &url,
+                Some(range),
+                Some("http://tauri.localhost"),
+                &[],
+                Instant::now(),
+            )
         };
 
         let disk = get("worktree", "bytes=2-5");
@@ -897,11 +1025,45 @@ mod tests {
             "OPTIONS",
             "http://gitgud.localhost/geometry?repo=1&key=k",
             None,
+            Some("http://tauri.localhost"),
             &[],
             Instant::now(),
         );
         assert_eq!(r.status(), StatusCode::NO_CONTENT);
-        assert_eq!(r.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN], "*");
+        assert_eq!(
+            r.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN],
+            "http://tauri.localhost"
+        );
+        assert_eq!(r.headers()[header::VARY], "Origin");
+        let denied = respond_timed(
+            &session,
+            "OPTIONS",
+            "http://gitgud.localhost/geometry?repo=1&key=k",
+            None,
+            Some("https://evil.example"),
+            &[],
+            Instant::now(),
+        );
+        assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+        assert!(
+            !denied
+                .headers()
+                .contains_key(header::ACCESS_CONTROL_ALLOW_ORIGIN)
+        );
+        let denied_get = respond_timed(
+            &session,
+            "GET",
+            "http://gitgud.localhost/geometry?repo=1&key=k",
+            None,
+            Some("https://evil.example"),
+            &[],
+            Instant::now(),
+        );
+        assert!(
+            !denied_get
+                .headers()
+                .contains_key(header::ACCESS_CONTROL_ALLOW_ORIGIN)
+        );
         assert!(
             r.headers()[header::ACCESS_CONTROL_ALLOW_METHODS]
                 .to_str()
@@ -990,6 +1152,7 @@ mod tests {
             "GET",
             &format!("http://gitgud.localhost/file?repo={id}&path=pic.png&at=head"),
             Some("bytes=9-5"),
+            Some("http://tauri.localhost"),
             &[],
             Instant::now(),
         );
@@ -1000,6 +1163,7 @@ mod tests {
             "GET",
             &format!("http://gitgud.localhost/file?repo={id}&path=empty.bin&at=head"),
             Some("bytes=0-0"),
+            Some("http://tauri.localhost"),
             &[],
             Instant::now(),
         );
@@ -1011,6 +1175,7 @@ mod tests {
             "GET",
             &format!("http://gitgud.localhost/file?repo={id}&path=pic.png&at=head"),
             Some(&format!("bytes=0-{}", u64::MAX)),
+            Some("http://tauri.localhost"),
             &[],
             Instant::now(),
         );
@@ -1020,22 +1185,31 @@ mod tests {
     #[test]
     fn protocol_pool_starts_lazily_and_runs_jobs_on_named_workers() {
         let pool = ProtocolPool::default();
-        assert!(pool.tasks.get().is_none());
+        assert!(pool.lanes.get().is_none());
 
         let (tx, rx) = mpsc::channel();
-        for _ in 0..4 {
+        for i in 0..4 {
             let tx = tx.clone();
-            pool.spawn(move || {
+            let uri = if i % 2 == 0 {
+                "http://gitgud.localhost/file?repo=1&path=a.wav"
+            } else {
+                "http://gitgud.localhost/image?repo=1&path=a.png"
+            };
+            assert!(pool.spawn_for(uri, move || {
                 let name = std::thread::current().name().unwrap_or("").to_owned();
                 tx.send(name).unwrap();
-            });
+            }));
         }
         drop(tx);
 
         let names: Vec<String> = rx.iter().collect();
         assert_eq!(names.len(), 4);
         assert!(
-            names.iter().all(|n| n.starts_with("gitgud-protocol-")),
+            names.iter().any(|n| n.starts_with("gitgud-protocol-fast-")),
+            "{names:?}"
+        );
+        assert!(
+            names.iter().any(|n| n.starts_with("gitgud-protocol-slow-")),
             "{names:?}"
         );
     }

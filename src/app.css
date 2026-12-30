@@ -538,7 +538,7 @@ button.pri > .ripple {
   border-radius: 0;
   background: transparent;
   color: var(--muted);
-  /* The seg's border is the frame: it closes around a segment drawn a pixel short ($lib/buttonFit). */
+  /* The seg's border is the frame: it closes around a segment drawn a pixel short. */
   margin-bottom: 0;
 }
 :where(.seg > button:not(.tbtn):last-child) {

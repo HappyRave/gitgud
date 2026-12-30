@@ -1,4 +1,3 @@
-import { SvelteMap, SvelteSet } from "svelte/reactivity";
 import {
   discard,
   discardHunk,
@@ -37,25 +36,40 @@ export function createStagingActions(
 ) {
   /** Files with a stage or unstage queued or running, by path: whether each ends up staged. A later
    *  click on the same file replaces its entry, and only the write that set an entry clears it. */
-  const pending = new SvelteMap<string, Pending>();
+  let pending = $state.raw<ReadonlyMap<string, Pending>>(new Map());
   /** Files whose stage or unstage just landed, for `LANDED_MS`: their marks settle in. */
-  const landed = new SvelteSet<string>();
+  let landed = $state.raw<ReadonlySet<string>>(new Set());
 
   function indexWrite(paths: string[], staged: boolean, run: (id: number) => Promise<Opened>, label: string) {
     const mine: Pending = { staged };
+    const nextPending = new Map(pending);
     for (const p of paths) {
-      pending.set(p, mine);
+      nextPending.set(p, mine);
     }
+    pending = nextPending;
     void writeStatus(run, undefined, label).then((ok) => {
       const done = paths.filter((p) => pending.get(p) === mine);
-      for (const p of done) {
-        pending.delete(p);
+      if (done.length === 0) {
+        return;
       }
+      const afterPending = new Map(pending);
+      for (const p of done) {
+        afterPending.delete(p);
+      }
+      pending = afterPending;
       if (ok) {
+        const nextLanded = new Set(landed);
         for (const p of done) {
-          landed.add(p);
+          nextLanded.add(p);
         }
-        setTimeout(() => done.forEach((p) => landed.delete(p)), LANDED_MS);
+        landed = nextLanded;
+        setTimeout(() => {
+          const afterLanded = new Set(landed);
+          for (const p of done) {
+            afterLanded.delete(p);
+          }
+          landed = afterLanded;
+        }, LANDED_MS);
       }
     });
   }
@@ -65,8 +79,12 @@ export function createStagingActions(
   };
 
   return {
-    pending,
-    landed,
+    get pending(): ReadonlyMap<string, Pending> {
+      return pending;
+    },
+    get landed(): ReadonlySet<string> {
+      return landed;
+    },
     stage: stagePaths,
     unstage: (paths: string[]) => {
       indexWrite(paths, false, (id) => unstage(id, paths), `Unstaging ${fileCountLabel(paths)}…`);

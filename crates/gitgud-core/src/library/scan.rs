@@ -11,6 +11,21 @@ use crate::sync::lock;
 
 const MAX_SCAN_DIRS: usize = 50_000;
 
+struct ActiveGuard<'a> {
+    q: &'a Mutex<(Vec<(PathBuf, usize)>, usize)>,
+    cv: &'a std::sync::Condvar,
+}
+
+impl Drop for ActiveGuard<'_> {
+    fn drop(&mut self) {
+        let mut q = lock(self.q);
+        q.1 = q.1.saturating_sub(1);
+        if q.0.is_empty() && q.1 == 0 {
+            self.cv.notify_all();
+        }
+    }
+}
+
 /// Scans `root` up to `max_depth` directories deep for git repositories, grouping by parent
 /// folder and suggesting nested folder names from the disk layout.
 ///
@@ -63,6 +78,7 @@ pub fn scan_folder(
                                 .unwrap_or_else(std::sync::PoisonError::into_inner);
                         }
                     };
+                    let _active = ActiveGuard { q: q_lock, cv };
 
                     if dir.join(".git").exists() {
                         let repo_path = display_path(&dir);
@@ -102,12 +118,6 @@ pub fn scan_folder(
                             q.0.extend(children);
                             cv.notify_all();
                         }
-                    }
-
-                    let mut q = lock(q_lock);
-                    q.1 -= 1;
-                    if q.0.is_empty() && q.1 == 0 {
-                        cv.notify_all();
                     }
                 }
             });

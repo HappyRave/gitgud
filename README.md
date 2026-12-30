@@ -126,7 +126,7 @@ commit, check out, merge, rebase or push.
 
 ```powershell
 gitgud-cli status
-gitgud-cli diff --staged
+gitgud-cli diff --staged <path>
 gitgud-cli log
 gitgud-cli propose -m "Fix null check" --why "Crash on empty scene" --path Assets/Scripts/Loader.cs
 gitgud-cli proposal <id> --wait
@@ -206,12 +206,11 @@ e2e/                  real-app tests
 - Every write goes through one writer per repo and is recorded in the op log; destructive actions also
   snapshot the work tree under a private ref so `git gc` keeps them.
 
-More detail in [`CLAUDE.md`](CLAUDE.md) and the product spec in [`docs/spec.md`](docs/spec.md).
+More detail in [`ARCHITECTURE.md`](ARCHITECTURE.md), [`docs/architecture/`](docs/architecture/), [`CLAUDE.md`](CLAUDE.md), and the product spec in [`docs/spec.md`](docs/spec.md).
 
 ## Status
 
-Actively developed and used daily on real Unity projects. Windows only for now; the code uses no
-Windows-only APIs outside packaging and process control, so macOS and Linux are a packaging job for later.
+Actively developed and used daily on real Unity projects. Windows only for now (17 source files contain `cfg(windows)` paths for Job Objects, WebView2, SSH permissions, process/path handling, and packaging); macOS and Linux ports are deferred.
 Not yet supported: history edits over merge commits or the root commit.
 
 ## License

@@ -59,8 +59,8 @@ pub(crate) fn emit<R: Runtime, T: serde::Serialize + Clone>(
 #[derive(Debug, serde::Serialize, specta::Type)]
 pub(crate) struct JobError {
     #[serde(flatten)]
-    error: Error,
-    job: Option<JobId>,
+    pub(crate) error: Error,
+    pub(crate) job: Option<JobId>,
 }
 
 /// As [`blocking`], for a long git run whose failure names the failing job.
@@ -68,9 +68,17 @@ pub(crate) async fn with_job_error<R: Runtime, T: Send + 'static>(
     app: AppHandle<R>,
     f: impl FnOnce(&Session) -> Result<T, Error> + Send + 'static,
 ) -> Result<T, JobError> {
+    with_job_error_app(app, move |app| f(&app.state::<Session>())).await
+}
+
+/// As [`with_job_error`], passing the [`AppHandle`] for commands that touch multiple states.
+pub(crate) async fn with_job_error_app<R: Runtime, T: Send + 'static>(
+    app: AppHandle<R>,
+    f: impl FnOnce(&AppHandle<R>) -> Result<T, Error> + Send + 'static,
+) -> Result<T, JobError> {
     tauri::async_runtime::spawn_blocking(move || {
         jobs::take_failed();
-        f(&app.state::<Session>()).map_err(|error| JobError {
+        f(&app).map_err(|error| JobError {
             error,
             job: jobs::take_failed(),
         })
@@ -271,18 +279,32 @@ fn app_with_library<R: Runtime>(builder: Builder<R>, library: Option<LibraryStor
                 .get(tauri::http::header::RANGE)
                 .and_then(|v| v.to_str().ok())
                 .map(str::to_owned);
+            let origin = request
+                .headers()
+                .get(tauri::http::header::ORIGIN)
+                .and_then(|v| v.to_str().ok())
+                .map(str::to_owned);
             let body = request.into_body();
             let arrived = std::time::Instant::now();
-            protocol_pool.spawn(move || {
-                responder.respond(protocol::respond_timed(
-                    &app.state::<Session>(),
-                    &method,
-                    &uri,
-                    range.as_deref(),
-                    &body,
-                    arrived,
-                ));
-            });
+            let route_uri = uri.clone();
+            let responder = std::sync::Arc::new(std::sync::Mutex::new(Some(responder)));
+            let worker_responder = responder.clone();
+            if !protocol_pool.spawn_for(&route_uri, move || {
+                if let Some(r) = gitgud_core::sync::lock(&worker_responder).take() {
+                    r.respond(protocol::respond_timed(
+                        &app.state::<Session>(),
+                        &method,
+                        &uri,
+                        range.as_deref(),
+                        origin.as_deref(),
+                        &body,
+                        arrived,
+                    ));
+                }
+            }) && let Some(r) = gitgud_core::sync::lock(&responder).take()
+            {
+                r.respond(protocol::service_unavailable());
+            }
         })
         .invoke_handler(specta_builder::<R>().invoke_handler())
 }
@@ -367,6 +389,7 @@ fn show_window<R: Runtime>(app: &AppHandle<R>) {
 
 pub(crate) fn before_exit<R: Runtime>(app: &AppHandle<R>) {
     commands::library::flush_library(app);
+    app.state::<Session>().jobs().flush();
     gitgud_core::traffic::traffic().save();
     gitgud_core::open_copies::clean_open_copies();
 }

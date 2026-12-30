@@ -214,7 +214,7 @@ fn model_info_kept(
     {
         Some(hit) => hit,
         None => {
-            let info = read_model_info(repo, git, path, version, kind, preloaded_meta)?;
+            let info = read_model_info(repo, git, path, version, kind, keep, preloaded_meta)?;
             if !keep {
                 return Ok(Arc::new(info));
             }
@@ -323,6 +323,7 @@ fn used_model_infos(
     git: Option<&GitCli>,
     scene: &ModelScene,
     guids: &Guids<'_>,
+    keep: bool,
 ) -> BTreeMap<String, Arc<ModelInfo>> {
     let version = guids.files.version;
     let mut paths: Vec<&str> = scene
@@ -355,7 +356,7 @@ fn used_model_infos(
                 s.spawn(move || {
                     part.iter()
                         .filter_map(|(p, meta)| {
-                            let arc = model_info_kept(repo, git, p, version, true, meta.clone());
+                            let arc = model_info_kept(repo, git, p, version, keep, meta.clone());
                             Some(((*p).to_owned(), arc.ok()?))
                         })
                         .collect::<Vec<_>>()
@@ -375,6 +376,7 @@ fn read_model_info(
     path: &str,
     version: &Version,
     kind: ModelKind,
+    keep: bool,
     preloaded_meta: Option<Arc<Meta>>,
 ) -> Result<ModelInfo, Error> {
     let files = Files::new(repo, version)?.with_git(git);
@@ -411,10 +413,11 @@ fn read_model_info(
                 });
             }
         }
-        info.models = used_model_infos(repo, git, &scene, &guids);
+        info.models = used_model_infos(repo, git, &scene, &guids, keep);
         info.scene = Some(scene);
         info.materials = materials;
-        info.from_disk = files.disk_reads();
+        info.from_disk =
+            files.disk_reads() + info.models.values().map(|m| m.from_disk).sum::<usize>();
         return Ok(info);
     }
     let parsed_meta = match preloaded_meta {

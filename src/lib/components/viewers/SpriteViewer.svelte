@@ -137,7 +137,7 @@
                   <SideError label={side.label} error={imgErr} meta={key === "before" ? meta?.before : meta?.after} {onfetch} />
                 {/if}
               {:else}
-                {@const url = imageUrl(repoId, path, side.at, bust)}
+                {@const url = imageUrl(repoId, side.path ?? path, side.at, bust)}
                 <img
                   src={url}
                   alt="{side.label} texture"

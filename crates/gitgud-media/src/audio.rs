@@ -177,10 +177,11 @@ fn decode(bytes: Vec<u8>, ext: &str, keep: bool) -> Result<Decoded, String> {
             m.add_frames_f32(&scratch)
                 .map_err(|e| format!("can't measure loudness ({e})"))?;
         }
-        for &s in &scratch {
-            if s.is_finite() {
-                raw_peak = raw_peak.max(f64::from(s).abs());
+        for s in &mut scratch {
+            if !s.is_finite() {
+                *s = 0.0;
             }
+            raw_peak = raw_peak.max(f64::from(*s).abs());
         }
         for frame in scratch.chunks_exact(channels) {
             if in_block == 0 {
@@ -194,6 +195,15 @@ fn decode(bytes: Vec<u8>, ext: &str, keep: bool) -> Result<Decoded, String> {
                 p[1] = p[1].max(*s);
             }
             in_block = (in_block + 1) % BLOCK;
+        }
+        if in_block == 0 {
+            for b in &mut blocks {
+                if let Some(p) = b.last_mut()
+                    && (p[0] > p[1] || !p[0].is_finite() || !p[1].is_finite())
+                {
+                    *p = [0.0, 0.0];
+                }
+            }
         }
         let packet_frames = (scratch.len() / channels) as u64;
         frames = frames

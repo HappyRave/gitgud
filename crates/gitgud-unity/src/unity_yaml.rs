@@ -13,7 +13,7 @@ pub use crate::unity_meta::{
 pub use crate::unity_scan::is_unity_yaml_path;
 pub use crate::unity_scan::parse_doc_header;
 use crate::worktree::Side as WorktreeSide;
-use crate::yaml_text::{parse_inline_ref, still_open};
+use crate::yaml_text::{looks_like_entry, parse_inline_ref, split_unity_docs, still_open};
 
 /// One YAML object document (`--- !u!<class_id> &<file_id>`).
 #[derive(Debug, Clone)]
@@ -43,34 +43,23 @@ impl UnityScene {
     /// Parses multi-document Unity YAML text.
     #[must_use]
     pub fn parse(text: &str) -> Self {
-        let raw_lines: Vec<&str> = text.lines().map(|l| l.trim_end_matches('\r')).collect();
-
         let mut docs = BTreeMap::new();
         let mut ordered_ids = Vec::new();
         let mut go_to_transform = HashMap::new();
 
-        let mut cur_idx = 0;
-        while cur_idx < raw_lines.len() {
-            let line = &raw_lines[cur_idx];
-            if let Some((class_id, file_id, stripped)) = parse_doc_header(line) {
-                let start_line = cur_idx;
-                let mut end_line = start_line + 1;
-                while end_line < raw_lines.len() && !raw_lines[end_line].starts_with("--- !u!") {
-                    end_line += 1;
-                }
-                let lines = &raw_lines[start_line..end_line];
-                let doc = parse_single_doc(lines, class_id, &file_id, stripped);
-                if let Some(go) = &doc.game_object_ref
-                    && doc.label().is_transform()
-                {
-                    go_to_transform.insert(go.clone(), doc.file_id.clone());
-                }
-                ordered_ids.push(file_id.clone());
-                docs.insert(file_id, doc);
-                cur_idx = end_line;
-            } else {
-                cur_idx += 1;
+        for raw in split_unity_docs(text) {
+            let lines: Vec<&str> = text[raw.doc_range]
+                .lines()
+                .map(|l| l.trim_end_matches('\r'))
+                .collect();
+            let doc = parse_single_doc(&lines, raw.class_id, raw.file_id, raw.stripped);
+            if let Some(go) = &doc.game_object_ref
+                && doc.label().is_transform()
+            {
+                go_to_transform.insert(go.clone(), doc.file_id.clone());
             }
+            ordered_ids.push(raw.file_id.to_owned());
+            docs.insert(raw.file_id.to_owned(), doc);
         }
 
         Self {
@@ -428,7 +417,7 @@ fn parse_single_doc(lines: &[&str], class_id: u32, file_id: &str, stripped: bool
             let counter = seq_counters.entry(prefix.clone()).or_insert(0);
             let n = *counter;
             *counter += 1;
-            if body.starts_with('{') || body.starts_with('[') || !body.contains(':') {
+            if !looks_like_entry(body) {
                 let value = continued(lines, &mut next, indent, body);
                 props.insert(format!("{prefix}[{n}]"), value);
                 continue;
@@ -540,16 +529,24 @@ fn continued(lines: &[&str], next: &mut usize, indent: usize, head: &str) -> Str
         let line = lines[*next];
         let text = line.trim();
         if !open {
-            let deeper = |l: &&str| l.len() - l.trim_start().len() > indent;
-            let goes_on = if text.is_empty() {
-                lines[*next..]
-                    .iter()
-                    .find(|l| !l.trim().is_empty())
-                    .is_some_and(deeper)
-            } else {
-                deeper(&line)
-            };
-            if !goes_on {
+            if text.is_empty() {
+                let mut peek = *next;
+                while peek < lines.len() && lines[peek].trim().is_empty() {
+                    peek += 1;
+                }
+                let goes_on = peek < lines.len()
+                    && (lines[peek].len() - lines[peek].trim_start().len()) > indent;
+                if !goes_on {
+                    break;
+                }
+                let blanks = peek - *next;
+                *next = peek;
+                for _ in 0..blanks {
+                    value.push('\n');
+                }
+                continue;
+            }
+            if (line.len() - line.trim_start().len()) <= indent {
                 break;
             }
         }

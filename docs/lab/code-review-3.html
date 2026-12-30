@@ -1,0 +1,673 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gitgud code review 3: full-stack architecture, security, bugs &amp; efficiency</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+:root {
+  --bg: #f4f5f8; --panel: #fff; --line: #dde1e8; --fg: #18202c; --muted: #5a6577; --accent: #c2410c; --link: #0067a3;
+  --pick: #efe6ff; --pick-ink: #5b2fa6; --open: #fff1d6; --open-ink: #7d5200;
+  --hi: #fde4df; --hi-ink: #a32f17; --add: #e3f5ea; --add-ink: #1d6b3f;
+  --display: "Space Grotesk", "Segoe UI", system-ui, sans-serif; --body: "Inter", "Segoe UI", system-ui, sans-serif; --mono: "JetBrains Mono", Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) { :root {
+  --bg: #10141b; --panel: #171d26; --line: #2b3440; --fg: #e4e8ef; --muted: #9aa4b4; --accent: #ff8a5c; --link: #6cc0f0;
+  --pick: #2c2141; --pick-ink: #cdb4ff; --open: #3a2d12; --open-ink: #f5c86a; --hi: #3d1f18; --hi-ink: #ff9d80; --add: #173326; --add-ink: #7fd9a6; color-scheme: dark; } }
+* { box-sizing: border-box; }
+html { scroll-padding-top: 64px; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.55 var(--body); }
+.wrap { max-width: 1180px; margin: 0 auto; padding: 32px max(20px, 2vw) 110px; }
+h1, h2, h3 { font-family: var(--display); letter-spacing: -.01em; text-wrap: balance; margin: 0; }
+h1 { font-size: clamp(28px, 4vw, 40px); line-height: 1.1; }
+h2 { font-size: 28px; }
+h3 { font-size: 18px; }
+p { margin: 0; max-width: 78ch; }
+a { color: var(--link); }
+code { font: .9em var(--mono); overflow-wrap: anywhere; }
+.top { display: grid; gap: 12px; }
+.top p, .lead { color: var(--muted); }
+.bar { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 10px 0; margin-top: 18px; background: var(--bg); border-bottom: 1px solid var(--line); }
+.bar a, .bar button { font: 500 13px var(--body); color: var(--fg); text-decoration: none; border: 1px solid var(--line); background: var(--panel); border-radius: 999px; padding: 4px 11px; cursor: pointer; }
+.bar a:hover, .bar button:hover { border-color: var(--fg); }
+.bar button[aria-pressed="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+.bar .sep { width: 1px; height: 20px; background: var(--line); margin: 0 2px; }
+.bar .sp { flex: 1; }
+.bar .cnt { font: 500 12.5px var(--mono); color: var(--muted); padding: 0 4px; white-space: nowrap; }
+.part { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding-top: 48px; }
+.f { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
+.box { display: grid; gap: 10px; padding: 18px 20px; }
+.id { font: 700 14px var(--mono); color: var(--accent); min-width: 44px; }
+.tag { font: 600 11px var(--mono); padding: 2px 7px; border-radius: 4px; white-space: nowrap; }
+.s-high { background: var(--hi); color: var(--hi-ink); }
+.s-medium { background: var(--open); color: var(--open-ink); }
+.s-low, .t-read, .t-size { color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); }
+.t-ran { background: var(--add); color: var(--add-ink); }
+.t-pick, .t-q { background: var(--pick); color: var(--pick-ink); }
+.t-done { background: var(--add); color: var(--add-ink); }
+.g-strong { background: var(--add); color: var(--add-ink); }
+.g-gaps { background: var(--open); color: var(--open-ink); }
+.g-hard { background: var(--hi); color: var(--hi-ink); }
+.where { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; max-width: none; }
+summary { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; padding: 11px 16px; cursor: pointer; list-style: none; }
+summary::-webkit-details-marker { display: none; }
+summary::after { content: "+"; font: 600 15px var(--mono); color: var(--muted); }
+details[open] summary::after { content: "−"; }
+.ct { flex: 1; min-width: min(240px, 100%); font-weight: 600; }
+.cb { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 4px 16px 16px; }
+.ran { color: var(--add-ink); }
+.vote { display: inline-flex; gap: 4px; justify-self: start; }
+.vote button { font: 600 12.5px var(--body); color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 4px 12px; cursor: pointer; }
+.vote button:hover { border-color: var(--fg); }
+.vote button[aria-pressed="true"] { background: var(--link); border-color: var(--link); color: var(--panel); }
+pre { margin: 0; padding: 10px 12px; border-radius: 6px; background: var(--bg); border-left: 3px solid var(--hi-ink); overflow-x: auto; font: 12.5px/1.55 var(--mono); }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { text-align: left; padding: 7px 14px 7px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-size: 12.5px; color: var(--muted); }
+td.n { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.key { font-size: 13px; color: var(--muted); }
+ol.q, ul.l { margin: 0; padding-left: 22px; display: grid; gap: 8px; max-width: 80ch; }
+.pickline { background: var(--pick); color: var(--pick-ink); border-radius: 8px; padding: 9px 13px; max-width: none; }
+:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+[hidden] { display: none !important; }
+@media (max-width: 760px) { .bar { position: static; } }
+</style>
+<div class="wrap">
+  <header class="top">
+    <h1>gitgud code review 3: full-stack architecture, security, bugs &amp; efficiency</h1>
+    <p>Current <code>dev</code> (<code>ef3cf21</code>), reviewed 30 December 2026. Numbers continue from <a href="code-review.html">code review 1</a> (<code>C71</code>–<code>C95</code>, all fixed) and <a href="code-review-2.html">code review 2</a> (<code>C96</code>–<code>C144</code> and <code>C146</code> fixed; <code>C145</code> re-evaluated here): <b>53 new findings (<code>C147</code>–<code>C199</code>) + <code>C145</code> re-evaluated = 54 cards</b> (<b>28 High, 21 Medium, 5 Low</b>).</p>
+    <p>Six parallel read-only auditors covered the entire ~125.7k non-test LOC codebase: <code>gitgud-git</code> + <code>gitgud-cli</code>, <code>gitgud-core</code> + <code>src-tauri</code>, <code>gitgud-unity</code> + <code>gitgud-media</code>, frontend logic/Three.js, all 105 Svelte components, and cross-cutting architecture/build/CI/E2E/site/docs. Every High finding and cross-cutting claim was directly verified against source on disk. Two initial claims were caught as false positives and dropped: <code>ai::run_cli</code> already inherits <code>CREATE_NO_WINDOW</code> via <code>ProcessTree::spawn</code>, and <code>LayoutMorph</code> in <code>src/CLAUDE.md</code> is live.</p>
+    <p>Evidence badges: <span class="tag t-read">Read in code</span> traced in source (start from a failing test), <span class="tag t-ran">Measured</span> timed or counted on this machine. Fix size: <b>S</b> one place, <b>M</b> a few files, <b>L</b> its own round. <span class="tag t-q">Question</span> marks a design fork for Max. <span class="tag t-pick">Re-evaluated</span> marks <code>C145</code> carried forward from round 2. Baseline toolchain checks are all green: <code>cargo fmt</code>, <code>cargo clippy -D warnings</code>, <code>svelte-check</code> (0 errors, 0 warnings), and 2,608 automated tests.</p>
+  </header>
+  <nav class="bar" aria-label="Sections and filters">
+    <a href="#verdict">Verdict</a><a href="#standards">Standards</a><a href="#security">Security</a><a href="#bugs">Bugs</a><a href="#speed">Speed</a><a href="#arch">Architecture</a><a href="#dup">Duplicates</a><a href="#order">Order</a><a href="#open">Questions</a>
+    <span class="sep" aria-hidden="true"></span>
+    <button data-cat="all" aria-pressed="true">All</button>
+    <button data-cat="security" aria-pressed="false">Security</button>
+    <button data-cat="bugs" aria-pressed="false">Bugs</button>
+    <button data-cat="speed" aria-pressed="false">Speed</button>
+    <button data-cat="arch" aria-pressed="false">Architecture</button>
+    <button data-cat="dup" aria-pressed="false">Duplicates</button>
+    <span class="sep" aria-hidden="true"></span>
+    <button id="hi" aria-pressed="false">High only</button>
+    <button id="all" aria-pressed="false">Open all</button>
+    <span class="sp"></span>
+    <span class="cnt" id="cnt">54 shown</span>
+    <button id="copy">Copy my calls</button>
+  </nav>
+
+  <section class="part" id="verdict"><h2>Verdict &amp; codebase metrics</h2>
+    <div class="f box">
+      <ul class="l">
+        <li><b>Strong foundation and clean toolchain.</b> <code>cargo fmt --all --check</code>, <code>cargo clippy --workspace --all-targets -- -D warnings</code>, and <code>pnpm check</code> (<code>svelte-check</code>) are 100% clean (0 errors, 0 warnings, 0 TS <code>any</code>/<code>@ts-ignore</code>/<code>eslint-disable</code> in <code>src/lib</code> and <code>src/routes</code>). All 2,608 automated tests pass (1,071 Rust + 1,537 Vitest across 210 files in 21.89 s), all 152 Tauri commands have callers and typed <code>tauri-specta</code> bindings, and <code>src/lib/</code> has 0 reverse imports from <code>components/</code>.</li>
+        <li><b>Seven real security &amp; trust-boundary gaps.</b> WOFF2 decoding bypasses <code>MAX_SFNT_BYTES</code> (4 GiB OOM abort or Brotli bomb, <a href="#C147">C147</a>); <code>Repo::discard</code> deletes arbitrary paths without <code>work_tree_path</code> (<a href="#C148">C148</a>); WebView2 has <code>"csp": null</code> alongside unrestricted <code>launch_in_repo</code> (<a href="#C149">C149</a>); <code>open_version</code> launches <code>.exe</code>/<code>.bat</code>/<code>.ps1</code> via <code>explorer.exe</code> (<a href="#C150">C150</a>); <code>pr-build</code> exposes <code>TAURI_SIGNING_PRIVATE_KEY</code> to PR code (<a href="#C151">C151</a>); bare Windows exe names in <code>launch.rs</code> (<a href="#C152">C152</a>); option injection in <code>lfs_fetch_object_with_progress</code> and unvalidated MCP lock paths (<a href="#C153">C153</a>).</li>
+        <li><b>Subtle state-trust, concurrency &amp; crash-recovery bugs crept in after CR2.</b> <code>write.rs</code> overloads <code>touched = []</code> to mean “wrote no files”, returning stale status after <code>ignore</code>, <code>stash_apply</code>/<code>pop</code>, <code>restore_files</code>, and setup commands (<a href="#C154">C154</a>); <code>LibraryFile</code> recovery deletes corrupt <code>library.json</code> without restoring it, wiping the Library on next restart (<a href="#C155">C155</a>); multi-worktree snapshot pruning can unpin active undo trees (<a href="#C156">C156</a>); <code>pause_refs</code> misses <code>mark_full()</code> and <code>Coalesced</code> has a StoreLoad lost-wakeup race (<a href="#C157">C157</a>); missing <code>LC_MESSAGES=C</code> breaks git parsing on non-English Windows (<a href="#C158">C158</a>); <code>Keeper</code> races <code>follow</code> against its own <code>fetch</code> (<a href="#C162">C162</a>).</li>
+        <li><b>Unity merge, 3D caches &amp; Svelte edge cases.</b> Three Unity property-merge YAML corruption bugs (<a href="#C169">C169</a>), stale <code>partial_lfs</code> dehydration on HEAD move &amp; skipped UTF-8 BOM assets (<a href="#C170">C170</a>), LFS clay thumbnails poisoning global <code>modelCache.materials</code> (<a href="#C171">C171</a>), <code>Int32Array</code> crash in <code>packedBytes</code> (<a href="#C172">C172</a>), <code>MergeSummary</code> <code>Ctrl+Enter</code> bypassing verification (<a href="#C176">C176</a>), cross-file <code>side.path</code> viewer bugs (<a href="#C177">C177</a>), and <code>RowList</code> never resetting <code>DrawnBlocks</code> (<a href="#C190">C190</a>).</li>
+        <li><b>Architecture is cohesive but has clear layering &amp; build cleanup wins.</b> Unity code leaks into <code>gitgud-git</code> and <code>gitgud-media</code> (<a href="#C193">C193</a>), root <code>Cargo.toml</code> lacks <code>[workspace.dependencies]</code>/<code>[workspace.package]</code> and builds mobile <code>cdylib</code>/<code>staticlib</code> on Windows (<a href="#C194">C194</a>), <code>JobError</code> is only wired on 8 commands (<a href="#C195">C195</a>), and GitHub lacks Markdown/Mermaid architecture docs while <code>docs/handoff*.md</code> and <code>docs/channels.md</code> have drifted.</li>
+      </ul>
+    </div>
+    <div class="f box"><div class="scroll"><table>
+      <tr><th>Layer</th><th>Files</th><th>Non-test LOC</th><th>Largest production files</th></tr>
+      <tr><td><code>crates/gitgud-git/src</code></td><td class="n">83</td><td class="n">28,145</td><td><code>oplog/mod.rs</code> (1,035), <code>jobs/mod.rs</code> (960), <code>proposals/mod.rs</code> (844), <code>history.rs</code> (810) — ~30.2k incl. inline tests</td></tr>
+      <tr><td><code>crates/gitgud-media/src</code></td><td class="n">13</td><td class="n">4,224</td><td><code>table.rs</code> (640), <code>image/mod.rs</code> (550+)</td></tr>
+      <tr><td><code>crates/gitgud-unity/src</code></td><td class="n">47</td><td class="n">16,407</td><td><code>model/prefab.rs</code> (1,008), <code>unity_merge/engine.rs</code> (870), <code>model/serialized.rs</code> (684), <code>model/material.rs</code> (670)</td></tr>
+      <tr><td><code>crates/gitgud-core/src</code></td><td class="n">36</td><td class="n">12,948</td><td><code>library/mod.rs</code> (938), <code>session/previews.rs</code> (600), <code>launch.rs</code> (571), <code>ssh.rs</code> (542)</td></tr>
+      <tr><td><code>crates/gitgud-cli/src</code></td><td class="n">2</td><td class="n">820</td><td><code>main.rs</code>, <code>mcp.rs</code></td></tr>
+      <tr><td><code>src-tauri/src</code></td><td class="n">27</td><td class="n">7,154</td><td><code>bindings.rs</code> (656), <code>protocol.rs</code> (~470 prod + 570 tests)</td></tr>
+      <tr><td><code>src/lib</code> + <code>src/routes</code></td><td class="n">370</td><td class="n">53,754</td><td><code>src/lib</code>: 366 / 53,353 · <code>src/routes</code>: 4 / 401 · largest: <code>TabBar.svelte</code> (891), <code>Graph.svelte</code> (840), <code>model/stage.ts</code> (793), <code>ModelViewer.svelte</code> (724), <code>RepoView.svelte</code> (721), <code>UnityMergeTable.svelte</code> (704)</td></tr>
+      <tr><td><code>site/src</code> + <code>scripts</code></td><td class="n">28</td><td class="n">2,473</td><td><code>site/src</code>: 17 / 1,529 · <code>scripts</code>: 11 / 944</td></tr>
+      <tr><td>Automated tests</td><td class="n">—</td><td class="n">—</td><td><b>1,071</b> Rust tests + <b>1,537</b> Vitest tests (210 files, 21.89 s; coverage floors 86% lines / 77% branches) + Playwright WebView2 E2E</td></tr>
+    </table></div></div>
+    <p class="key">Generated / styling files excluded above: <code>src/lib/api/bindings.ts</code> (2,177 lines), <code>src/app.css</code> (1,020 lines). Findings marked “Read in code” were traced statically without running a live repro on disk; start each fix from a failing test.</p>
+  </section>
+
+  <section class="part" id="standards"><h2>Architecture vs. modern standards (2026)</h2>
+    <p class="lead">Comparison against modern Rust 2024, Tauri 2, Svelte 5, MCP, and CI supply-chain best practices.</p>
+    <div class="f box"><div class="scroll"><table>
+      <tr><th>Area</th><th>Grade</th><th>What meets modern best practices</th><th>Gaps vs. 2026 standards</th></tr>
+      <tr><td><b>Rust 2024 workspace &amp; packaging</b></td><td><span class="tag g-gaps">Good with gaps</span></td><td><code>edition = "2024"</code>, <code>resolver = "3"</code>, release LTO + strip, 0 clippy warnings, small audited <code>unsafe</code> surface</td><td>No <code>[workspace.package]</code> / <code>[workspace.dependencies]</code>, mobile <code>cdylib</code>/<code>staticlib</code> on desktop, <code>specta-typescript</code> in prod deps, <code>symphonia/all</code> (<a href="#C194">C194</a>), Unity code in <code>gitgud-git</code> (<a href="#C193">C193</a>)</td></tr>
+      <tr><td><b>Tauri 2 security &amp; trust boundaries</b></td><td><span class="tag g-hard">Needs hardening</span></td><td>Minimal <code>capabilities/default.json</code>, <code>gitgud://</code> <code>nosniff</code> + <code>CSP: sandbox</code> + <code>catch_unwind</code>, <code>paths::inside</code> symlink checks, URL credential redaction</td><td><code>"csp": null</code>, unrestricted <code>launch_in_repo</code> (<a href="#C149">C149</a>), <code>open_version</code> executing arbitrary repo extensions (<a href="#C150">C150</a>), bare Windows exe spawns (<a href="#C152">C152</a>), <code>ACAO: *</code> &amp; unbounded protocol channel (<a href="#C149">C149</a> / <a href="#C189">C189</a>)</td></tr>
+      <tr><td><b>Hybrid git engine (<code>gix</code> reads / <code>git</code> CLI writes)</b></td><td><span class="tag g-strong">Strong</span></td><td>Fast in-process reads + faithful hooks/signing/credentials, <code>--literal-pathspecs</code>, <code>--pathspec-from-file=-</code>, Windows Job Objects</td><td>Missing <code>LC_MESSAGES=C</code> / <code>LANGUAGE=C</code> (<a href="#C158">C158</a>), <code>Repo::discard</code> unvalidated paths (<a href="#C148">C148</a>), <code>failure.rs</code> push-error precedence (<a href="#C158">C158</a>), <code>run_meter</code> &amp; <code>Merger</code> pipe bugs (<a href="#C159">C159</a>)</td></tr>
+      <tr><td><b>Concurrency, caching &amp; crash safety</b></td><td><span class="tag g-gaps">Good with gaps</span></td><td>Single writer per folder, <code>CacheBag</code> lock ordering, zstd op-log + <code>pending.json</code> crash log, <code>FileLock</code> cross-instance sync</td><td><code>Touched</code> ambiguity (<a href="#C154">C154</a>), <code>LibraryFile</code> recovery wipe (<a href="#C155">C155</a>), multi-worktree snapshot ref race (<a href="#C156">C156</a>), <code>pause_refs</code> + <code>Coalesced</code> StoreLoad race (<a href="#C157">C157</a>), <code>IndexLock</code> / <code>restore_merge_files</code> crash gaps (<a href="#C161">C161</a>), <code>Traffic::save</code> lock-held I/O (<a href="#C188">C188</a>)</td></tr>
+      <tr><td><b>Unity, 3D &amp; media pipeline</b></td><td><span class="tag g-gaps">Good with gaps</span></td><td>DoS-proof streaming <code>yaml_load.rs</code>, byte-for-byte <code>unity_merge</code> round-trip guard, <code>ModelStage</code> context-loss + instancing + worker pool, bounded <code>DiskCache</code> / <code>SHRUNK</code></td><td>WOFF2 OOM abort (<a href="#C147">C147</a>), 3 Unity merge YAML corruption bugs (<a href="#C169">C169</a>), <code>clay.ts</code> material cache poisoning (<a href="#C171">C171</a>), <code>Int32Array</code> crash (<a href="#C172">C172</a>), uncached small non-web textures (<a href="#C187">C187</a>)</td></tr>
+      <tr><td><b>Svelte 5 runes &amp; thin-UI layering</b></td><td><span class="tag g-strong">Strong</span></td><td>100% runes, <code>$state.raw</code> on core stores, <code>whileFresh</code> stale guards, <code>PaneGuard</code> error boundaries, <code>tauri-specta</code> typed IPC + exhaustive <code>mock.ts</code>, 0 <code>lib → components</code> imports</td><td><code>RowList</code> missing <code>DrawnBlocks.reset()</code> (<a href="#C190">C190</a>), <code>actions.svelte.ts</code> spread footgun &amp; <code>guardAssets</code> catch fallback (<a href="#C196">C196</a>), hidden-tab media/WebGL leaks (<a href="#C178">C178</a>), <code>MergeSummary</code> <code>Ctrl+Enter</code> bypass (<a href="#C176">C176</a>), cross-file <code>side.path</code> bugs (<a href="#C177">C177</a>)</td></tr>
+      <tr><td><b>Agent CLI &amp; MCP boundary (<code>gitgud-cli</code>)</b></td><td><span class="tag g-gaps">Good with gaps</span></td><td>Strict read/proposal/lock-only sandbox, bounded <code>MAX_CONCURRENT_TOOLS = 16</code>, isolated <code>GIT_INDEX_FILE</code></td><td><code>--</code> breaks every CLI subcommand, no <code>--version</code>, MCP cancellation / shutdown / protocol / stale-repo bugs (<a href="#C165">C165</a>), unvalidated lock paths (<a href="#C153">C153</a>)</td></tr>
+      <tr><td><b>CI/CD, supply chain &amp; test pyramid</b></td><td><span class="tag g-gaps">Good with gaps</span></td><td>2,608 unit/integration tests + <code>like_git</code> + <code>proptest</code> + nightly WebView2 CDP E2E + raising coverage floors</td><td><code>pr-build</code> signing secret on PRs, missing <code>permissions</code>, mutable action tags, <code>inputs.sha</code> shell interpolation (<a href="#C151">C151</a>), <code>pnpm e2e</code> double build (<a href="#C192">C192</a>), <code>pages.yml</code> missing 2 files (<a href="#C182">C182</a>)</td></tr>
+      <tr><td><b>Architecture documentation</b></td><td><span class="tag g-hard">Needs work</span></td><td>Crisp <code>CLAUDE.md</code> invariants and visual <a href="architecture.html">architecture.html</a> deck</td><td>No GitHub-readable Markdown/Mermaid architecture docs; stale <code>docs/handoff*.md</code>, <code>docs/channels.md</code>, and <code>README.md:154</code></td></tr>
+    </table></div></div>
+  </section>
+
+  <section class="part" id="security"><h2>Security &amp; trust boundaries</h2><p class="lead">Seven High findings covering untrusted repo assets, WebView2/OS launch boundaries, git option injection, and CI secret exposure.</p></section>
+
+  <section class="part" id="bugs"><h2>Correctness, concurrency &amp; crash-safety bugs</h2><p class="lead">29 findings (21 High, 8 Medium) across session state, OpLog recovery, Keeper, CLI/MCP, Unity merge, 3D caches, Svelte viewers, and release/CI scripts.</p></section>
+
+  <section class="part" id="speed"><h2>Performance, memory &amp; resource efficiency</h2>
+    <p class="lead">Ten Medium hot spots covering unbounded reads, cache wipes, quadratic loops, lock-held I/O, and frontend reactivity/virtualization.</p>
+    <div class="f box"><div class="scroll"><table>
+      <tr><th>Hot spot</th><th>Impact</th><th>Finding</th></tr>
+      <tr><td>Full blob/file loads before binary/size checks</td><td>Multi-hundred-MB spikes + repeated diff work</td><td><a href="#C183">C183</a></td></tr>
+      <tr><td><code>.get()</code> instead of <code>.get_carry()</code> + cache wipes on error</td><td>Wipes 4 caches on any unrelated git config reload</td><td><a href="#C184">C184</a></td></tr>
+      <tr><td>Repeated tree/index parsing + <code>oplog.lock</code> during <code>git gc --auto</code></td><td>Stalls writes and wastes CPU on prewarm / <code>wip</code> toggle</td><td><a href="#C185">C185</a></td></tr>
+      <tr><td>Quadratic <code>unity_merge</code> / <code>continued()</code> + redundant <code>canonicalize</code></td><td>O(N²) stalls on large scenes &amp; plain folders</td><td><a href="#C186">C186</a></td></tr>
+      <tr><td>Uncached small non-web textures + 256 MiB TGA/PSD pre-allocs</td><td>Re-decodes every view; oversized allocations before validation</td><td><a href="#C187">C187</a></td></tr>
+      <tr><td><code>Traffic::save</code> mutex held across 5 s <code>FileLock</code> + I/O</td><td>Blocks all callers during background save</td><td><a href="#C188">C188</a></td></tr>
+      <tr><td><code>set_repo_shown</code> sync I/O + shared FIFO <code>ProtocolPool</code></td><td>UI hitch + local textures wait behind LFS downloads</td><td><a href="#C189">C189</a></td></tr>
+      <tr><td><code>RowList</code> never resets <code>DrawnBlocks</code> + 9k-file working copy</td><td>Unbounded map growth + ~36k reactive mutations on bulk stage</td><td><a href="#C190">C190</a></td></tr>
+      <tr><td><code>JobsDrawer</code> proxies/polls + <code>ModelStage.wake()</code> when hidden</td><td>Extra allocations, broken auto-scroll, hidden overdraw</td><td><a href="#C191">C191</a></td></tr>
+      <tr><td><code>pnpm e2e</code> builds app twice + 25+ fixed sleeps; double site fetch</td><td>Redundant CI build time and flaky waits</td><td><a href="#C192">C192</a></td></tr>
+    </table></div></div>
+  </section>
+
+  <section class="part" id="arch"><h2>Architecture, layering &amp; anti-patterns</h2><p class="lead">Five structural findings around crate boundaries, Cargo workspace hygiene, error-link wiring, and module size.</p></section>
+
+  <section class="part" id="dup"><h2>Code duplication, readability &amp; dead/stale code</h2>
+    <p class="lead"><code>C145</code> re-evaluated plus <code>C198</code>–<code>C199</code>, followed by verified dead code and stale docs to clean up.</p>
+    <div class="f box"><div class="scroll"><table>
+      <tr><th>What</th><th>Where</th><th>Action</th></tr>
+      <tr><td><code>pub mod gpu_texture</code> has 0 external callers</td><td><code>crates/gitgud-media/src/lib.rs:5</code></td><td>Change to <code>mod gpu_texture</code></td></tr>
+      <tr><td>3 non-existent paths (<code>"test"</code>, <code>"src/service-worker"</code>, <code>"src/lib/model/vendor/FBXLoader.js"</code>)</td><td><code>tsconfig.json:4-11</code></td><td>Remove entries</td></tr>
+      <tr><td>Unused <code>untrack</code> import</td><td><code>src/lib/repo/session.svelte.ts:1</code></td><td>Delete import</td></tr>
+      <tr><td>Unused <code>FixId</code> <code>"forcePush"</code></td><td><code>src/lib/errors.ts:4</code>, <code>commands.svelte.ts:117</code></td><td>Delete variant and branch</td></tr>
+      <tr><td>Stale comments referencing unbuilt compact mode and removed <code>$lib/buttonFit</code></td><td><code>src/lib/graph/window.ts:1</code>, <code>src/app.css:480</code></td><td>Remove comments</td></tr>
+      <tr><td><code>gitgud-cli diff --staged</code> fails without <code>&lt;path&gt;</code></td><td><code>README.md:154</code></td><td>Fix documented command</td></tr>
+      <tr><td>Stale status, old PowerShell flags, “five version files”, nonexistent CLI <code>--version</code></td><td><code>docs/channels.md</code></td><td>Update to match code</td></tr>
+      <tr><td>Outdated pre-crate-split Nov/Dec handoffs</td><td><code>docs/handoff.md</code>, <code>docs/handoff-partial-lfs.md</code></td><td>Archive or delete</td></tr>
+      <tr><td>Stale LOC, “no Unity code” in <code>gitgud-cli</code>, Smart Merge vs <code>unity_merge</code> wording</td><td><code>docs/lab/architecture.html:143-149,213</code></td><td>Update during Phase 3</td></tr>
+      <tr><td>Understates Windows-only code surface</td><td><code>README.md:196</code>, <code>docs/spec.md:52</code></td><td>Align with actual code</td></tr>
+      <tr><td>Minor path/domain list drift</td><td><code>CLAUDE.md:43,97</code>, <code>src/CLAUDE.md:25,34</code></td><td>Refresh with Phase 2/3</td></tr>
+    </table></div></div>
+  </section>
+
+  <section class="part" id="good"><h2>Worth keeping as it is</h2>
+    <div class="f box"><ul class="l">
+      <li>Path and symlink defenses in <code>protocol.rs</code> and <code>paths.rs</code> (<code>nosniff</code>, <code>CSP: sandbox</code>, <code>catch_unwind</code>, canonical containment checks).</li>
+      <li>DoS-hardened streaming <code>yaml_load.rs</code> and byte-for-byte <code>unity_merge</code> round-trip guard.</li>
+      <li><code>graph/topology.rs</code> compact CSR layout backed by <code>proptest</code> invariants and <code>like_git</code> differential checks.</li>
+      <li><code>index_copy.rs</code> and <code>worktree.rs::patch_lines</code> surgical index/hunk manipulation.</li>
+      <li>Consistent <code>CacheBag</code> lock ordering and listeners invoked outside locks.</li>
+      <li><code>VersionPair</code>, <code>whileFresh</code> stale-response guards, and <code>PaneGuard</code> error boundaries on the frontend.</li>
+      <li>All 152 Tauri commands wired end-to-end through <code>tauri-specta</code> with exhaustive <code>mock.ts</code> coverage and 0 <code>lib → components</code> imports.</li>
+      <li>2,608 passing tests (1,071 Rust + 1,537 Vitest) with 0 warnings across <code>fmt</code>, <code>clippy</code>, and <code>svelte-check</code>.</li>
+    </ul></div>
+  </section>
+
+  <section class="part" id="order"><h2>Order of work &amp; GitHub architecture docs blueprint</h2>
+    <div class="f box">
+      <p><span class="tag t-pick">Claude's pick</span> <b>Phase 2: 6 clean commit groups</b> — each passing <code>cargo fmt --all --check</code>, <code>cargo clippy --workspace --all-targets -- -D warnings</code>, <code>cargo test --workspace</code>, <code>pnpm check</code>, and <code>pnpm coverage</code>.</p>
+      <ol class="q">
+        <li><b>Security &amp; data-loss stops:</b> <code>C147</code>–<code>C153</code>, <code>C155</code>–<code>C156</code> (WOFF2 OOM, <code>discard</code> path traversal, CSP/<code>launch_in_repo</code>/<code>open_version</code>, <code>pr-build</code> secret, Library recovery, snapshot lock).</li>
+        <li><b>Status trust, concurrency &amp; crash safety:</b> <code>C154</code>, <code>C157</code>–<code>C168</code> (<code>Touched</code> enum, <code>pause_refs</code> + <code>Coalesced</code>, <code>LC_MESSAGES=C</code> + <code>failure.rs</code>, <code>run_meter</code>/<code>Merger</code>, <code>Jobs</code>/<code>Traffic</code>, OpLog crash safety, <code>Keeper</code>/<code>Session</code> races, CLI/MCP, <code>updater</code>/<code>protocol</code>).</li>
+        <li><b>Unity, 3D &amp; media correctness + speed:</b> <code>C169</code>–<code>C175</code>, <code>C186</code>–<code>C188</code>, <code>C145</code> (3 YAML merge fixes, <code>partial_lfs</code> BOM &amp; stale dehydrate, <code>clay.ts</code> poisoning, <code>Int32Array</code> &amp; <code>ModelCache</code> leaks, <code>model_info</code> cache poisoning, <code>SerializedFile</code>, <code>preview_texture</code> cache, TGA/PSD bounds, <code>io_pool</code> + <code>walk_metas</code>, <code>unity_merge</code> O(N²), zero-copy <code>split_unity_docs</code>).</li>
+        <li><b>Frontend correctness, virtualization &amp; reactivity:</b> <code>C176</code>–<code>C181</code>, <code>C190</code>–<code>C192</code>, <code>C196</code> (<code>MergeSummary</code>, <code>side.path</code> viewers, <code>ImageDiff</code> + hidden-tab leaks, <code>HistoryEdits</code> + <code>RepoMenus</code>, <code>RowList</code> reset, 9k-file working copy perf, <code>JobsDrawer</code>, async races, self-triggering effects).</li>
+        <li><b>Backend speed, workspace &amp; deduplication:</b> <code>C182</code>–<code>C185</code>, <code>C189</code>, <code>C193</code>–<code>C195</code>, <code>C198</code>–<code>C199</code> + dead code (header checks before blob reads, <code>.get_carry()</code> caches, <code>set_repo_shown</code> / <code>IgnoredDirs</code> / <code>ProtocolPool</code>, Cargo <code>[workspace.dependencies]</code> + drop mobile <code>crate-type</code> + <code>symphonia</code> trim, <code>JobError</code> consistency, CI fixes).</li>
+        <li><b>Detailed GitHub architectural docs &amp; publication:</b> written after Phase 2 lands so diagrams, invariants, and file references match the cleaned codebase.</li>
+      </ol>
+    </div>
+    <div class="f box">
+      <h3>Phase 3 blueprint: GitHub architecture documentation</h3>
+      <div class="scroll"><table>
+        <tr><th>File</th><th>Contents</th></tr>
+        <tr><td><code>ARCHITECTURE.md</code></td><td>Root entry point with Mermaid system context + crate graph, linked from <code>README.md</code></td></tr>
+        <tr><td><code>docs/architecture/01-system-and-crates.md</code></td><td>Workspace layering, crate boundaries, <code>gix</code> vs <code>git</code> CLI split, dependency rules</td></tr>
+        <tr><td><code>docs/architecture/02-session-concurrency-and-events.md</code></td><td><code>Session</code> / <code>OpenRepo</code> / <code>RepoSlot</code> / <code>Folder</code> lock hierarchy, <code>RepoWatcher</code>, <code>Keeper</code>, <code>Jobs</code>, <code>ProcessTree</code>, graceful shutdown</td></tr>
+        <tr><td><code>docs/architecture/03-oplog-and-safety.md</code></td><td><code>.git/gitgud/oplog/</code> format, <code>pending.json</code> crash recovery, <code>Drift</code>, scoped snapshots, <code>half_done</code> rollback, <code>UndoesCommits</code>, format compatibility</td></tr>
+        <tr><td><code>docs/architecture/04-unity-3d-and-media.md</code></td><td>GUID index &amp; <code>CacheBag</code>, <code>DiskCache</code> / <code>SHRUNK</code> / <code>preview_permit</code>, <code>unity_merge</code> vs Smart Merge, <code>partial_lfs</code>, Three.js worker pool &amp; <code>/geometry</code> cache</td></tr>
+        <tr><td><code>docs/architecture/05-frontend-and-ipc.md</code></td><td>Svelte 5 rune state architecture, <code>RepoTab</code> context, <code>whileFresh</code>, <code>tauri-specta</code> bindings, <code>gitgud://</code> custom protocol, browser mock mode</td></tr>
+        <tr><td><code>docs/architecture/06-agents-cli-mcp-and-security.md</code></td><td><code>gitgud-cli</code> / MCP sandbox &amp; proposal workflow, Tauri 2 capabilities, CSP, process launch &amp; credential security</td></tr>
+        <tr><td><code>docs/architecture/07-build-release-and-testing.md</code></td><td><code>dev</code> → <code>main</code> flow, CI/E2E/Dev/Release/Pages pipelines, bundled MinGit/LFS, NSIS sidecar hook, 4-tier test pyramid</td></tr>
+      </table></div>
+      <p class="key">Also cleans up stale <code>docs/handoff*.md</code> and refreshes <code>docs/channels.md</code>, <code>docs/lab/architecture.html</code>, <code>README.md</code>, and <code>CLAUDE.md</code>.</p>
+    </div>
+  </section>
+
+  <section class="part" id="open"><h2>Questions for Max</h2><div class="f box"><ol class="q">
+    <li><b>Fix scope (<code>C147</code>–<code>C199</code> + <code>C145</code>).</b> Fix all High + Medium findings (and safe Low/dedup wins) in the 6-step order above, or cherry-pick via the Fix/Skip buttons on this page? <br><span class="tag t-pick">Claude's pick</span> Fix all in that order.</li>
+    <li><b>Where to publish the detailed architectural docs on GitHub.</b><br>
+      <b>A</b> (<span class="tag t-pick">Claude's pick</span>): Root <code>ARCHITECTURE.md</code> + <code>docs/architecture/01..07-*.md</code> (Mermaid diagrams, linked from <code>README.md</code>), pushed to <code>dev</code> — and optionally a PR into <code>main</code> so GitHub's landing page shows them immediately.<br>
+      <b>B</b>: Publish to the GitHub Wiki (<code>HappyRave/gitgud.wiki.git</code>, already enabled) alongside <code>docs/architecture/</code>.<br>
+      <b>C</b>: Also add an <code>/architecture</code> page to <code>site/</code> (GitHub Pages at <code>happyrave.github.io/gitgud</code>).</li>
+    <li><b>Unity code inside <code>gitgud-git</code> (<code>C193</code>).</b> Keep <code>unity_meta.rs</code> / <code>unity_scan.rs</code> in <code>gitgud-git</code> (moving only <code>extension_lower</code>, <code>CacheBag</code> tag, and <code>gitgud-media</code>'s Unity helpers) so <code>gitgud-cli</code> stays a 1-crate dependency, OR extract a tiny <code>gitgud-unity-meta</code> crate so <code>gitgud-git</code> is 100% engine-agnostic?<br><span class="tag t-pick">Claude's pick</span> Keep <code>unity_meta</code> in <code>gitgud-git</code> for a smaller diff and document the boundary honestly (or extract <code>gitgud-unity-meta</code> if you want strict textbook layering).</li>
+    <li><b>Security hardening (<code>C149</code> &amp; <code>C150</code>).</b> Enable a strict Tauri CSP, restrict <code>launch_in_repo</code> to known repo roots + executable files, and block executable/script extensions in <code>open_version</code>?<br><span class="tag t-pick">Claude's pick</span> Yes to all three; zero UX friction on normal assets and editors.</li>
+    <li><b><code>pr-build</code> signing secret (<code>C151</code>).</b> Build PR installers unsigned (keeping <code>TAURI_SIGNING_PRIVATE_KEY</code> strictly on <code>release.yml</code> and <code>dev.yml</code>)?<br><span class="tag t-pick">Claude's pick</span> Yes — PR artifacts are tested manually, never auto-updated.</li>
+    <li><b>Oversized files (<code>C197</code>: <code>prefab.rs</code>, <code>oplog/mod.rs</code>, <code>jobs/mod.rs</code>, <code>stage.ts</code>).</b> Split them now, or keep existing files unsplit per rule B1 and focus on bugs, security, speed, and targeted deduplication (<code>C145</code>, <code>C198</code>, <code>C199</code>)?<br><span class="tag t-pick">Claude's pick</span> Keep existing files unsplit unless a fix naturally calls for it — cleaner diff, less churn.</li>
+  </ol></div></section>
+</div>
+<script>
+const FINDINGS = [
+  // ---- Security (C147-C153)
+  { part: "security", id: "C147", sev: "high", how: "Read in code", size: "M",
+    t: "WOFF2 decoder bypasses MAX_SFNT_BYTES — instant OOM abort via crafted table directory or Brotli bomb",
+    where: "crates/gitgud-media/src/font.rs:142-160 (woff2-patched-0.4.0/src/decode.rs:89-93)",
+    what: [
+      "`unwrap_web_font` only checks `header.total_sfnt_size` (bytes 16..20), then calls `woff2_patched::decode::convert_woff2_to_ttf`.",
+      "Inside `woff2-patched`, `Vec::with_capacity(table_directory.uncompressed_length)` sums `u32` table lengths up to 4 GiB independently of `total_sfnt_size` (uncatchable OOM abort from ~60 bytes), and `BrotliDecompress` runs with no output size cap (Brotli bomb)."
+    ],
+    fix: ["Validate the WOFF2 table directory (`numTables <= MAX_TABLES`, summed `origLength`/`transformLength <= MAX_SFNT_BYTES`) before decoding, and decompress Brotli through `brotli::Decompressor::new(...).take(MAX_SFNT_BYTES as u64 + 1)`."] },
+  { part: "security", id: "C148", sev: "high", how: "Read in code", size: "S",
+    t: "Arbitrary file deletion outside repo or inside .git in Repo::discard",
+    where: "crates/gitgud-git/src/worktree.rs:165-204, 455-475; crates/gitgud-git/src/oplog/restore.rs:343-358",
+    what: [
+      "`Repo::discard` never validates `paths` via `work_tree_path(self.root(), p)`. Any path absent from `.git/index` (e.g. `../important.txt`, `.git/config`, or an absolute path) falls into `untracked` and is deleted by `remove_worktree_path(&self.root().join(path))`.",
+      "`write_from_git` and `restore_files` similarly join unvalidated paths onto `self.root()`."
+    ],
+    fix: ["Validate every path with `work_tree_path(self.root(), p)?` up front in `discard`, `write_from_git`, and `restore_files`."] },
+  { part: "security", id: "C149", sev: "high", how: "Read in code", size: "M", q: true,
+    t: "WebView2 CSP is disabled (csp: null) alongside unrestricted launch_in_repo, unsanitized {@html} from marked, and ACAO: *",
+    where: "src-tauri/tauri.conf.json:22-24; src-tauri/src/commands/tools.rs:163-178; crates/gitgud-core/src/launch.rs:219-243, 344-366; src-tauri/src/protocol.rs:88,128,138; src/build/changelog.ts:12-14; site/src/routes/changelog/+page.server.ts:13-18",
+    what: [
+      "`\"csp\": null` disables WebView2's Content-Security-Policy completely, while `launch_in_repo` accepts any `root` directory (unchecked against open repos or Library) and runs any arbitrary `Editor::Custom { program }` via `split_command_line`.",
+      "`marked.parse` allows raw HTML and `javascript:` links straight into `{@html}` (including GitHub API release bodies on `site/`), and `protocol.rs` emits `Access-Control-Allow-Origin: *`."
+    ],
+    fix: ["Set an explicit Tauri CSP in `tauri.conf.json`; restrict `launch_in_repo` `root` to known open/Library repos and validate custom editor program paths; restrict `protocol.rs` CORS to Tauri origins; configure a safe `marked` renderer rejecting raw HTML and non-`http(s)` links. See question 4."] },
+  { part: "security", id: "C150", sev: "high", how: "Read in code", size: "S", q: true,
+    t: "open_version executes arbitrary repo files (.exe, .bat, .ps1, .cmd, .lnk, .vbs…) via explorer.exe",
+    where: "src-tauri/src/commands/media.rs:53-57; crates/gitgud-media/src/open_copies.rs:20-53; crates/gitgud-core/src/launch.rs:284-295, 334-340",
+    what: ["`open_version` writes any repo blob to `%TEMP%\\gitgud-open\\<pid>\\<stem> (<label>).<ext>` and hands it directly to `explorer.exe` with no extension check. Opening an executable or script from an untrusted repository runs it immediately."],
+    fix: ["Refuse executable/script extensions (`.exe`, `.bat`, `.cmd`, `.ps1`, `.vbs`, `.js`, `.jse`, `.wsf`, `.msi`, `.scr`, `.lnk`, `.hta`, `.com`, `.pif`, `.reg`, `.msc`, `.cpl`, `.jar`, `.sh`) in `write_open_copy` / `open_in_default_app` with `Error::Refused`. See question 4."] },
+  { part: "security", id: "C151", sev: "high", how: "Read in code", size: "M", q: true,
+    t: "pr-build exposes production TAURI_SIGNING_PRIVATE_KEY to PR code, breaks fork PRs, and workflows omit permissions, SHA pinning & safe input quoting",
+    where: ".github/workflows/ci.yml:1-30, 175-232; dev.yml:1-20, 83, 121; release.yml:1-20, 76, 117; e2e.yml:22-196; scripts/release/build.ts:22-31",
+    what: [
+      "`pr-build` runs on `pull_request` to `main` and passes `secrets.TAURI_SIGNING_PRIVATE_KEY` into PR head code (`build.ts`/`build.rs`), exposing the signing key to any PR branch and failing external fork PRs (`signingEnv()` exits non-zero without the secret).",
+      "`ci.yml`, `dev.yml`, and `release.yml` declare no top-level `permissions: contents: read`; `dev.yml:121` interpolates `${{ inputs.sha }}` directly into PowerShell `run:`; third-party actions use mutable major tags."
+    ],
+    fix: ["Build PR installers unsigned (`createUpdaterArtifacts: false`, skipping `signingEnv()`); add top-level `permissions: contents: read`; pass `inputs.sha` and `needs.*.outputs.*` via `env:`; pin actions to commit SHAs in release/dev workflows. See question 5."] },
+  { part: "security", id: "C152", sev: "high", how: "Read in code", size: "S",
+    t: "launch.rs resolves cmd.exe/explorer.exe/rundll32.exe by bare name, omits -- on Unix file open, and breaks Windows drive-root quoting",
+    where: "crates/gitgud-core/src/launch.rs:117, 283-304, 413, 428-430",
+    what: [
+      "Despite `system32(...)` at line 125, `reveal`, `spawn`, and `spawn_os_open` still invoke bare executable names vulnerable to repo-CWD hijacking.",
+      "On Unix, `open`/`xdg-open` omit `--` before file paths (option injection on `-file`). On Windows, `quoted(\"C:\\\\\")` emits `\"C:\\\"`, escaping the closing quote."
+    ],
+    fix: ["Use `system32(\"cmd.exe\")`, `system32(\"rundll32.exe\")`, and `%SystemRoot%\\explorer.exe`; pass `\"--\"` before non-URL paths on Unix; double trailing backslashes in `quoted()`."] },
+  { part: "security", id: "C153", sev: "high", how: "Read in code", size: "S",
+    t: "Option injection in lfs_fetch_object_with_progress, unvalidated MCP lock paths, temp_dir git discovery & SSH permission window",
+    where: "crates/gitgud-git/src/lfs.rs:164-196; crates/gitgud-cli/src/mcp.rs:326-336; crates/gitgud-core/src/hosting.rs:94; git_tools.rs:111,165,218,275; ssh.rs:528-529,576-583,703-712",
+    what: [
+      "`lfs_fetch_object_with_progress` passes `path` to `git lfs smudge <path>` without `--` or `reject_option_like`.",
+      "MCP `locks_lock`/`locks_unlock` omit `validate_repo_file_arg`. `hosting.rs` and `git_tools.rs` spawn `git` in `std::env::temp_dir()` without `GIT_CEILING_DIRECTORIES`. `ssh.rs` omits `0o700` in `generate()`, sets `0o600` after rename in `write_ssh_file_atomic`, and lets `Host -foo` abort `overview()`."
+    ],
+    fix: ["Pass `--` + `reject_option_like` in `lfs_fetch_object_with_progress`; call `validate_repo_file_arg` in MCP lock tools; set `GIT_CEILING_DIRECTORIES` on temp-dir git runs; apply Unix perms before rename and skip leading-`-` hosts in `config_hosts`."] },
+
+  // ---- Bugs (C154-C182)
+  { part: "bugs", id: "C154", sev: "high", how: "Read in code", size: "S",
+    t: "write.rs overloads touched = [] to mean 'wrote no files', returning stale status after ignore, unstash, restore_files & setup commands",
+    where: "crates/gitgud-core/src/session/write.rs:178,249,261,328-334; changes.rs:92,123; history.rs:244; settings.rs:222,250",
+    what: [
+      "`finish()` treats `touched.is_empty()` as `touched_nothing = true` and preserves the cached status when `status_key` and `status_rules_stamp` are unchanged.",
+      "`exclusive` and `write_destructive_with` pass `Vec::new()` even when mutating worktree files (`.gitignore`, untracked files from `unstash` / `restore_files`, `unity_repo_setup`, `agent_setup`, untracked-only `stash_save`)."
+    ],
+    fix: ["Replace `Vec<String>` with `enum Touched { None, Paths(Vec<String>), Unknown }` so only explicit `None` reuses the cache, and have `write_destructive_with` pass its paths or `Unknown`."] },
+  { part: "bugs", id: "C155", sev: "high", how: "Read in code", size: "S",
+    t: "LibraryFile::load backup recovery deletes corrupt library.json without restoring it (wiping Library on next restart) + missing file.lock()",
+    where: "crates/gitgud-core/src/library/file.rs:62-102; library/mod.rs:180-198",
+    what: [
+      "When `library.json` is corrupt, `load()` renames it to `.corrupt.<ts>`, loads `.bak`, and never writes it back to `library.json`. On the next startup `library.json` is missing (`NotFound`), returning an empty library.",
+      "`LibraryStore::load` and `open` also read without holding `file.lock()`."
+    ],
+    fix: ["Atomically restore `.bak` back to `library.json` after successful recovery and acquire `file.lock()` in `load`/`open`."] },
+  { part: "bugs", id: "C156", sev: "high", how: "Read in code", size: "S",
+    t: "Multi-worktree snapshot pruning race can unpin active undo trees from shared refs/gitgud/snapshots",
+    where: "crates/gitgud-git/src/snapshot.rs:190-260,320-349; oplog/pending.rs:26-28; oplog/mod.rs:234-237",
+    what: ["`refs/gitgud/snapshots` lives in the common git dir shared by all linked worktrees, while each worktree locks only its own `oplog.lock`. Two worktrees taking or pruning snapshots concurrently overwrite each other's snapshot tree, letting `git gc` collect live undo commits from the other worktree."],
+    fix: ["Guard `refs/gitgud/snapshots` updates with a common-dir lock (`common_dir/gitgud/snapshots.lock`) or per-worktree refs (`refs/gitgud/snapshots/<worktree>`)."] },
+  { part: "bugs", id: "C157", sev: "high", how: "Read in code", size: "S",
+    t: "watch.rs pause_refs misses mark_full() (plus checking_refs race) and sync.rs::Coalesced has a StoreLoad lost-wakeup race",
+    where: "crates/gitgud-git/src/watch.rs:212-226,305-323,342-352; crates/gitgud-git/src/sync.rs:35-51",
+    what: [
+      "When `pause_refs` detects that HEAD or the index moved during a pause, it signals a change without calling `mark_full()`, and concurrent `checking_refs` checks race with `resume_refs`.",
+      "In `Coalesced::ask`/`run`, the `Release` store of `dirty` followed by `Acquire` load of `running` can be reordered (StoreLoad) on x86-64/ARM64 so both threads miss each other and a wakeup is lost; a panic inside the closure also leaves `running = true` forever."
+    ],
+    fix: ["Call `mark_full()` when HEAD/index moved during a pause and serialize ref-check state under the lock; use `SeqCst` (or a small `Mutex<bool>` state machine + drop guard) in `Coalesced`."] },
+  { part: "bugs", id: "C158", sev: "high", how: "Read in code", size: "S",
+    t: "GitCli::command omits LC_MESSAGES=C/LANGUAGE=C and failure.rs misclassifies push auth/network/LFS failures and index.lock",
+    where: "crates/gitgud-git/src/cli.rs; crates/gitgud-git/src/failure.rs:117,133; oplog/restore.rs:58",
+    what: [
+      "Without `LC_MESSAGES=C` and `LANGUAGE=C`, localized Windows Git installs break stderr matching in `failure.rs` and progress parsing in `task.rs`.",
+      "`failure.rs:117` matches `\"failed to push some refs\"` before `SignIn`/`SshAccess`/`Unreachable`/`Lfs`, mislabeling auth/offline/LFS push failures as non-fast-forward rejections; line 133 misses `\"index.lock exists\"` emitted by `oplog/restore.rs:58`."
+    ],
+    fix: ["Set `LC_MESSAGES=C` and `LANGUAGE=C` in `GitCli::command`; check `SignIn`/`SshAccess`/`Unreachable`/`Lfs` before `\"failed to push some refs\"`; match `\"index.lock\"` in `Busy`."] },
+  { part: "bugs", id: "C159", sev: "high", how: "Read in code", size: "M",
+    t: "task.rs::run_meter drops final GIT_LFS_PROGRESS tick, loses stdout on >200 ms grandchild pipe hold, kills after try_wait; Merger pipe deadlock",
+    where: "crates/gitgud-git/src/task.rs:291-355; crates/gitgud-git/src/merge_chain.rs:130-188",
+    what: [
+      "`run_meter` exits its progress loop on normal disconnect without flushing the final buffered `GIT_LFS_PROGRESS` line, drops buffered stdout if a grandchild holds the pipe >200 ms, and calls kill after `try_wait` already reaped the process.",
+      "In `merge_chain.rs`, writing stdin without draining stderr on error deadlocks the pipe and leaks the stderr reader thread."
+    ],
+    fix: ["Flush final LFS progress on channel close, drain stdout/stderr cleanly before returning, skip kill after `try_wait` returns `Some`, and join/drain `Merger`'s stderr thread on every exit path."] },
+  { part: "bugs", id: "C160", sev: "high", how: "Read in code", size: "S",
+    t: "jobs/mod.rs out-of-order notifications revert Done → Running; Jobs & Traffic writers drop pending saves on shutdown",
+    where: "crates/gitgud-git/src/jobs/mod.rs:557-570,628-669,707-724,774-808; crates/gitgud-git/src/traffic.rs:205-236",
+    what: [
+      "`Jobs` snapshots outside the lock without a monotonic sequence check so an older `Running` event can arrive after `Done`, and mutations aren't guarded against `ended()`.",
+      "Both `Jobs` and `Traffic` background writer threads hold `Weak` references so shutdown drops pending dirty saves when `Weak::upgrade()` returns `None`."
+    ],
+    fix: ["Stamp/order job notifications and reject post-`ended()` updates; flush dirty state synchronously on shutdown/`Drop` before dropping the `Arc`."] },
+  { part: "bugs", id: "C161", sev: "high", how: "Read in code", size: "M",
+    t: "Op-log crash-safety & edge-case cluster (8 concrete holes)",
+    where: "crates/gitgud-git/src/oplog/{mod,state,restore,pending,drift,half_done,branch_config}.rs; oplog_files.rs; snapshot.rs",
+    list: [
+      "Non-atomic `restore_merge_files` deletes `.git/rebase-merge` before renaming (`state.rs:193-246`).",
+      "`IndexLock::commit` overwrites the `b\"gitgud\"` marker before rename, wedging recovery on crash (`restore.rs:48-99`).",
+      "`Undo`/`Redo` crash recovery clears the redo stack (`pending.rs:81-112`, `mod.rs:663-690`).",
+      "Windows `core.symlinks=false` & submodule/type-change failures (`snapshot.rs:292-318`, `restore.rs:343-358`).",
+      "`OpLogFiles::write` leaves stale `paths-*` files and duplicate paths break `ensure_reaches` (`oplog_files.rs:84-91`, `mod.rs:467`, `drift.rs:261-271`).",
+      "`unknown_to_git` fails on git-quoted paths (`half_done.rs:145-171`).",
+      "`branch_config::restore` option injection & `trim_start_matches` bug (`branch_config.rs:67-76`).",
+      "Unborn HEAD ignores files in `take_scoped` (`snapshot.rs:82-84`)."
+    ],
+    fix: ["Stage merge-file restores before swap, keep marker until rename completes, preserve redo stack in recovery, handle symlinks/submodules/type changes and `-z` unquoted paths, deduplicate/clean `paths-*`, use `--` + `strip_prefix` in `branch_config`, and handle unborn HEAD in `take_scoped`."] },
+  { part: "bugs", id: "C162", sev: "high", how: "Read in code", size: "S",
+    t: "Keeper::run spawns follow same tick as fetch (cancelling background fetch), prefetches_lfs ignores id & scene prefetch leaks past tab close",
+    where: "crates/gitgud-core/src/session/keeper.rs:177-195,226-230,263-265,276-297,472-474; tasks.rs:251-253,265-268; session/lfs.rs:415-438,487-506",
+    what: ["Both `fetch` and `follow` contend on the same `Slot::Queue`, so starting both on one tick cancels the fetch. `prefetches_lfs(id)` ignores the `id` argument, and `prefetch_scene_lfs` / `Keeper` network lanes aren't wired to the tab's cancel token on close."],
+    fix: ["Skip `follow` when `fetch` is queued/running on the same tick, check `id` in `prefetches_lfs`, and wire tab cancellation tokens into `prefetch_scene_lfs` and `Keeper` lanes."] },
+  { part: "bugs", id: "C163", sev: "high", how: "Read in code", size: "S",
+    t: "exclusive_inner spawns maybe_refresh_index_stats while holding slot.folder.writing; exit 128 falsely clears stale_stats",
+    where: "crates/gitgud-core/src/session/write.rs:314,370-377; session/status.rs:377-406",
+    what: ["Spawning before dropping the write guard races with the background task's `try_lock`, silently skipping stat refresh. Exit 128 (e.g. `index.lock`) is treated as success because only exit 1 is handled specially, falsely clearing `stale_stats`."],
+    fix: ["Drop the write guard before spawning `maybe_refresh_index_stats`, and clear `stale_stats` only on exit 0 or 1."] },
+  { part: "bugs", id: "C164", sev: "high", how: "Read in code", size: "S",
+    t: "Six queued network ops capture a stale OpenRepo before waiting in run_task; open_tab starts RepoWatcher before inserting id",
+    where: "crates/gitgud-core/src/session/network.rs:102-115,153-178,202-206,361-403,413-431,492-502,510-520; session/mod.rs:197-232; commands/repo.rs:117-134",
+    what: ["`fetch`, `pull`, `push`, `delete_remote_branch`, `push_tag`, and `delete_remote_tag` clone `OpenRepo` before acquiring the task turn (using stale config/remotes if mutated while queued). `open_tab` starts `RepoWatcher` before registering `id` in `Session::open`, allowing early `repo-changed` events before `id` exists."],
+    fix: ["Resolve `OpenRepo` inside the task closure after acquiring the turn, and insert `id` into `Session::open` before starting `RepoWatcher`."] },
+  { part: "bugs", id: "C165", sev: "high", how: "Read in code", size: "S",
+    t: "gitgud-cli forwards '--' into tool_call, ignores extra args, lacks --version; mcp.rs has 4 protocol/lifecycle bugs",
+    where: "crates/gitgud-cli/src/main.rs:25-70,94-205; crates/gitgud-cli/src/mcp.rs:28-40,78-160,167-245",
+    what: [
+      "Passing `--` stops flag parsing but leaves `\"--\"` in positional args forwarded to `tool_call`; trailing args are silently ignored; `--version` isn't implemented (despite `docs/channels.md`).",
+      "In `mcp.rs`: cancelled requests still send a result, stdin EOF can hang waiting for worker threads, `structuredContent` is emitted even on protocol `2024-11-05`, and `Ctx.repo` stays stale after config/ref updates."
+    ],
+    fix: ["Strip `--`, reject unexpected args, add `--version`, honor MCP cancellation and negotiated protocol version, join/cancel workers on EOF, and refresh `Ctx.repo` cleanly."] },
+  { part: "bugs", id: "C166", sev: "medium", how: "Read in code", size: "M",
+    t: "updater.rs ignores is_portable, blocks Tokio worker & skips wait_for_writes; protocol.rs emits invalid 206 on mid-request truncation",
+    where: "src-tauri/src/updater.rs:167-172,195-198,245-247,259-296; src-tauri/src/protocol.rs:118-124,427-439; previews.rs:317-326",
+    what: ["Portable builds shouldn't attempt NSIS in-place install; sync `update.install` runs on a Tokio async worker and exits without `wait_for_writes`. In `protocol.rs`, if a worktree file truncates between stat and read, `Content-Range` becomes `bytes 100-99/200` with status 206."],
+    fix: ["Refuse install when `is_portable`, run install via `spawn_blocking` after `wait_for_writes`, and return `416` or recompute `Content-Range` from actual bytes read."] },
+  { part: "bugs", id: "C167", sev: "medium", how: "Read in code", size: "M",
+    t: "Session & git edge cases (remote_*, DraftsCache leak, proposal commit -m limit, quick_steps panic, take_version, LFS locks/prune)",
+    where: "settings.rs:24-75; merge.rs:106-122,150-173,217-241; history.rs:189,226-269,304-322,447-488; proposals/approve.rs:161-186; tree.rs:300-326; risk.rs:20,113-119; compare.rs:211-237; lfs.rs:264-282,424-436",
+    list: [
+      "`remote_*` pauses the watcher without calling `refresh_inner`.",
+      "`DraftsCache` leaks stale drafts across rebase, sequencer, merge-commit, undo, and reset.",
+      "`proposals/approve.rs` passes commit messages via `-m` (Windows 32k limit) before `sync_worktree` and misses non-Unity path dedupe/normalization.",
+      "`history::quick_steps` can panic on `.expect(\"same commits\")` and omits `--end-of-options`.",
+      "`compare::take_version` is a silent no-op on untracked files.",
+      "`lfs_locks_list` double-retries timeouts on offline/auth errors; `lfs_prune` fails on `NotFound`."
+    ],
+    fix: ["Refresh after `remote_*`, clear `DraftsCache` on state transitions, pass proposal messages via `-F -` after sync, replace `.expect` with an error + `--end-of-options`, handle untracked files in `take_version`, and fix retry/NotFound handling in `lfs.rs`."] },
+  { part: "bugs", id: "C168", sev: "medium", how: "Read in code", size: "S",
+    t: "Windows & watcher robustness (write_atomic retry, pre-22H2 Win10 memory, rebase watcher, linked-worktree ignores, dangling symlinks, scan panic)",
+    where: "atomic_file.rs:26; config.rs:278; app_stats.rs:106-112,149-170; watch.rs:85-87,236,257-272,385-391,439-460,488-530; version.rs:281; paths.rs:112-122; library.rs:116-127; library/scan.rs:54-65,107-111",
+    what: ["`write_atomic` omits `rename_with_retry`; `app_stats` returns 0 on pre-22H2 Win10 (`.with_memory()` omitted); `RepoWatcher` misses `.git/rebase-merge`/`sequencer`, matches `.gitignore` case-sensitively, leaves its thread unjoined, and has a `prune_through` floor bug; `has_negation_ignores` breaks in linked worktrees; `paths::leads_outside` skips dangling symlinks; `fetch_paths` omits `jobs::enter`; `library/scan.rs` deadlocks on worker panic."],
+    fix: ["Add `rename_with_retry`, `.with_memory()`, watch rebase/sequencer + case-insensitive `.gitignore` + join watcher thread, resolve `git_dir` vs `common_dir`, validate dangling symlink targets, enter jobs in `fetch_paths`, and guard scan workers against panics."] },
+  { part: "bugs", id: "C169", sev: "high", how: "Read in code", size: "S",
+    t: "Three Unity property-merge YAML corruption bugs plus duplicate row IDs and link resurrection",
+    where: "crates/gitgud-unity/src/unity_merge/engine.rs:425,434,461,600; tree.rs:151",
+    list: [
+      "`engine.rs:434` emits `key:value` without a space when `yours` has an empty value.",
+      "`engine.rs:425` single-quotes flow `{fileID: ...}` and `[]` into literal strings on custom edits.",
+      "`tree.rs:151` emits zero lines for a sequence map item when both sides delete complementary keys, shifting indices.",
+      "`engine.rs:461` generates colliding `row.id`s on duplicate map keys; `engine.rs:600` `.or(bi)` resurrects a removed link."
+    ],
+    fix: ["Insert space after `:` for scalar values, keep flow mappings/sequences unquoted, emit `- {}` when a sequence map becomes empty, disambiguate duplicate map key IDs, and drop `.or(bi)` on explicit removals."] },
+  { part: "bugs", id: "C170", sev: "high", how: "Read in code", size: "S",
+    t: "partial_lfs::apply dehydrates with stale list on HEAD move; walk::readable skips UTF-8 BOM & truncates chunk-boundary GUIDs",
+    where: "crates/gitgud-unity/src/partial_lfs/mod.rs:147-227; walk.rs:184,195-198; project.rs:38-55; state.rs:65-67",
+    what: ["If HEAD moves during an LFS download, `apply` still dehydrates the stale `dehydrate` list. `walk::readable` checks `starts_with(\"%YAML\")` without stripping `\\u{FEFF}` BOM; 64 KiB chunk reads split 32-hex GUIDs across boundaries without overlap; `build_scenes` leaks `enabled` across entries; `state::save` skips `sanitize_state`."],
+    fix: ["Re-check HEAD before dehydrating (or recompute dehydrate set), strip UTF-8 BOM in `walk::readable`, carry a 31-byte overlap between chunks, reset `enabled` per scene entry, and call `sanitize_state` before saving."] },
+  { part: "bugs", id: "C171", sev: "high", how: "Read in code", size: "S",
+    t: "LFS clay thumbnails poison global modelCache.materials with blankTexture; unrevoked blob URLs & webglcontextlost leak",
+    where: "src/lib/lfs/clay.ts:23-26,117-124,165-185; src/lib/model/prefab.ts:234-239,278-290",
+    what: ["Rendering clay thumbnails writes materials referencing a 0×0 `blankTexture` into the shared `modelCache.materials`, turning subsequent real 3D previews black/untextured and disposing `blankTexture` on cache clear. `clay.ts` also leaves blob URLs unrevoked and leaks `webglcontextlost` listeners."],
+    fix: ["Use an isolated/ephemeral material map for clay rendering, never insert `blankTexture` into `modelCache`, revoke blob URLs on teardown, and remove the `webglcontextlost` listener."] },
+  { part: "bugs", id: "C172", sev: "high", how: "Read in code", size: "S",
+    t: "readPacked crashes on Int32Array, ModelCache leaks GPU resources, rapid 3D switching leaks & FBX Blob URL leak on throw",
+    where: "src/lib/model/packedBytes.ts:5,17,69; cache.ts:208-259; open.ts:50-80; shared.ts:36-46; prefab.ts:369-378; load.ts:183-197; fbxPool.ts:208-211; progress.ts:35-46; patches/three@0.187.0.patch:16-22",
+    what: ["`readPacked` doesn't handle `Int32Array` attributes; `ModelCache` overwrites failed-texture entries without disposing prior GPU textures; aborted loads during rapid switching skip disposal in `open`/`shared`/`prefab`/`load`/`fbxPool`/`progress`; `FBXLoader` patch skips revoking embedded Blob URLs if `parser.parse` throws."],
+    fix: ["Support `Int32Array` in `readPacked`, dispose replaced entries in `ModelCache`, dispose aborted results on every cancellation branch, and wrap `parser.parse` cleanup in `try/finally`."] },
+  { part: "bugs", id: "C173", sev: "high", how: "Read in code", size: "S",
+    t: "model_info ignores from_disk (poisoning DiskCache), model_info_unfetched hardcodes keep = true, DefaultHasher disk cache key",
+    where: "crates/gitgud-unity/src/model/mod.rs:223-226,358,415-418; model/data.rs:57; model/terrain.rs:129,138,236",
+    what: ["`model_info` writes scenes to `DiskCache` even when nested `info.models[p].from_disk` is true (baking gitignored worktree materials into commit cache); `model_info_unfetched` inserts into `InfoCache` with `keep = true`; `data_tables` uses `f.contains` instead of `f.has`; `terrain_external_hash` uses unstable `DefaultHasher` as a persistent disk cache key."],
+    fix: ["Propagate `from_disk` from nested models before writing `DiskCache`, respect cacheability in `model_info_unfetched`, use `f.has`, and switch `terrain_external_hash` to a stable hash."] },
+  { part: "bugs", id: "C174", sev: "medium", how: "Read in code", size: "S",
+    t: "SerializedFile aligns to file offset 0 (reserves 33.5 MiB on tiny files, u64→i64→f32); audio.rs leaks ±3.4e38/null into peaks",
+    where: "crates/gitgud-unity/src/model/serialized.rs:258-260,483-487,573,666; crates/gitgud-media/src/audio.rs:180-196",
+    what: ["Misaligned object reads corrupt fields when `object.start % 4 != 0`, unchecked count reserves 33.5 MiB on corrupt headers, and float WAVs containing `NaN`/`±Inf` produce JSON `null` or `±3.4e38` peaks."],
+    fix: ["Align relative to `object.start`, bound reservations by remaining slice length, check integer casts, and clamp/zero non-finite samples in `audio.rs`."] },
+  { part: "bugs", id: "C175", sev: "medium", how: "Read in code", size: "S",
+    t: "Unity & media edge cases (preview::DRAWN, disk_cache, model::users, integrity, material, unity_yaml, smart_merge, table, open_copies)",
+    where: "crates/gitgud-media/src/{preview.rs:161-188,disk_cache.rs:105-115,135-172,table.rs:516-526,open_copies.rs:20-38}; crates/gitgud-unity/src/{model/users.rs:56-67,89-115,integrity.rs:68-82,167-205,material.rs:603-618,unity_yaml.rs:431,smart_merge.rs:45,143,287-292}",
+    what: ["`preview::DRAWN` misses `dds`/`webp`/`bmp`/`gif`/`ico`/`svg`; `disk_cache` has `.tmp` races, `NotFound` over-pruning & stale corrupt JSON; `model::users` uses case-sensitive globs, aborts on unfetched LFS & errors on root-commit `Parent`; `integrity.rs` false-positives inside multiline strings; `material.rs` `declared_properties` miscounts brace depth; `unity_yaml.rs:431` splits colons inside quoted items; `smart_merge` chains `%O`/`%A`/`%B` & writes non-atomically; `table.rs` collides duplicate CSV headers; `open_copies` collides same-named files from different folders."],
+    fix: ["Fix each edge case with a focused regression test."] },
+  { part: "bugs", id: "C176", sev: "high", how: "Read in code", size: "S",
+    t: "Ctrl+Enter in MergeSummary bypasses unconfirmedCount > 0, empty message & busy; MergeBanner shows '0 of N files left'",
+    where: "src/lib/components/merge/MergeSummary.svelte:20-25,53; MergeBanner.svelte:25,32-40",
+    what: ["The keyboard shortcut calls `onfinish()` directly without reusing the button's `canFinish` guard, letting users commit unconfirmed Smart Merge files or empty messages while busy. When all conflicts are resolved but Smart Merge verification is still pending, `MergeBanner` shows `\"0 of N files left\"`."],
+    fix: ["Gate `Ctrl+Enter` on `canFinish` and show a verification-pending message in `MergeBanner` when remaining conflicts == 0."] },
+  { part: "bugs", id: "C177", sev: "high", how: "Read in code", size: "S",
+    t: "Cross-file / renamed-file side.path viewer bugs in SpriteViewer, FileDiffPane, CurveViewer & MaterialViewer",
+    where: "src/lib/components/viewers/SpriteViewer.svelte:140; working/FileDiffPane.svelte:90-91; viewers/CurveViewer.svelte:147; viewers/MaterialViewer.svelte:146-156",
+    what: ["`SpriteViewer` and `FileDiffPane` drop `side.path`, rendering `after` in both panes on renames/cross-file compares. `CurveViewer` and `MaterialViewer` forward `.anim`/`.mat` `side.path` into `<ModelViewer path={user}>`, requesting the wrong asset path for the host model."],
+    fix: ["Pass `side.path ?? path` in `SpriteViewer`/`FileDiffPane` and pass the host model `user` path (not `.anim`/`.mat` `side.path`) to `<ModelViewer>`."] },
+  { part: "bugs", id: "C178", sev: "high", how: "Read in code", size: "S",
+    t: "ImageDiff Diff mode locks out after heatmap error; hidden-tab media/WebGL RAF leaks; ModelViewer IntersectionObserver race",
+    where: "src/lib/components/viewers/ImageDiff.svelte:252-261,275-277,304-306,454-459; src/lib/heatmapWorker.ts:36-68; merge/SidePick.svelte:292,318; compare/FileCompare.svelte:49,55; merge/MergeResultPane.svelte:55; viewers/ModelViewer.svelte:166,332-339",
+    what: ["After any heatmap error, switching back to Diff mode never clears/retries the error (and `HeatmapWorker.setPair` can emit an unhandled rejection). `SidePick`/`FileCompare`/`MergeResultPane` keep audio/video/WebGL RAF active in hidden tabs. `ModelViewer`'s initial `IntersectionObserver` callback can fire before `stage` initializes, losing `setActive(false)`."],
+    fix: ["Reset heatmap error on retry/pair change and catch `setPair` rejections; pause media/WebGL when tab is hidden; apply tracked `isVisible` once `stage` mounts."] },
+  { part: "bugs", id: "C179", sev: "high", how: "Read in code", size: "S",
+    t: "HistoryEdits.edit reports Done on rebase conflict & '2 commits → 0'; RepoMenus allows invalid ops on edit pause; EXPLAINED.inProgress always calls abortMerge",
+    where: "src/lib/plan/edits.svelte.ts:157-166; src/lib/repo/menus.ts:54-56; src/lib/errors.ts:122-126; commands.svelte.ts:119-121",
+    what: ["`HistoryEdits.edit` ignores conflict outcomes when announcing Done and miscounts dropping 1 commit as `2 commits → 0`. `RepoMenus.blocked` misses a clean interactive-rebase `edit` pause. `EXPLAINED.inProgress` always invokes `abortMerge` even during rebase or cherry-pick."],
+    fix: ["Inspect outcome and exact drop count in `HistoryEdits.edit`, include rebase `edit` pause in `RepoMenus.blocked`, and dispatch abort by actual `inProgress` kind."] },
+  { part: "bugs", id: "C180", sev: "medium", how: "Read in code", size: "M",
+    t: "UI interaction & lifecycle bugs (StatusLane, RefPicker, UnityMergeTable IDs, ProposalView, SettingsModal, PlanEditor, SidePick/PushDialog, pickers)",
+    where: "StatusLane.svelte:20,36,51; RefPicker.svelte:86,100; UnityMergeTable.svelte:119,174; ProposalView.svelte:47,61-73,196,249; SettingsModal.svelte:44,150-152,166-181,244; PlanEditor.svelte:332-343; SidePick.svelte; PushDialog.svelte; GitSettings.svelte; CloneDialog.svelte; src/routes/+page.svelte",
+    what: ["`StatusLane`'s invisible popover swallows Escape; `RefPicker` Escape closes `CompareView`; `UnityMergeTable` global `id=\"pm-...\"` collides across tabs; `ProposalView` flashes empty, fires doomed cross-proposal diff IPC & duplicates risk-flag keys; `SettingsModal` double-runs first open & sticks `jumping`; `PlanEditor` `draggable` hijacks textarea selection; `SidePick`/`PushDialog` miss unmount cancel; `GitSettings`/`CloneDialog` have uncaught picker rejections; `+page.svelte` ignores `settingsModal.error`."],
+    fix: ["Scope Escape handlers and element IDs per instance, guard `ProposalView` transitions & unique keys, fix `SettingsModal` open/jump state, disable `draggable` while editing textarea, cancel on unmount, and catch/surface picker & modal errors."] },
+  { part: "bugs", id: "C181", sev: "medium", how: "Read in code", size: "M",
+    t: "Frontend async races & pure-TS logic bugs (PartialDownloads, RepoNavigation, updates, FindBar, pdfdoc, MediaClock, VitalsFeed, viewerFor, highlight, markWords, overlapLookup, PropertyTable)",
+    where: "src/lib/{lfs/partial,repo/navigation,updates,vitals/feed,caches,merge/propertyTable}.svelte.ts; FindBar.svelte; pdfdoc.ts; MediaClock.ts; viewerFor; highlight.ts; markWords; overlapLookup",
+    what: ["Concurrent pack race in `PartialDownloads.#apply`; stale races in `RepoNavigation.keepDetail`/`revealInGraph`, `updates.svelte.ts`, `FindBar`, and `pdfdoc.renderPage`; duplicate rAF & unhandled play rejection in `MediaClock.start`; double-unsubscribe leak in `VitalsFeed` & re-entrancy in `Caches.#clear`; `viewerFor`/`formatKey` misclassifying extensionless files + missing `.aifc`/`.caf`; `highlight.ts` glitches (Rust lifetimes, template escapes, `-` identifiers, `.5f`); `markWords` empty-string loop; `overlapLookup` missing `.meta`; `PropertyTable.choose` stranded at clash #200."],
+    fix: ["Add sequence/generation guards on each async path and unit-tested fixes for each pure-TS helper."] },
+  { part: "bugs", id: "C182", sev: "medium", how: "Read in code", size: "S",
+    t: "CI, release & E2E bugs (pages.yml triggers, e2e.yml guard, sh.ts split, devBuild push fail, pnpm@10, e2e close spin, installer skip, hooks.nsh, Bitbucket pagination)",
+    where: ".github/workflows/pages.yml:6-10; e2e.yml:13-16,169-196; scripts/release/sh.ts:109; devBuild.ts:131-132; scripts/package-portable.ps1:31; e2e/app.ts:68-95; e2e/installer.test.ts:14-18,53; src-tauri/windows/hooks.nsh:7-27; crates/gitgud-core/src/hosting.rs:342-355",
+    what: ["`pages.yml` misses `semver.ts` & `changelogFiles.ts`; `e2e.yml` `dev-build` lacks `ref == dev` guard; `sh.ts` `split(\"=\", 2)` truncates values containing `=`; `devBuild.ts` leaves a local commit on push failure; `package-portable.ps1` pins stale `pnpm@10`; `e2e/app.ts` spins 60 s on close if `browserPid` fails; `installer.test.ts` silently skips on CI; `hooks.nsh` swallows rename errors; `hosting.rs` doesn't paginate Bitbucket workspaces."],
+    fix: ["Fix trigger paths, add `ref == dev` guard, slice on first `=`, handle push failure rollback, align `pnpm` version, fix E2E close/skip behavior, surface `hooks.nsh` errors, and paginate Bitbucket `next` links."] },
+
+  // ---- Speed & Resources (C183-C192)
+  { part: "speed", id: "C183", sev: "medium", how: "Read in code", size: "S",
+    t: "Unbounded blob/file loads before binary/size checks (plus repeated without_cr/hunks in lines_undone)",
+    where: "crates/gitgud-git/src/{diff,worktree,compare,overlap,reversions,undone_lines}.rs",
+    what: ["Full multi-hundred-MB blobs and worktree files are read into memory before checking object size or binary NUL headers, and `lines_undone` repeats `without_cr`/`hunks` computation."],
+    fix: ["Check size and first 8 KiB before loading full bytes, and reuse normalized lines/hunks in `lines_undone`."] },
+  { part: "speed", id: "C184", sev: "medium", how: "Read in code", size: "S",
+    t: ".get() instead of .get_carry() wipes 4 caches on config reload; error paths wipe via take(); change_stats reads untracked LFS",
+    where: "crates/gitgud-git/src/oplog/lfs_usage.rs:61-69; change_stats.rs:108,141; overlap.rs:132; stacks.rs:47",
+    what: ["Any unrelated git config reload wipes `OplogOnlyLfsCache`, `Counted`, `OverlapCache`, and `StacksCache`. `change_stats` and `overlap` discard valid cached entries on transient errors via `.take()`, and `change_stats:141` reads untracked LFS files."],
+    fix: ["Switch to `.get_carry()`, preserve prior cache on error, and skip untracked LFS files in `change_stats`."] },
+  { part: "speed", id: "C185", sev: "medium", how: "Read in code", size: "S",
+    t: "Repeated gix::Tree/index parsing, oplog.lock held during git gc --auto, Topology rebuild on wip & unused sync::io_pool()",
+    where: "crates/gitgud-git/src/{oplog/mod.rs,stash.rs:109,graph/topology.rs,sync.rs}",
+    what: ["`oplog` re-parses `gix::Tree` per path, `prune_now` holds `oplog.lock` across `git gc --auto`, `step_and_save` compresses the index before checking drift, `prewarm` re-parses the index 8×, `stash.rs:109` calls `git::locate()`, `Topology::refresh` rebuilds on `wip` toggle (`proposal_refs` OID-only), and `gitgud-git` never uses `sync::io_pool()`."],
+    fix: ["Cache tree lookups per op, run `git gc --auto` outside `oplog.lock`, check drift before compressing, share one parsed index in `prewarm`, reuse located git binary in `stash.rs`, skip topology rebuild on `wip`-only change, and route blocking I/O to `io_pool()`."] },
+  { part: "speed", id: "C186", sev: "medium", how: "Read in code", size: "M",
+    t: "Quadratic unity_merge/unity_yaml loops, redundant canonicalize in walk_metas, sequential checked_out & full .meta loads",
+    where: "crates/gitgud-unity/src/unity_merge/{engine,names}.rs:432; unity_yaml.rs:544; partial_lfs/listing.rs; walk_metas:236; guids.rs",
+    what: ["`unity_merge` is O(N²) in `keyed`/`shifted`/`map` and linear `members.contains` (`names.rs:432`); `unity_yaml.rs:544` `continued()` is O(k²); `walk_metas:236` canonicalizes every plain folder; `partial_lfs/listing.rs` checks `checked_out` sequentially; `Guids::scan_live` reads whole `.meta` files into RAM."],
+    fix: ["Use hash sets/maps in `unity_merge`/`names`, linearize `continued()`, skip `canonicalize` on non-symlink dirs, parallelize `checked_out`, and stop reading `.meta` files after `guid:`."] },
+  { part: "speed", id: "C187", sev: "medium", how: "Read in code", size: "S",
+    t: "image::preview_texture skips cache for small decoded_here formats; 256 MiB TGA/PSD pre-allocs; EXR/HDR lack Limits; bc_dds copy/div-by-zero",
+    where: "crates/gitgud-media/src/image/{mod.rs:260-300,decode.rs:65-72,172,190-214,321-328}; gpu_texture.rs:10-28",
+    what: ["Small non-web textures aren't cached when `bc=false`/`max=0`; TGA/PSD pre-allocate 256 MiB before validating remaining input; EXR/HDR omit `image::Limits`; `gpu_texture::bc_dds` makes an extra RGBA8 copy and divides by 0 on 0-dimension images."],
+    fix: ["Cache small decoded non-web textures, validate input bounds before allocating TGA/PSD buffers, apply `Limits` to EXR/HDR, and guard 0 dims + move buffer in `bc_dds`."] },
+  { part: "speed", id: "C188", sev: "medium", how: "Read in code", size: "S",
+    t: "Traffic::save holds global mutex across 5 s FileLock + I/O; IgnoredDirs::ask stalls OS notify thread & grows unbounded",
+    where: "crates/gitgud-git/src/traffic.rs:244-258,311-319; ignored_dirs.rs:10-77",
+    what: ["Holding the global traffic mutex across `FileLock::acquire` (up to 5 s) + disk I/O + O(N) `merge()` blocks all callers. `IgnoredDirs::ask` runs sync checks directly on the OS watcher thread with an unbounded `known` map."],
+    fix: ["Snapshot dirty entries and drop the mutex before `FileLock`/I/O; optimize `merge()`; bound and offload `IgnoredDirs::known`."] },
+  { part: "speed", id: "C189", sev: "medium", how: "Read in code", size: "S",
+    t: "set_repo_shown runs sync find_unity_root on UI thread; ProtocolPool mixes LFS fetches with local reads; Tasks::wait_turn emits IPC under lock",
+    where: "src-tauri/src/commands/keeper.rs:43-54; upkeep.rs:32-39; src-tauri/src/protocol.rs:15-50; crates/gitgud-core/src/session/tasks.rs:249-271; commands/jobs.rs:16-27",
+    what: ["`set_repo_shown` performs sync `find_unity_root` I/O on the command thread; `ProtocolPool` shares 8–16 FIFO workers between fast local reads and blocking LFS fetches over an unbounded `mpsc::channel`; `Tasks::wait_turn` calls `job.waiting` (IPC/taskbar) while holding `Session::tasks`."],
+    fix: ["Offload `find_unity_root`, isolate LFS fetch concurrency from local protocol reads + bound the queue, and emit `job.waiting` outside `Session::tasks`."] },
+  { part: "speed", id: "C190", sev: "medium", how: "Read in code", size: "S",
+    t: "RowList never resets DrawnBlocks; 9k-file working-copy bottlenecks (keys/pick, staging mutations, treeRows, glob backtracking)",
+    where: "src/lib/components/chrome/RowList.svelte:23-37; src/lib/working.ts; src/lib/repo/actions/staging.svelte.ts; src/lib/changes/{rows,filter}.ts",
+    what: ["`RowList` never calls `DrawnBlocks.reset()`. Large 9k-file working copies hit bottlenecks in `WorkingSelection` `keys`/`pick`, ~36k reactive mutations in `staging.svelte.ts`, O(N·depth) `treeRows`, and catastrophic glob backtracking in `changes/filter.ts`."],
+    fix: ["Reset `DrawnBlocks` on list change, batch reactive updates in `staging.svelte.ts`, group `treeRows` in O(N), and replace backtracking globs with a linear matcher."] },
+  { part: "speed", id: "C191", sev: "medium", how: "Read in code", size: "S",
+    t: "JobsDrawer auto-scroll/proxy/Intl/poll bugs; spurious refsRevision bump; deep $state proxies; ModelStage.wake() & swipe overdraw; sameData on arrays",
+    where: "src/lib/components/jobs/JobsDrawer.svelte:17,81,88-93,139,240-241; session.svelte.ts:162-167; edits.svelte.ts:56-59; center.svelte.ts:10; navigation.svelte.ts:42; shown.svelte.ts:14; model/stage.ts:173-177,493-519,758-766; util.ts:10",
+    what: ["`JobsDrawer` breaks auto-scroll at log cap, deep-proxies logs, allocates `Intl` per row & overlaps polls; `RepoSession.present` bumps `refsRevision` spuriously; 4 stores use deep `$state`; `ModelStage.wake()` omits `&& this.active` and `swipe` overdraws; `sameData` calls `Object.keys` on arrays."],
+    fix: ["Use `$state.raw`, cached formatter & serialized poll in `JobsDrawer`, gate `refsRevision`, guard `wake()` with `this.active`, clip swipe pass, and add an `Array.isArray` fast path in `sameData`."] },
+  { part: "speed", id: "C192", sev: "medium", how: "Read in code", size: "S",
+    t: "pnpm e2e builds the app twice + 25+ fixed waitForTimeout sleeps; site/ fetches GitHub releases twice unpaginated",
+    where: "package.json:15; e2e/updater-build.ts:31-42; site/src/routes/+layout.server.ts:8; site/src/routes/changelog/+page.server.ts:13-15",
+    what: ["`pnpm e2e` rebuilds the app separately for the updater test instead of reusing one build artifact, and specs rely on 25+ fixed `waitForTimeout` sleeps. `site/` calls the unpaginated GitHub releases API separately in `+layout.server.ts` and `changelog/+page.server.ts`."],
+    fix: ["Reuse one build artifact across E2E specs, replace fixed sleeps with locator/condition waits, and share one paginated GitHub releases fetch in `site/`."] },
+
+  // ---- Architecture (C193-C197)
+  { part: "arch", id: "C193", sev: "medium", how: "Read in code", size: "M", q: true,
+    t: "Unity domain code leaks into gitgud-git and gitgud-media, while generic DataTables sits in gitgud-unity",
+    where: "crates/gitgud-git/src/{unity_meta.rs,unity_scan.rs,cache_bag.rs,repo.rs}; crates/gitgud-media/src/preview.rs; crates/gitgud-unity/src/model/data.rs",
+    what: ["`gitgud-git` owns `unity_meta.rs`, `unity_scan.rs`, `CacheBag::get_unity`, and `Repo::TreeGuids`; `gitgud-media` owns `preview::unity_asset_info` and imports `extension_lower`; generic CSV/table code sits inside `gitgud-unity`."],
+    fix: ["Move `extension_lower` and `unity_asset_info` to their proper crates, and either extract a tiny `gitgud-unity-meta` crate or keep `unity_meta` in `gitgud-git` and document the boundary honestly. See question 3."] },
+  { part: "arch", id: "C194", sev: "medium", how: "Read in code", size: "M",
+    t: "Cargo workspace manifest & dependency hygiene (missing workspace deps, mobile crate-types, specta, symphonia/all, dual HTTP)",
+    where: "Cargo.toml; crates/{gitgud-unity,gitgud-git,gitgud-media}/Cargo.toml; src-tauri/Cargo.toml:10",
+    what: ["Root `Cargo.toml` lacks `[workspace.package]`/`[workspace.dependencies]`; `gitgud-unity` duplicates `tempfile`; `src-tauri/Cargo.toml` compiles mobile `staticlib`/`cdylib` on Windows; `specta-typescript` sits in prod deps; `gitgud-git` pulls `specta` unconditionally; `symphonia/all` is enabled for 7 routed formats; workspace carries both `ureq` and `reqwest`."],
+    fix: ["Centralize versions in `[workspace.package]`/`[workspace.dependencies]`, drop mobile `crate-type`s, gate `specta`/`specta-typescript`, narrow `symphonia` to the 7 supported formats, and deduplicate `tempfile`."] },
+  { part: "arch", id: "C195", sev: "medium", how: "Read in code", size: "S",
+    t: "JobError is only wired on 8 commands, losing failed-job links in UI banners",
+    where: "src-tauri/src/lib.rs:58-78; src-tauri/src/commands/mod.rs:1-15",
+    what: ["`clone_repo`, `fetch_many`, `lfs_partial_plan`, `update_install`, `BranchOp::DeleteRemote`, and `session_cmd!` writes bypass `JobError`, so error banners can't jump to the failed job log in `JobsDrawer`."],
+    fix: ["Route job-backed commands through a shared `JobError` wrapper so `Failure.job` is always populated."] },
+  { part: "arch", id: "C196", sev: "low", how: "Read in code", size: "S",
+    t: "Session 216-method god facade, ProposedMessages English-string coupling, actions.svelte.ts spread footgun & remote delete on session.task",
+    where: "crates/gitgud-core/src/session/mod.rs; src/lib/repo/{proposedMessages,actions,actions/branching}.svelte.ts:28,253",
+    what: ["`Session` exposes 216 methods across 16 flat fields; `ProposedMessages` parses Rust's English op-log string; spreading getter objects in `actions.svelte.ts` eagerly triggers getters; `branching.svelte.ts:253` runs remote branch delete on `session.task` instead of `session.network`."],
+    fix: ["Send a structured flag instead of matching English text, return a getter-safe facade from `actions.svelte.ts`, move remote branch delete to `session.network`, and group `Session` handles incrementally."] },
+  { part: "arch", id: "C197", sev: "low", how: "Read in code", size: "L", q: true,
+    t: "Oversized modules combining multiple responsibilities (793–1,035 prod LOC)",
+    where: "oplog/mod.rs (1,035), model/prefab.rs (1,008), jobs/mod.rs (960), library/mod.rs (938), unity_merge/engine.rs (870), proposals/mod.rs (844), model/stage.ts (793)",
+    what: ["Each file mixes 2–3 concerns (storage, policy, orchestration/rendering), making changes harder to review and test in isolation."],
+    fix: ["Keep existing files unsplit per rule B1 unless a fix naturally calls for it, or schedule a dedicated split pass. See question 6."] },
+
+  // ---- Duplicates (C145 re-eval + C198-C199)
+  { part: "dup", id: "C145", sev: "low", how: "Read in code", size: "M", reeval: true,
+    t: "Five Unity YAML document splitters and three body parsers (re-evaluated from CR2)",
+    where: "crates/gitgud-unity/src/{unity_yaml.rs,unity_merge/tree.rs,model/yaml.rs,model/mesh_asset.rs,partial_lfs/project.rs,yaml_text.rs}",
+    what: ["Do not merge `model/yaml.rs` (`yaml-rust2`) with `unity_merge/tree.rs` — their allocation and round-trip goals differ. Instead, five separate splitters and duplicated entry helpers can be consolidated cleanly."],
+    fix: ["Add one zero-copy `split_unity_docs` helper, move `split_entry`/`looks_like_entry` into `yaml_text.rs`, and switch `partial_lfs/project.rs` to `yaml_load::load_yaml` (~120–150 lines removed, fixing `unity_yaml.rs:431` and `project.rs:38`)."] },
+  { part: "dup", id: "C198", sev: "low", how: "Read in code", size: "S",
+    t: "Rust & build-script duplication (3 rev resolvers, CLI/MCP open, stash/write, bindings scanner, changelog & release checks)",
+    where: "crates/gitgud-git/src/{cli.rs:329,diff.rs:249,ops.rs:297}; crates/gitgud-cli/src/{main.rs:344-345,mcp.rs:35-41}; session/changes.rs:66-85; src-tauri/src/bindings.rs:157-161,397-477; site/src/lib/release.ts; scripts/release/{changelog,devBuild,release}.ts",
+    what: ["Three revision-resolution helpers; duplicated repo-open logic in `gitgud-cli`; `stash_files` duplicating `write_files`; `bindings.rs` string-literal scanner gap & mirrored `EXTRA_PHASED_ROOTS`; `site/src/lib/release.ts` duplicating `scripts/release/changelog.ts`; `devBuild.ts`/`release.ts` duplicating preflight checks while omitting `pnpm coverage` and `site` checks."],
+    fix: ["Consolidate each pair into one shared helper."] },
+  { part: "dup", id: "C199", sev: "low", how: "Read in code", size: "S",
+    t: "Frontend helper duplication (withAbort/raceAbort, rootKey/pathKey, checkResult, midCut/middleTruncate, filterKey/openKeys)",
+    where: "src/lib/lfs/clay.ts:57-77 vs model/shared.ts:7-27; vitals/traffic.ts:6 vs library/filter.ts:26; propertyTable.svelte.ts:156-168; graph/labels.ts:24-30 vs text.ts:38-45; WorkingCopy / RevisionDetail / StatusList",
+    what: ["Five small utilities are copied across modules: `withAbort` vs `raceAbort`, `rootKey` vs `pathKey`, `checkResult` vs `whileFreshAfter`, `midCut` vs `middleTruncate`, and `filterKey`/`openKeys` across `WorkingCopy`, `RevisionDetail`, and `StatusList`."],
+    fix: ["Export one canonical helper for each duplicated utility and delete the extra copies."] },
+];
+
+const $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)];
+const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const rich = (s) => esc(s).replace(/`([^`]+)`/g, "<code>$1</code>");
+const cap = (s) => s[0].toUpperCase() + s.slice(1);
+
+for (const f of FINDINGS) {
+  const el = document.createElement("details");
+  el.className = "f c";
+  el.id = f.id;
+  el.dataset.sev = f.sev;
+  el.dataset.part = f.part;
+  el.innerHTML = `<summary><span class="id">${f.id}</span><span class="ct">${rich(f.t)}</span><span class="tag s-${f.sev}">${cap(f.sev)}</span><span class="tag ${f.how === "Read in code" ? "t-read" : "t-ran"}">${f.how}</span><span class="tag t-size" title="Size of the fix">${f.size}</span>${f.q ? `<span class="tag t-q">Question</span>` : ""}${f.reeval ? `<span class="tag t-pick">Re-evaluated</span>` : ""}</summary>
+    <div class="cb"><p class="where">${esc(f.where)}</p>
+    ${(f.what ?? []).map((p) => `<p>${rich(p)}</p>`).join("")}
+    ${f.list ? `<ul class="l">${f.list.map((p) => `<li>${rich(p)}</li>`).join("")}</ul>` : ""}
+    ${f.code ? `<pre><code>${esc(f.code)}</code></pre>` : ""}
+    ${f.ran ? `<p><b class="ran">${f.how}:</b> ${rich(f.ran)}</p>` : ""}
+    ${f.fix.map((p, i) => `<p>${i ? "" : "<b>Fix:</b> "}${rich(p)}</p>`).join("")}
+    <span class="vote" role="group" aria-label="Your call on ${f.id}" data-id="${f.id}"><button data-v="fix">Fix</button><button data-v="skip">Skip</button></span></div>`;
+  const part = $(`#${f.part}`);
+  const after = part.querySelector(".f:not(details)");
+  if (after && f.part !== "speed") part.insertBefore(el, after);
+  else part.append(el);
+}
+
+const KEY = "gitgud-code-review-3";
+let calls = {};
+let activeCat = "all";
+let highOnly = false;
+try { calls = JSON.parse(localStorage.getItem(KEY)) || {}; } catch {}
+
+const applyFilters = () => {
+  let shown = 0;
+  for (const el of $$("details.c")) {
+    const matchCat = activeCat === "all" || el.dataset.part === activeCat;
+    const matchSev = !highOnly || el.dataset.sev === "high";
+    el.hidden = !(matchCat && matchSev);
+    if (!el.hidden) shown++;
+  }
+  $("#cnt").textContent = `${shown} shown`;
+};
+
+const paint = () => {
+  for (const v of $$(".vote")) for (const b of v.children) b.setAttribute("aria-pressed", calls[v.dataset.id] === b.dataset.v);
+  const n = Object.keys(calls).length;
+  $("#copy").textContent = n ? `Copy my calls (${n})` : "Copy my calls";
+};
+
+const openTarget = () => {
+  const el = document.getElementById(location.hash.slice(1));
+  if (el?.matches("details")) { el.hidden = false; el.open = true; el.scrollIntoView(); }
+};
+
+addEventListener("hashchange", openTarget);
+document.addEventListener("click", (ev) => {
+  const catBtn = ev.target.closest("button[data-cat]");
+  if (catBtn) {
+    activeCat = catBtn.dataset.cat;
+    for (const b of $$("button[data-cat]")) b.setAttribute("aria-pressed", b === catBtn);
+    applyFilters();
+    return;
+  }
+  const b = ev.target.closest(".vote button");
+  if (!b) return;
+  const id = b.parentElement.dataset.id;
+  if (calls[id] === b.dataset.v) delete calls[id]; else calls[id] = b.dataset.v;
+  try { localStorage.setItem(KEY, JSON.stringify(calls)); } catch {}
+  paint();
+});
+
+$("#hi").addEventListener("click", (ev) => {
+  highOnly = !highOnly;
+  ev.target.setAttribute("aria-pressed", highOnly);
+  applyFilters();
+});
+
+$("#all").addEventListener("click", (ev) => {
+  const on = ev.target.getAttribute("aria-pressed") !== "true";
+  ev.target.setAttribute("aria-pressed", on);
+  for (const d of $$("details.c")) if (!d.hidden) d.open = on;
+});
+
+$("#copy").addEventListener("click", async () => {
+  const text = $$(".vote").map((v) => v.dataset.id).filter((id) => calls[id]).map((id) => `${id} ${calls[id]}`).join(", ");
+  if (!text) { $("#copy").textContent = "Nothing picked yet"; setTimeout(paint, 1500); return; }
+  try { await navigator.clipboard.writeText(text); $("#copy").textContent = "Copied"; } catch { prompt("Copy this:", text); }
+  setTimeout(paint, 1500);
+});
+
+paint();
+applyFilters();
+openTarget();
+</script>
+</html>

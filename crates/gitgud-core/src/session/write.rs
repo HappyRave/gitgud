@@ -20,6 +20,14 @@ pub(super) enum RefreshKind {
     RefsOnly,
 }
 
+/// Which work-tree/index paths an exclusive operation changed.
+/// Only explicit [`Touched::None`] allows reusing a cached status when rules/HEAD match.
+pub(super) enum Touched {
+    None,
+    Paths(Vec<String>),
+    Unknown,
+}
+
 impl Session {
     /// Re-reads a repository after something changed it. The graph is rebuilt only
     /// when a ref or HEAD moved, the working copy turned clean or dirty, or the
@@ -173,7 +181,12 @@ impl Session {
         title: &str,
         f: impl FnOnce(&OpenRepo, &GitCli) -> Result<A, Error>,
     ) -> Result<Opened, Error> {
-        self.write_with_paths(id, title, |open, git| Ok((f(open, git)?, Vec::new())))
+        let started = Instant::now();
+        let action = self.exclusive_job(id, title, false, |open, git| {
+            Ok((f(open, git)?, Touched::Unknown))
+        })?;
+        self.record_timing(action.as_ref(), started);
+        self.refresh(id)
     }
 
     /// As [`Session::write_with`], `f` also naming the paths it wrote.
@@ -184,7 +197,10 @@ impl Session {
         f: impl FnOnce(&OpenRepo, &GitCli) -> Result<(A, Vec<String>), Error>,
     ) -> Result<Opened, Error> {
         let started = Instant::now();
-        let action = self.exclusive_job(id, title, false, f)?;
+        let action = self.exclusive_job(id, title, false, |open, git| {
+            let (value, paths) = f(open, git)?;
+            Ok((value, Touched::Paths(paths)))
+        })?;
         self.record_timing(action.as_ref(), started);
         self.refresh(id)
     }
@@ -240,6 +256,7 @@ impl Session {
 
     /// Runs `f` as the only write on repo `id`, with its watcher paused, as a
     /// write job called `title` (or part of the job this thread already runs).
+    /// Drops the cached status unless callers use [`Session::exclusive_no_files`].
     pub(super) fn exclusive<T>(
         &self,
         id: u32,
@@ -247,18 +264,32 @@ impl Session {
         f: impl FnOnce(&OpenRepo, &GitCli) -> Result<T, Error>,
     ) -> Result<T, Error> {
         self.exclusive_job(id, title, false, |open, git| {
-            Ok((f(open, git)?, Vec::new()))
+            Ok((f(open, git)?, Touched::Unknown))
         })
     }
 
-    /// As [`Session::exclusive`], for work nobody asked for (a background job).
-    pub(super) fn exclusive_background<T>(
+    /// As [`Session::exclusive`], for metadata-only operations that touch no worktree/index files.
+    pub(super) fn exclusive_no_files<T>(
         &self,
         id: u32,
         title: &str,
         f: impl FnOnce(&OpenRepo, &GitCli) -> Result<T, Error>,
     ) -> Result<T, Error> {
-        self.exclusive_job(id, title, true, |open, git| Ok((f(open, git)?, Vec::new())))
+        self.exclusive_job(id, title, false, |open, git| {
+            Ok((f(open, git)?, Touched::None))
+        })
+    }
+
+    /// As [`Session::exclusive_no_files`], for background metadata-only work.
+    pub(super) fn exclusive_background_no_files<T>(
+        &self,
+        id: u32,
+        title: &str,
+        f: impl FnOnce(&OpenRepo, &GitCli) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        self.exclusive_job(id, title, true, |open, git| {
+            Ok((f(open, git)?, Touched::None))
+        })
     }
 
     /// Whether a write is under way in an open repo.
@@ -286,7 +317,7 @@ impl Session {
         id: u32,
         title: &str,
         background: bool,
-        f: impl FnOnce(&OpenRepo, &GitCli) -> Result<(T, Vec<String>), Error>,
+        f: impl FnOnce(&OpenRepo, &GitCli) -> Result<(T, Touched), Error>,
     ) -> Result<T, Error> {
         if jobs::current().is_some() {
             return self.exclusive_inner(id, f);
@@ -307,11 +338,11 @@ impl Session {
     fn exclusive_inner<T>(
         &self,
         id: u32,
-        f: impl FnOnce(&OpenRepo, &GitCli) -> Result<(T, Vec<String>), Error>,
+        f: impl FnOnce(&OpenRepo, &GitCli) -> Result<(T, Touched), Error>,
     ) -> Result<T, Error> {
         let slot = self.get(id)?.slot;
         let git = self.git()?;
-        let _one_writer = lock(&slot.folder.writing);
+        let one_writer = lock(&slot.folder.writing);
         let open = self.get(id)?;
         let (dirty, _paused) = slot.watch(|w| (w.dirty(), w.pause())).unzip();
         let key_before = status_key(&open.repo);
@@ -324,36 +355,41 @@ impl Session {
             None
         };
         let (mut invalidate, enter_epoch) = InvalidateOnDrop::new(&slot.status, dirty.clone());
-        let (value, mut touched) = f(&open, &git).inspect_err(|_| {
+        let (value, touched) = f(&open, &git).inspect_err(|_| {
             // git moved something before failing: the view has to look. Changed files
             // are reported by the watcher itself.
             if status_key(&open.repo) != key_before {
                 slot.report_change();
             }
         })?;
-        // A write that names no files (a branch, a tag, config) keeps the list when it
-        // moved nothing status depends on; edits made meanwhile are patched in.
-        let touched_nothing = touched.is_empty();
-        if let (Some(mut cached), Some(dirty_arc)) = (prev_cache, dirty)
-            && (!touched_nothing
-                || (status_key(&open.repo) == key_before
-                    && status_rules_stamp(&open.repo) == rules_before))
-            && let Some(seen_epoch) = add_edits_since(&mut touched, &dirty_arc, enter_epoch)
-            && touched.len() <= watch::MAX_PATCH_PATHS
-            && touched.iter().all(|p| watch::is_incremental_path(p))
+        let mut refresh_stats = None;
+        let candidate = match touched {
+            Touched::Unknown => None,
+            Touched::Paths(paths) if paths.is_empty() => None,
+            Touched::None => (status_key(&open.repo) == key_before
+                && status_rules_stamp(&open.repo) == rules_before)
+                .then_some(Vec::new()),
+            Touched::Paths(paths) => Some(paths),
+        };
+        if let (Some(mut cached), Some(dirty_arc), Some(mut patched_paths)) =
+            (prev_cache, dirty, candidate)
+            && let Some(seen_epoch) = add_edits_since(&mut patched_paths, &dirty_arc, enter_epoch)
+            && patched_paths.len() <= watch::MAX_PATCH_PATHS
+            && patched_paths.iter().all(|p| watch::is_incremental_path(p))
         {
             open.repo.invalidate_index_cache();
             let key_after = status_key(&open.repo);
             // An empty pathspec would scan everything: nothing to patch then.
-            let patched = if touched.is_empty() {
+            let patched = if patched_paths.is_empty() {
                 Some(false)
             } else {
-                open.repo.status_entries_of_checked(&touched).ok().map(
-                    |(fresh, has_stale_stats)| {
-                        patch_status_entries(&mut cached.status.entries, &touched, fresh);
+                open.repo
+                    .status_entries_of_checked(&patched_paths)
+                    .ok()
+                    .map(|(fresh, has_stale_stats)| {
+                        patch_status_entries(&mut cached.status.entries, &patched_paths, fresh);
                         has_stale_stats
-                    },
-                )
+                    })
             };
             if key_after.same_head(&cached.key)
                 && let Some(has_stale_stats) = patched
@@ -368,10 +404,16 @@ impl Session {
                     *lock(&slot.status) = Some(cached);
                     invalidate.disarm();
                     if has_stale_stats {
-                        self.maybe_refresh_index_stats(&open, dirty_arc, exit_epoch, key_after);
+                        refresh_stats = Some((open.clone(), dirty_arc, exit_epoch, key_after));
                     }
                 }
             }
+        }
+        drop(invalidate);
+        drop(_paused);
+        drop(one_writer);
+        if let Some((open, dirty_arc, exit_epoch, key_after)) = refresh_stats {
+            self.maybe_refresh_index_stats(&open, dirty_arc, exit_epoch, key_after);
         }
         Ok(value)
     }

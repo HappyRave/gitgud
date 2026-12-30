@@ -72,11 +72,13 @@ impl OpLog {
             self.save(&entries)?;
             self.remove_unnamed(pruned.iter().flat_map(Entry::files), &entries);
         }
-        let synced = Snapshots::sync_kept(repo, git, &all_kept_snapshot_trees(repo, &entries)?)?;
+        let synced = Snapshots::sync_kept(repo, git, &kept_for_sync(repo, &entries)?)?;
+        let stats = self.compute_stats(repo, &entries, keep_min, max_age_secs);
+        drop(_one_gitgud);
         if changed || synced {
             let _ = git.run(repo.root(), &["gc", "--auto"], None);
         }
-        Ok(self.compute_stats(repo, &entries, keep_min, max_age_secs))
+        Ok(stats)
     }
 
     fn compute_stats(
@@ -133,7 +135,7 @@ fn snapshot_trees_in_log(git_dir: &Path) -> Result<Vec<String>, Error> {
     let dir = git_dir.join("gitgud").join("oplog");
     let pending = load_pending(&dir.join(PENDING))?;
     let mut entries = load_entries(&dir.join("log.json"))?;
-    entries.extend(pending);
+    entries.extend(pending.map(|p| p.entry));
     Ok(kept_snapshot_trees(&entries))
 }
 
@@ -148,6 +150,15 @@ pub(super) fn kept_snapshot_trees(entries: &[Entry]) -> Vec<String> {
         }
     }
     kept
+}
+
+pub(super) fn kept_for_sync(repo: &Repo, entries: &[Entry]) -> Result<Vec<String>, Error> {
+    let gix_repo = repo.gix();
+    if folder_key(gix_repo.common_dir()) == folder_key(gix_repo.git_dir()) {
+        all_kept_snapshot_trees(repo, entries)
+    } else {
+        Ok(kept_snapshot_trees(entries))
+    }
 }
 
 pub(super) fn all_kept_snapshot_trees(
@@ -167,6 +178,14 @@ pub(super) fn all_kept_snapshot_trees(
             let entry = entry.map_err(read_err)?;
             let dir = entry.path();
             if dir.is_dir() && folder_key(&dir) != current_git_dir {
+                let wt_ref = crate::snapshot::snapshot_ref_for_dir(common_dir, &dir);
+                if gix_repo
+                    .try_find_reference(wt_ref.as_str())
+                    .map_err(read_err)?
+                    .is_some()
+                {
+                    continue;
+                }
                 all_kept.extend(snapshot_trees_in_log(&dir)?);
             }
         }

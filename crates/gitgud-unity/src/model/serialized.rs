@@ -481,8 +481,8 @@ impl<'b> SerializedFile<'b> {
             .saturating_add(object.size)
             .min(self.bytes.len());
         let mut r = Reader {
-            bytes: &self.bytes[..end],
-            pos: object.start,
+            bytes: &self.bytes[object.start..end],
+            pos: 0,
             big: self.big,
         };
         read_node(&mut r, ty, 0)
@@ -666,7 +666,7 @@ fn bulk_numbers(r: &mut Reader<'_>, ty: &str, n: usize) -> Result<Value, Error> 
                     u64::from_be_bytes(b)
                 } else {
                     u64::from_le_bytes(b)
-                } as i64) as f32
+                }) as f32
             }))
         }
         "double" => out.extend(raw.as_chunks::<8>().0.iter().map(|&b| {

@@ -4,14 +4,59 @@ use std::path::PathBuf;
 use gix::object::tree::EntryKind;
 
 use crate::cli::GitCli;
-use crate::paths::{is_repo_path, symlink_git_bytes};
+use crate::file_lock::FileLock;
+use crate::paths::{folder_key, is_repo_path, symlink_git_bytes};
 use crate::repo::{Error, Repo, read_err};
 
 const MAX_SCOPED_DIRTY: usize = 500;
+const WORKTREE_SNAPSHOT_PREFIX: &str = "refs/gitgud/worktrees/";
 
-/// The private ref that keeps every snapshot's content reachable, so `git gc`
+/// The private ref that keeps the main worktree's snapshots reachable, so `git gc`
 /// never prunes something an undo still needs.
 pub const SNAPSHOT_REF: &str = "refs/gitgud/snapshots";
+
+/// Snapshot ref for `repo`: [`SNAPSHOT_REF`] on the main worktree, or a dedicated ref
+/// under `refs/gitgud/worktrees/` on linked worktrees so concurrent worktrees never clash.
+#[must_use]
+pub fn snapshot_ref(repo: &Repo) -> String {
+    let gix_repo = repo.gix();
+    snapshot_ref_for_dir(gix_repo.common_dir(), gix_repo.git_dir())
+}
+
+pub(crate) fn snapshot_ref_for_dir(
+    common_dir: &std::path::Path,
+    git_dir: &std::path::Path,
+) -> String {
+    if folder_key(common_dir) == folder_key(git_dir) {
+        return SNAPSHOT_REF.to_owned();
+    }
+    let name = git_dir.file_name().unwrap_or_default().to_string_lossy();
+    let encoded = encode_worktree_ref_segment(&name);
+    format!("{WORKTREE_SNAPSHOT_PREFIX}{encoded}/snapshots")
+}
+
+fn encode_worktree_ref_segment(name: &str) -> String {
+    let mut out = String::with_capacity(name.len());
+    for &b in name.as_bytes() {
+        if b.is_ascii_alphanumeric() || b == b'-' {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("_{b:02x}"));
+        }
+    }
+    if out.is_empty() {
+        "_empty".to_owned()
+    } else {
+        out
+    }
+}
+
+fn snapshot_lock(repo: &Repo) -> Result<FileLock, Error> {
+    FileLock::acquire(
+        &repo.gix().git_dir().join("gitgud").join("snapshots.lock"),
+        "another gitgud is updating snapshots in this repository; try again",
+    )
+}
 
 /// Records the whole work tree (tracked and untracked files, not ignored ones)
 /// as a git tree, without touching the real index (spec §3.3, spike 4.8).
@@ -79,15 +124,15 @@ impl Snapshots {
             return self.take(repo, git, &[]);
         }
         let gix_repo = repo.gix();
+        let path_set: HashSet<&str> = paths.iter().map(String::as_str).collect();
         let Ok(head_tree) = gix_repo.head_tree() else {
-            return self.take(repo, git, &[]);
+            let ignored = ignored_files(repo, &path_set, &[])?;
+            return self.take(repo, git, &ignored);
         };
         let head_tree_id = head_tree.id;
         if paths.is_empty() {
             return pin_tree(repo, head_tree_id);
         }
-
-        let path_set: HashSet<&str> = paths.iter().map(String::as_str).collect();
         let status = if path_set.len() <= 64 {
             let unique: Vec<String> = path_set.iter().map(|p| (*p).to_owned()).collect();
             repo.status_of(&unique)?
@@ -124,6 +169,14 @@ impl Snapshots {
                 }
                 Err(_) => return take_all(),
             };
+            let head_kind = head_tree
+                .lookup_entry_by_path(path)
+                .ok()
+                .flatten()
+                .map(|e| e.mode().kind());
+            if head_kind == Some(EntryKind::Commit) {
+                return take_all();
+            }
             let ft = meta.file_type();
             if ft.is_symlink() {
                 let Ok(target) = std::fs::read_link(&abs) else {
@@ -131,7 +184,7 @@ impl Snapshots {
                 };
                 to_symlink.push((path, symlink_git_bytes(&target)));
             } else if ft.is_file() {
-                if path.contains(['\n', '\r', '"']) {
+                if head_kind == Some(EntryKind::Link) || path.contains(['\n', '\r', '"', '\\']) {
                     return take_all();
                 }
                 let kind = file_entry_kind(&meta, &head_tree, path);
@@ -181,14 +234,17 @@ impl Snapshots {
         pin_tree(repo, tree_id)
     }
 
-    /// Rewrites [`SNAPSHOT_REF`] so only trees in `kept_trees` remain reachable,
-    /// allowing `git gc` to collect expired snapshot trees and commits.
-    /// Returns `true` when [`SNAPSHOT_REF`] was updated or deleted.
+    /// Rewrites [`snapshot_ref`] for `repo` so only trees in `kept_trees` remain reachable,
+    /// allowing `git gc` to collect expired snapshot trees and commits. On the main worktree,
+    /// also deletes orphaned per-worktree refs for worktrees removed from disk.
+    /// Returns `true` when any snapshot ref was updated or deleted.
     ///
     /// # Errors
     /// [`Error::Command`] or [`Error::Read`] when updating git objects/refs fails.
     pub fn sync_kept(repo: &Repo, git: &GitCli, kept_trees: &[String]) -> Result<bool, Error> {
+        let _lock = snapshot_lock(repo)?;
         let gix_repo = repo.gix();
+        let ref_name = snapshot_ref(repo);
         let mut distinct = BTreeSet::new();
         for hex in kept_trees {
             let Ok(oid) = gix::ObjectId::from_hex(hex.as_bytes()) else {
@@ -199,64 +255,67 @@ impl Snapshots {
             }
         }
 
-        let log_path = gix_repo.common_dir().join("logs").join(SNAPSHOT_REF);
+        let log_path = gix_repo.common_dir().join("logs").join(&ref_name);
         let existing = gix_repo
-            .try_find_reference(SNAPSHOT_REF)
+            .try_find_reference(ref_name.as_str())
             .map_err(read_err)?
             .and_then(|r| r.target().try_id().map(ToOwned::to_owned));
 
+        let mut changed = false;
         if distinct.is_empty() {
-            let Some(_) = existing else {
-                let _ = std::fs::remove_file(&log_path);
-                return Ok(false);
-            };
-            git.run(repo.root(), &["update-ref", "-d", SNAPSHOT_REF], None)?;
+            if existing.is_some() {
+                git.run(repo.root(), &["update-ref", "-d", ref_name.as_str()], None)?;
+                changed = true;
+            }
             let _ = std::fs::remove_file(&log_path);
-            return Ok(true);
-        }
+        } else {
+            let mut tree_entries = String::new();
+            for oid in &distinct {
+                tree_entries.push_str(&format!("040000 tree {oid}\t{oid}\n"));
+            }
+            let root_tree = git
+                .run(repo.root(), &["mktree"], Some(tree_entries.as_bytes()))?
+                .trim()
+                .to_owned();
 
-        let mut tree_entries = String::new();
-        for oid in &distinct {
-            tree_entries.push_str(&format!("040000 tree {oid}\t{oid}\n"));
-        }
-        let root_tree = git
-            .run(repo.root(), &["mktree"], Some(tree_entries.as_bytes()))?
-            .trim()
-            .to_owned();
-
-        if let Some(tip) = existing
-            && let Ok(commit) = gix_repo.find_commit(tip)
-            && commit.parent_ids().next().is_none()
-            && commit.tree_id().ok().map(|id| id.to_string()).as_deref() == Some(root_tree.as_str())
-        {
+            let already = existing
+                .and_then(|tip| gix_repo.find_commit(tip).ok())
+                .is_some_and(|commit| {
+                    commit.parent_ids().next().is_none()
+                        && commit.tree_id().ok().map(|id| id.to_string()).as_deref()
+                            == Some(root_tree.as_str())
+                });
+            if !already {
+                let commit = git
+                    .run(
+                        repo.root(),
+                        &[
+                            "-c",
+                            "user.name=gitgud",
+                            "-c",
+                            "user.email=snapshots@gitgud.invalid",
+                            "commit-tree",
+                            root_tree.as_str(),
+                            "-m",
+                            "gitgud snapshots",
+                        ],
+                        None,
+                    )?
+                    .trim()
+                    .to_owned();
+                git.run(
+                    repo.root(),
+                    &["update-ref", ref_name.as_str(), commit.as_str()],
+                    None,
+                )?;
+                changed = true;
+            }
             let _ = std::fs::remove_file(&log_path);
-            return Ok(false);
         }
-
-        let commit = git
-            .run(
-                repo.root(),
-                &[
-                    "-c",
-                    "user.name=gitgud",
-                    "-c",
-                    "user.email=snapshots@gitgud.invalid",
-                    "commit-tree",
-                    root_tree.as_str(),
-                    "-m",
-                    "gitgud snapshots",
-                ],
-                None,
-            )?
-            .trim()
-            .to_owned();
-        git.run(
-            repo.root(),
-            &["update-ref", SNAPSHOT_REF, commit.as_str()],
-            None,
-        )?;
-        let _ = std::fs::remove_file(&log_path);
-        Ok(true)
+        if ref_name == SNAPSHOT_REF {
+            changed |= prune_gone_worktree_refs(repo, git)?;
+        }
+        Ok(changed)
     }
 }
 
@@ -317,12 +376,55 @@ fn file_entry_kind(meta: &std::fs::Metadata, head_tree: &gix::Tree<'_>, path: &s
     }
 }
 
-fn pin_tree(repo: &Repo, tree: gix::ObjectId) -> Result<String, Error> {
+fn prune_gone_worktree_refs(repo: &Repo, git: &GitCli) -> Result<bool, Error> {
     let gix_repo = repo.gix();
+    let common_dir = gix_repo.common_dir();
+    let worktrees_dir = common_dir.join("worktrees");
+    let mut live = HashSet::new();
+    if worktrees_dir.is_dir() {
+        for entry in std::fs::read_dir(&worktrees_dir).map_err(read_err)? {
+            let entry = entry.map_err(read_err)?;
+            if entry.path().is_dir() {
+                live.insert(encode_worktree_ref_segment(
+                    &entry.file_name().to_string_lossy(),
+                ));
+            }
+        }
+    }
+    let out = git.run(
+        repo.root(),
+        &[
+            "for-each-ref",
+            "--format=%(refname)",
+            WORKTREE_SNAPSHOT_PREFIX,
+        ],
+        None,
+    )?;
+    let mut removed = false;
+    for full in out.lines().map(str::trim).filter(|l| !l.is_empty()) {
+        let Some(rest) = full.strip_prefix(WORKTREE_SNAPSHOT_PREFIX) else {
+            continue;
+        };
+        let Some(segment) = rest.strip_suffix("/snapshots") else {
+            continue;
+        };
+        if !live.contains(segment) {
+            git.run(repo.root(), &["update-ref", "-d", full], None)?;
+            let _ = std::fs::remove_file(common_dir.join("logs").join(full));
+            removed = true;
+        }
+    }
+    Ok(removed)
+}
+
+fn pin_tree(repo: &Repo, tree: gix::ObjectId) -> Result<String, Error> {
+    let _lock = snapshot_lock(repo)?;
+    let gix_repo = repo.gix();
+    let ref_name = snapshot_ref(repo);
     let tree_hex = tree.to_string();
     for attempt in 0..3 {
         let previous = gix_repo
-            .try_find_reference(SNAPSHOT_REF)
+            .try_find_reference(ref_name.as_str())
             .map_err(read_err)?
             .and_then(|r| r.target().try_id().map(ToOwned::to_owned));
         if let Some(prev_id) = previous
@@ -337,7 +439,14 @@ fn pin_tree(repo: &Repo, tree: gix::ObjectId) -> Result<String, Error> {
             email: "snapshots@gitgud.invalid".into(),
             time: &time,
         };
-        match gix_repo.commit_as(sig, sig, SNAPSHOT_REF, "gitgud snapshot", tree, previous) {
+        match gix_repo.commit_as(
+            sig,
+            sig,
+            ref_name.as_str(),
+            "gitgud snapshot",
+            tree,
+            previous,
+        ) {
             Ok(_) => return Ok(tree_hex),
             Err(_) if attempt < 2 => {
                 std::thread::sleep(std::time::Duration::from_millis(10));
@@ -346,4 +455,69 @@ fn pin_tree(repo: &Repo, tree: gix::ObjectId) -> Result<String, Error> {
         }
     }
     Ok(tree_hex)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn linked_worktree_snapshots_are_isolated_and_pruned_when_removed() {
+        let main = crate::testing::TestRepo::init();
+        main.write("a.txt", "v1\n").commit_all("init");
+        let wt_parent = tempfile::tempdir().unwrap();
+        let wt_dir = wt_parent.path().join("wt1");
+        main.git(&["worktree", "add", "-b", "wt1", wt_dir.to_str().unwrap()]);
+        std::fs::write(wt_dir.join("a.txt"), "wt edit\n").unwrap();
+
+        let main_repo = crate::repo::open(main.path()).unwrap();
+        let wt_repo = crate::repo::open(&wt_dir).unwrap();
+        let git = crate::testing::cli();
+
+        assert_eq!(snapshot_ref(&main_repo), SNAPSHOT_REF);
+        let wt_ref = snapshot_ref(&wt_repo);
+        assert!(wt_ref.starts_with(WORKTREE_SNAPSHOT_PREFIX), "{wt_ref}");
+
+        let tree = Snapshots::for_repo(&wt_repo)
+            .take_scoped(&wt_repo, &git, &["a.txt".to_owned()])
+            .unwrap();
+        assert!(
+            wt_repo
+                .gix()
+                .try_find_reference(wt_ref.as_str())
+                .unwrap()
+                .is_some()
+        );
+
+        crate::oplog::OpLog::for_repo(&main_repo)
+            .prune_now(&main_repo, &git, 0, 0)
+            .unwrap();
+        assert!(
+            wt_repo
+                .gix()
+                .try_find_reference(wt_ref.as_str())
+                .unwrap()
+                .is_some(),
+            "main prune must keep live linked worktree snapshot ref"
+        );
+        assert!(
+            main_repo
+                .gix()
+                .find_tree(gix::ObjectId::from_hex(tree.as_bytes()).unwrap())
+                .is_ok()
+        );
+
+        main.git(&["worktree", "remove", "--force", wt_dir.to_str().unwrap()]);
+        crate::oplog::OpLog::for_repo(&main_repo)
+            .prune_now(&main_repo, &git, 0, 0)
+            .unwrap();
+        assert!(
+            main_repo
+                .gix()
+                .try_find_reference(wt_ref.as_str())
+                .unwrap()
+                .is_none(),
+            "removed worktree snapshot ref should be pruned"
+        );
+    }
 }

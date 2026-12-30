@@ -9,6 +9,9 @@ use image_dds::{ImageFormat, Mipmaps, Quality, SurfaceRgba8};
 #[must_use]
 pub fn bc_dds(img: &RgbaImage, max: u32) -> Option<Vec<u8>> {
     let (w, h) = img.dimensions();
+    if w == 0 || h == 0 {
+        return None;
+    }
     let scale = if max == 0 {
         1.0
     } else {
@@ -24,7 +27,9 @@ pub fn bc_dds(img: &RgbaImage, max: u32) -> Option<Vec<u8>> {
     let img = if (tw, th) == (w, h) {
         imageops::flip_vertical(img)
     } else {
-        imageops::flip_vertical(&imageops::thumbnail(img, tw, th))
+        let mut shrunk = imageops::thumbnail(img, tw, th);
+        imageops::flip_vertical_in_place(&mut shrunk);
+        shrunk
     };
     let alpha = img.pixels().any(|p| p[3] < 255);
     let format = if alpha {

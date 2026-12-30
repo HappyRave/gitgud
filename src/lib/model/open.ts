@@ -80,6 +80,13 @@ export async function openSide(
       onProgress: progress.reporter(key(path)),
       signal,
     });
+    if (signal?.aborted) {
+      if (!info.key) {
+        const { disposeLoadedModel } = await import("./cache");
+        disposeLoadedModel(shared);
+      }
+      throw signal.reason ?? new DOMException("Aborted", "AbortError");
+    }
     return { model: { ...shared, root: cloneSkinned(shared.root), fromDisk: info.fromDisk }, error: null };
   } catch (e) {
     progress.report(key(path), { phase: "done" });

@@ -44,14 +44,21 @@ impl GitCli {
         }
     }
 
-    /// Cached `git lfs version` output (runs in the temp folder once per CLI instance
+    /// Cached `git lfs version` output (runs outside any repository
     /// so bloated per-repo `.git/config` files cannot slow it down).
     #[must_use]
     pub fn lfs_version(&self) -> Option<&str> {
         self.lfs_version
             .get_or_init(|| {
-                let temp = std::env::temp_dir();
-                let (code, out, _) = self.run_status(&temp, &["lfs", "version"], None).ok()?;
+                let (dir, ceiling) = no_repo_dir();
+                let (code, out, _) = self
+                    .run_status_env(
+                        &dir,
+                        &["lfs", "version"],
+                        None,
+                        &[("GIT_CEILING_DIRECTORIES", ceiling.as_os_str())],
+                    )
+                    .ok()?;
                 if code != 0 {
                     return None;
                 }
@@ -215,6 +222,20 @@ impl GitCli {
         ))
     }
 
+    /// Runs `git <args>` quietly outside any repository.
+    ///
+    /// # Errors
+    /// As [`GitCli::run`].
+    pub fn run_outside_repo(&self, args: &[&str]) -> Result<String, Error> {
+        let (dir, ceiling) = no_repo_dir();
+        self.run_env(
+            &dir,
+            args,
+            None,
+            &[("GIT_CEILING_DIRECTORIES", ceiling.as_path())],
+        )
+    }
+
     /// Runs `git <args>` quietly without any interactive prompts (for background fetch/refresh).
     ///
     /// # Errors
@@ -226,6 +247,27 @@ impl GitCli {
             .map(|out| String::from_utf8_lossy(&out).into_owned())
     }
 
+    /// Runs `git <args>` quietly without prompts outside any repository.
+    ///
+    /// # Errors
+    /// As [`GitCli::run`].
+    pub fn run_background_outside_repo(&self, args: &[&str]) -> Result<String, Error> {
+        let (dir, ceiling) = no_repo_dir();
+        let mut cmd = self.command(&dir, args);
+        cmd.env("GIT_CEILING_DIRECTORIES", &ceiling);
+        non_interactive(&mut cmd, &dir);
+        stdout_of(args, run_to_end(cmd, args, None)?)
+            .map(|out| String::from_utf8_lossy(&out).into_owned())
+    }
+
+    /// `git <args>` outside any repository, preventing parent `.git` discovery.
+    pub fn command_outside_repo(&self, args: &[&str]) -> Command {
+        let (dir, ceiling) = no_repo_dir();
+        let mut cmd = self.command(&dir, args);
+        cmd.env("GIT_CEILING_DIRECTORIES", &ceiling);
+        cmd
+    }
+
     /// `git <args>` in `cwd` with piped output, no console window and no prompts.
     pub fn command(&self, cwd: &Path, args: &[&str]) -> Command {
         crate::jobs::log_command(args);
@@ -233,6 +275,8 @@ impl GitCli {
         cmd.args(args)
             .current_dir(cwd)
             .env("GIT_TERMINAL_PROMPT", "0")
+            .env("LC_MESSAGES", "C")
+            .env("LANGUAGE", "C")
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -400,6 +444,16 @@ pub fn command_error(args: &[&str], message: String) -> Error {
     }
 }
 
+/// A scratch folder outside any repository paired with its ceiling directory so git
+/// never discovers an accidental `.git` in or above temp.
+#[must_use]
+pub fn no_repo_dir() -> (PathBuf, PathBuf) {
+    let ceiling = std::env::temp_dir();
+    let dir = ceiling.join("gitgud-nogit");
+    let _ = std::fs::create_dir_all(&dir);
+    (dir, ceiling)
+}
+
 /// git's stderr, or its stdout when stderr is empty.
 pub fn failure_message(stdout: &str, stderr: &str) -> String {
     if stderr.trim().is_empty() {
@@ -441,5 +495,25 @@ mod tests {
         };
         assert_eq!(command, "git fetch https://***@example.com/r.git");
         assert_eq!(message, "remote: https://***@example.com/r.git rejected");
+    }
+
+    #[test]
+    fn command_outside_repo_blocks_parent_git_discovery() {
+        let repo = crate::testing::TestRepo::init();
+        let sub = repo.path().join("sub");
+        std::fs::create_dir_all(&sub).unwrap();
+        let cli = GitCli::new(&crate::git::locate().unwrap());
+        let out = cli
+            .command(&sub, &["rev-parse", "--show-toplevel"])
+            .env("GIT_CEILING_DIRECTORIES", repo.path())
+            .output()
+            .unwrap();
+        assert!(!out.status.success());
+
+        let (dir, ceiling) = no_repo_dir();
+        assert!(dir.starts_with(&ceiling));
+        assert_ne!(dir, ceiling);
+        let cmd = cli.command_outside_repo(&["version"]);
+        assert_eq!(cmd.get_current_dir(), Some(dir.as_path()));
     }
 }

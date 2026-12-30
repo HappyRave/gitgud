@@ -114,7 +114,7 @@ fn of_text(message: &str) -> Failure {
         ])
     {
         Failure::RemoteAhead
-    } else if follows("rejected", "stale info") || has(&["failed to push some refs"]) {
+    } else if follows("rejected", "stale info") {
         Failure::PushRejected
     } else if has(&[
         "authentication failed",
@@ -130,7 +130,20 @@ fn of_text(message: &str) -> Failure {
         "could not read from remote repository",
     ]) {
         Failure::SshAccess
-    } else if follows("index.lock", "file exists") || follows("unable to create '", "index.lock'") {
+    } else if has(&[
+        "could not resolve host",
+        "failed to connect",
+        "connection timed out",
+        "unable to access",
+    ]) {
+        Failure::Unreachable {
+            host: named_host(message, &text),
+        }
+    } else if has(&["git-lfs", "smudge error", "pointer file error", "lfs:"]) {
+        Failure::Lfs
+    } else if has(&["failed to push some refs"]) {
+        Failure::PushRejected
+    } else if follows("index.lock", "exists") || follows("unable to create '", "index.lock'") {
         Failure::IndexLocked
     } else if has(&["cannot lock ref", "unable to update local ref"]) {
         Failure::RefLocked
@@ -168,15 +181,6 @@ fn of_text(message: &str) -> Failure {
         "set-upstream",
     ]) {
         Failure::NoUpstream
-    } else if has(&[
-        "could not resolve host",
-        "failed to connect",
-        "connection timed out",
-        "unable to access",
-    ]) {
-        Failure::Unreachable {
-            host: named_host(message, &text),
-        }
     } else if has(&["is not fully merged"]) {
         Failure::NotFullyMerged
     } else if follows("pathspec '", "' did not match") {
@@ -185,8 +189,6 @@ fn of_text(message: &str) -> Failure {
         Failure::UnknownRevision
     } else if follows("submodule", "modified") || follows("submodule", "dirty") {
         Failure::SubmoduleChanged
-    } else if has(&["git-lfs", "smudge error", "pointer file error", "lfs:"]) {
-        Failure::Lfs
     } else if has(&[
         "already in progress",
         "merge_head exists",
@@ -321,6 +323,28 @@ mod tests {
                 Failure::NothingStaged,
             ),
             ("something unexpected happened", Failure::Other),
+            (
+                "fatal: Authentication failed for 'https://x/'\nerror: failed to push some refs to 'https://x/'",
+                Failure::SignIn,
+            ),
+            (
+                "git@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository.\nerror: failed to push some refs to 'origin'",
+                Failure::SshAccess,
+            ),
+            (
+                "fatal: unable to access 'https://github.com/a/b.git/': Could not resolve host: github.com\nerror: failed to push some refs to 'origin'",
+                Failure::Unreachable {
+                    host: Some("github.com".into()),
+                },
+            ),
+            (
+                "LFS: upload failed\nerror: failed to push some refs to 'origin'",
+                Failure::Lfs,
+            ),
+            (
+                "index.lock exists: another git is working in this repository",
+                Failure::IndexLocked,
+            ),
         ] {
             assert_eq!(git(message), kind, "{message}");
         }

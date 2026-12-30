@@ -91,22 +91,24 @@ pub struct HostRepos {
 /// [`Error::Command`] when an asked-for sign-in fails or is cancelled;
 /// [`Error::Read`] when the host can't be reached or answers oddly.
 pub fn list_repos(git: &GitCli, host: Host, login: Login) -> Result<HostRepos, Error> {
-    list_from(git, &std::env::temp_dir(), host.api(), host, login)
+    let (dir, ceiling) = crate::cli::no_repo_dir();
+    list_from(git, &dir, Some(&ceiling), host.api(), host, login)
 }
 
 /// [`list_repos`] at `api`, with the credential helper git has in `cwd`.
 fn list_from(
     git: &GitCli,
     cwd: &Path,
+    ceiling: Option<&Path>,
     api: &str,
     host: Host,
     login: Login,
 ) -> Result<HostRepos, Error> {
     let ask = format!("protocol=https\nhost={}\n\n", host.domain());
     if login == Login::Replace {
-        credential(git, cwd, "reject", &ask, false)?;
+        credential(git, cwd, ceiling, "reject", &ask, false)?;
     }
-    let out = match credential(git, cwd, "fill", &ask, login != Login::Saved) {
+    let out = match credential(git, cwd, ceiling, "fill", &ask, login != Login::Saved) {
         Ok(out) => out,
         Err(_) if login == Login::Saved => return Ok(HostRepos::empty(host, Access::SignedOut)),
         Err(e) => return Err(e),
@@ -126,7 +128,7 @@ fn list_from(
         });
     };
     // As git does after a login worked: a new sign-in gets stored.
-    credential(git, cwd, "approve", &out, false)?;
+    credential(git, cwd, ceiling, "approve", &out, false)?;
     repos.sort_by(|a, b| b.updated.cmp(&a.updated));
     Ok(HostRepos {
         host,
@@ -152,6 +154,7 @@ impl HostRepos {
 fn credential(
     git: &GitCli,
     cwd: &Path,
+    ceiling: Option<&Path>,
     op: &str,
     input: &str,
     interactive: bool,
@@ -159,6 +162,9 @@ fn credential(
     let args = ["credential", op];
     let fail = |message: String| command_error(&args, message);
     let mut cmd = git.command(cwd, &args);
+    if let Some(ceiling) = ceiling {
+        cmd.env("GIT_CEILING_DIRECTORIES", ceiling);
+    }
     cmd.stdin(Stdio::piped());
     if !interactive {
         non_interactive(&mut cmd, cwd);
@@ -339,23 +345,44 @@ fn bitbucket(api: &str, user: &str, token: &str) -> Result<Option<Vec<RemoteRepo
     let agent = agent();
     let basic = base64::engine::general_purpose::STANDARD.encode(format!("{user}:{token}"));
     let mut auth = format!("Bearer {token}");
-    let workspaces_url = format!("{api}/user/workspaces?pagelen=100");
-    let workspaces = match get_json(&agent, &workspaces_url, &auth)? {
-        Some(page) => page,
-        None => {
-            auth = format!("Basic {basic}");
-            let Some(page) = get_json(&agent, &workspaces_url, &auth)? else {
+    let mut slugs: Vec<String> = Vec::new();
+    let mut next_url = Some(format!("{api}/user/workspaces?pagelen=100"));
+    let mut authed = false;
+    for _ in 0..MAX_PAGES {
+        let Some(page_url) = next_url.take() else {
+            break;
+        };
+        validate_pagination_url(api, &page_url)?;
+        let (json, _) = if !authed {
+            match get_json(&agent, &page_url, &auth)? {
+                Some(page) => {
+                    authed = true;
+                    page
+                }
+                None => {
+                    auth = format!("Basic {basic}");
+                    let Some(page) = get_json(&agent, &page_url, &auth)? else {
+                        return Ok(None);
+                    };
+                    authed = true;
+                    page
+                }
+            }
+        } else {
+            let Some(page) = get_json(&agent, &page_url, &auth)? else {
                 return Ok(None);
             };
             page
-        }
-    };
-    let slugs: Vec<String> = workspaces.0["values"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|w| w["workspace"]["slug"].as_str().map(str::to_owned))
-        .collect();
+        };
+        slugs.extend(
+            json["values"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|w| w["workspace"]["slug"].as_str().map(str::to_owned)),
+        );
+        next_url = json["next"].as_str().map(str::to_owned);
+    }
 
     let repos = crate::sync::map_bounded(&slugs, WORKSPACES_AT_ONCE, |slug| {
         fetch_bitbucket_workspace(&agent, api, &auth, slug)
@@ -594,6 +621,38 @@ mod tests {
     }
 
     #[test]
+    fn bitbucket_paginates_workspaces() {
+        let base = Arc::new(Mutex::new(String::new()));
+        let server_base = base.clone();
+        let (url, seen) = serve(Box::new(move |path, auth| {
+            if auth != "Bearer tok" {
+                return (401, "{}".into(), None);
+            }
+            let b = server_base.lock().unwrap().clone();
+            let body = if path == "/user/workspaces?pagelen=100" {
+                format!(
+                    r#"{{"values":[{{"workspace":{{"slug":"w1"}}}}],"next":"{b}/user/workspaces?pagelen=100&page=2"}}"#
+                )
+            } else if path == "/user/workspaces?pagelen=100&page=2" {
+                r#"{"values":[{"workspace":{"slug":"w2"}}]}"#.into()
+            } else if path.starts_with("/repositories/w1?") {
+                r#"{"values":[{"full_name":"w1/one","is_private":false,"updated_on":"","links":{"clone":[]}}]}"#.into()
+            } else if path.starts_with("/repositories/w2?") {
+                r#"{"values":[{"full_name":"w2/two","is_private":true,"updated_on":"","links":{"clone":[]}}]}"#.into()
+            } else {
+                return (404, "{}".into(), None);
+            };
+            (200, body, None)
+        }));
+        *base.lock().unwrap() = url.clone();
+
+        let repos = bitbucket(&url, "me", "tok").unwrap().unwrap();
+        let names: Vec<_> = repos.iter().map(|r| r.full_name.as_str()).collect();
+        assert_eq!(names, ["w1/one", "w2/two"]);
+        assert_eq!(seen.lock().unwrap().len(), 4);
+    }
+
+    #[test]
     fn lists_with_the_saved_login_and_forgets_one_only_to_replace_it() {
         let (api, _) = serve(Box::new(|_, auth| {
             if auth != "Bearer good" {
@@ -607,7 +666,7 @@ mod tests {
         let helper = format!("store --file='{}'", store.display()).replace('\\', "/");
         repo.git(&["config", "credential.helper", &helper]);
         let git = GitCli::new(&crate::git::locate().unwrap());
-        let list = |login| list_from(&git, repo.path(), &api, Host::Github, login);
+        let list = |login| list_from(&git, repo.path(), None, &api, Host::Github, login);
         let save = |token: &str| {
             std::fs::write(&store, format!("https://me:{token}@github.com\n")).unwrap();
         };

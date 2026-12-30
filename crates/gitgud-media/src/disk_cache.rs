@@ -110,6 +110,7 @@ impl DiskCache {
             Ok(_) => None,
             Err(e) => {
                 eprintln!("gitgud: unreadable cache file {}: {e}", file.display());
+                let _ = fs::remove_file(&file);
                 None
             }
         }
@@ -165,6 +166,7 @@ impl DiskCache {
             }
             match fs::remove_file(&file) {
                 Ok(()) => total -= size,
+                Err(e) if e.kind() == ErrorKind::NotFound => total = total.saturating_sub(size),
                 Err(e) => eprintln!("gitgud: cannot delete {}: {e}", file.display()),
             }
         }

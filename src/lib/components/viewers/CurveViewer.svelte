@@ -143,8 +143,10 @@
 {/snippet}
 
 {#if clip && effectiveMode === "3d" && user}
+  {@const modelBefore = before ? { label: before.label, at: before.at } : null}
+  {@const modelAfter = { label: after.label, at: after.at }}
   {#key user}
-    <ModelViewer {repoId} path={user} {before} {after} {bust} {facts} startClip={clip.name} lead={modes} bind:expanded />
+    <ModelViewer {repoId} path={user} before={modelBefore} after={modelAfter} {bust} {facts} startClip={clip.name} lead={modes} bind:expanded />
   {/key}
 {:else}
   <ViewerFrame kind="curves" {facts} bind:expanded bar={clip ? modes : undefined}>

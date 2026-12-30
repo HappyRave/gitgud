@@ -8,6 +8,7 @@ use gitgud_core::composition::Composition;
 use gitgud_core::config::RepoConfigHealth;
 use gitgud_core::disk_space::DiskSpace;
 use gitgud_core::launch::{self, Editor, Finder, LaunchTools, Terminal};
+use gitgud_core::library::LibraryStore;
 use gitgud_core::repo::Error;
 use gitgud_core::session::{Session, TimingSample};
 use gitgud_core::sync::lock;
@@ -175,15 +176,25 @@ pub async fn launch_in_repo<R: Runtime>(
     path: Option<String>,
     target: LaunchTarget,
 ) -> Result<(), Error> {
-    crate::blocking(app, move |app| match target {
-        LaunchTarget::Reveal => launch::reveal_in_repo(&root, path.as_deref()),
-        LaunchTarget::Terminal { terminal } => {
-            let finder = app.state::<ToolsCache>().get();
-            launch::open_terminal_in_repo(&finder, terminal, &root, path.as_deref())
+    crate::blocking(app, move |app| {
+        let root_path = launch::launch_root(&root)?;
+        if !app.state::<Session>().knows_root(&root_path)
+            && !app.state::<LibraryStore>().knows_root(&root_path)
+        {
+            return Err(Error::Refused(format!(
+                "{root} isn't an open or Library repository"
+            )));
         }
-        LaunchTarget::Editor { editor } => {
-            let finder = app.state::<ToolsCache>().get();
-            launch::open_editor_in_repo(&finder, &editor, &root, path.as_deref())
+        match target {
+            LaunchTarget::Reveal => launch::reveal_in_repo(&root, path.as_deref()),
+            LaunchTarget::Terminal { terminal } => {
+                let finder = app.state::<ToolsCache>().get();
+                launch::open_terminal_in_repo(&finder, terminal, &root, path.as_deref())
+            }
+            LaunchTarget::Editor { editor } => {
+                let finder = app.state::<ToolsCache>().get();
+                launch::open_editor_in_repo(&finder, &editor, &root, path.as_deref())
+            }
         }
     })
     .await

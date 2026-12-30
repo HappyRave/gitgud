@@ -1,8 +1,8 @@
 use rayon::prelude::*;
 use yaml_rust2::Yaml;
 
-use crate::unity_yaml::parse_doc_header;
 use crate::yaml_load::load_yaml;
+use crate::yaml_text::split_unity_docs;
 
 /// One `--- !u!<class> &<fileID>` document of a Unity YAML file, parsed.
 #[derive(Debug, Clone)]
@@ -36,22 +36,13 @@ type Part<'t> = ((u32, String, bool), Option<&'t str>);
 /// others keep their header with a `Null` body (a scene's meshes, particle systems
 /// and scripts are most of its bytes). A big file's documents are parsed in parallel.
 pub(crate) fn docs_reading(text: &str, read: impl Fn(u32, bool) -> bool) -> Vec<Doc> {
-    let mut parts: Vec<Part<'_>> = Vec::new();
-    let mut cur: Option<((u32, String, bool), Option<usize>)> = None;
-    let mut at = 0;
-    for line in text.split_inclusive('\n') {
-        if let Some(header) = parse_doc_header(line.trim_end_matches(['\n', '\r'])) {
-            if let Some((h, start)) = cur.take() {
-                parts.push((h, start.map(|s| &text[s..at])));
-            }
-            let start = read(header.0, header.2).then_some(at + line.len());
-            cur = Some((header, start));
-        }
-        at += line.len();
-    }
-    if let Some((h, start)) = cur {
-        parts.push((h, start.map(|s| &text[s..])));
-    }
+    let parts: Vec<Part<'_>> = split_unity_docs(text)
+        .into_iter()
+        .map(|raw| {
+            let body = read(raw.class_id, raw.stripped).then_some(&text[raw.body_range]);
+            ((raw.class_id, raw.file_id.to_owned(), raw.stripped), body)
+        })
+        .collect();
 
     let size: usize = parts.iter().filter_map(|p| p.1).map(str::len).sum();
     if size < PARALLEL_FROM {

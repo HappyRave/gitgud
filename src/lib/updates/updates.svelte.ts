@@ -34,6 +34,9 @@ export const updates = $state({
   headsError: null as string | null,
 });
 
+let checkSeq = 0;
+let headsSeq = 0;
+
 /**
  * Looks for a newer build on the chosen channel and offers it. The startup check (`manual` false)
  * skips the version the user skipped and only logs its errors; a manual one always offers and reports.
@@ -43,12 +46,16 @@ export async function checkForUpdates(manual: boolean) {
   if (updates.checking || (!manual && updates.offer)) {
     return;
   }
+  const mine = ++checkSeq;
   updates.checking = true;
   if (manual) {
     updates.result = null;
   }
   try {
     const found = await updateCheck(manual, prefs.updateChannel);
+    if (mine !== checkSeq) {
+      return;
+    }
     updates.checkedAt = Date.now();
     if (!found) {
       if (manual) {
@@ -60,23 +67,34 @@ export async function checkForUpdates(manual: boolean) {
       updates.offer = found;
     }
   } catch (e) {
+    if (mine !== checkSeq) {
+      return;
+    }
     if (manual) {
       updates.result = String(e);
     } else {
       console.error("gitgud: update check failed:", e);
     }
   } finally {
-    updates.checking = false;
+    if (mine === checkSeq) {
+      updates.checking = false;
+    }
   }
 }
 
 /** Fills the channel cards. */
 export async function loadChannelHeads() {
+  const mine = ++headsSeq;
   updates.headsError = null;
   try {
-    updates.heads = await updateChannels(true);
+    const heads = await updateChannels(true);
+    if (mine === headsSeq) {
+      updates.heads = heads;
+    }
   } catch (e) {
-    updates.headsError = String(e);
+    if (mine === headsSeq) {
+      updates.headsError = String(e);
+    }
   }
 }
 

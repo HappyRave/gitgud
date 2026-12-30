@@ -6,6 +6,7 @@ import type { ShadingKit } from "$lib/model/materials";
 import { assemblePrefab } from "$lib/model/prefab";
 import { modelUrl, refUrl } from "$lib/model/source";
 import { FOV, framingCamera } from "$lib/model/runtime";
+import { raceAbort } from "$lib/model/shared";
 
 /** A card picture's size in CSS pixels; drawn at twice that. */
 export const CLAY_W = 96;
@@ -20,6 +21,7 @@ let blankTexture: Texture | null = null;
 
 let renderer: WebGLRenderer | null = null;
 let kit: ShadingKit | null = null;
+let onContextLost: ((e: Event) => void) | null = null;
 let idleTimer: ReturnType<typeof setTimeout> | null = null;
 /** One picture at a time: they share the renderer, and each parses its meshes in the worker pool. */
 let queue: Promise<unknown> = Promise.resolve();
@@ -43,40 +45,45 @@ function cancelIdleDispose() {
   }
 }
 
+function teardownRenderer() {
+  cancelIdleDispose();
+  if (renderer && onContextLost) {
+    renderer.domElement.removeEventListener("webglcontextlost", onContextLost);
+  }
+  onContextLost = null;
+  renderer?.dispose();
+  renderer?.forceContextLoss();
+  kit?.dispose();
+  renderer = null;
+  kit = null;
+}
+
+/** Disposes the shared clay renderer and revokes cached blob URLs. */
+export function disposeClay() {
+  teardownRenderer();
+  for (const url of urlByDiskKey.values()) {
+    URL.revokeObjectURL(url);
+  }
+  urlByDiskKey.clear();
+  for (const url of partialUrlByPath.values()) {
+    URL.revokeObjectURL(url);
+  }
+  partialUrlByPath.clear();
+  diskKeyByPath.clear();
+  pictures.clear();
+  blankTexture?.dispose();
+  blankTexture = null;
+}
+
 function scheduleIdleDispose() {
   cancelIdleDispose();
   idleTimer = setTimeout(() => {
     idleTimer = null;
-    renderer?.dispose();
-    renderer?.forceContextLoss();
-    kit?.dispose();
-    renderer = null;
-    kit = null;
+    teardownRenderer();
   }, IDLE_DISPOSE_MS);
 }
 
-function withAbort<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
-  if (!signal) {
-    return promise;
-  }
-  if (signal.aborted) {
-    return Promise.reject(signal.reason);
-  }
-  return new Promise<T>((resolve, reject) => {
-    const onAbort = () => reject(signal.reason);
-    signal.addEventListener("abort", onAbort, { once: true });
-    promise.then(
-      (v) => {
-        signal.removeEventListener("abort", onAbort);
-        resolve(v);
-      },
-      (e) => {
-        signal.removeEventListener("abort", onAbort);
-        reject(e);
-      },
-    );
-  });
-}
+const withAbort = raceAbort;
 
 /**
  * Prefab `path` of repo `repoId` in clay, as an object URL; null when it has no mesh to draw.
@@ -171,17 +178,19 @@ async function draw(repoId: number, path: string, info: ModelInfo): Promise<{ pn
     imageUrl: (p) => imageUrl(repoId, p, WORKTREE),
     info: (p) => (info.models?.[p] ? Promise.resolve(info.models[p]) : modelInfo(repoId, p, "worktree", false)),
     geometryUrl: (key) => protocolUrl("geometry", new URLSearchParams({ repo: String(repoId), key })),
-    terrainUrl: (p) => `${local(p)}&terrain=1&max=256`,
+  terrainUrl: (p) => `${local(p)}&terrain=1&max=256`,
     loadTexture: () => blankTexture!,
+    shareMaterials: false,
   });
   cancelIdleDispose();
   if (!renderer) {
     const canvas = document.createElement("canvas");
-    canvas.addEventListener("webglcontextlost", (e) => {
+    onContextLost = (e: Event) => {
       e.preventDefault();
       renderer = null;
       kit = null;
-    });
+    };
+    canvas.addEventListener("webglcontextlost", onContextLost);
     renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true });
   }
   kit ??= new ShadingKit();

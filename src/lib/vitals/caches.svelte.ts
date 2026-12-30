@@ -67,6 +67,9 @@ export class Caches {
   }
 
   async #clear(roots: string[], withMemory: boolean, key: string) {
+    if (this.clearing !== null) {
+      return;
+    }
     const freed = sumDisk((this.list ?? []).filter((c) => roots.includes(c.root))) + (withMemory ? this.memory : 0);
     this.clearing = key;
     this.freed = null;

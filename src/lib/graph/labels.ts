@@ -1,4 +1,5 @@
 import type { RefLabel } from "$lib/api";
+import { middleTruncate } from "$lib/text";
 
 /** The share of a row's width its message always keeps. */
 const MESSAGE_SHARE = 0.4;
@@ -22,11 +23,7 @@ const leads = (l: RefLabel) => l.kind === "head" || (l.kind === "branch" && l.cu
 
 /** `name` in at most `max` characters, cut in the middle: the end is where branch names differ. */
 export function midCut(name: string, max: number): string {
-  if (name.length <= max) {
-    return name;
-  }
-  const tail = Math.floor((max - 1) * 0.45);
-  return `${name.slice(0, max - 1 - tail)}…${name.slice(name.length - tail)}`;
+  return middleTruncate(name, max, 0.55);
 }
 
 /** The labels a row `width` px wide shows beside its message: what you have checked out first, cut

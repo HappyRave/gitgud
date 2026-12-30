@@ -65,7 +65,7 @@ struct Theirs {
 }
 
 /// A remote branch to compare with.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct Target {
     name: String,
     tip: ObjectId,
@@ -74,7 +74,7 @@ struct Target {
 }
 
 /// The last answer, given again while nothing it was read from moved.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct Kept {
     from: ReadFrom,
     /// The overlapping files as they were on disk.
@@ -85,7 +85,7 @@ pub(crate) struct Kept {
     risks: HashMap<(ObjectId, ObjectId, String), (Stamp, Risk)>,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct ReadFrom {
     head: ObjectId,
     targets: Vec<Target>,
@@ -125,11 +125,11 @@ pub fn overlap_with(
         rules,
         day: now_secs() / 86_400,
     };
-    #[derive(Default)]
+    #[derive(Default, Clone)]
     struct OverlapCache(Option<Kept>);
 
     let on_disk = |path: &str| stamp(&repo.root().join(path));
-    let slot = repo.caches.get::<OverlapCache>();
+    let slot = repo.caches.get_carry::<OverlapCache>(false);
     let kept = || lock(&slot);
     if let Some(last) = kept().0.as_ref()
         && last.from == from
@@ -140,9 +140,9 @@ pub fn overlap_with(
     // The attributes decide how a file reads from disk: new ones re-merge everything.
     let old_risks = kept()
         .0
-        .take()
+        .as_ref()
         .filter(|k| k.from.rules == from.rules)
-        .map(|k| k.risks)
+        .map(|k| k.risks.clone())
         .unwrap_or_default();
     let mut risks = HashMap::new();
     let mut pipeline = None;
@@ -443,21 +443,45 @@ fn text_risk<'r>(
     tip: ObjectId,
     path: &str,
 ) -> Result<Risk, Error> {
-    let blob = |id: ObjectId| -> Result<Option<Vec<u8>>, Error> {
+    use crate::diff::{DiffBlob, MAX_DIFF_BYTES, blob_at_bounded};
+    use std::io::Read as _;
+
+    let blob = |id: ObjectId| -> Result<Option<DiffBlob>, Error> {
         let commit = gix.find_commit(id).map_err(read_err)?;
-        crate::diff::blob_at(gix, &commit, path)
+        blob_at_bounded(gix, &commit, path, MAX_DIFF_BYTES)
     };
+    if let Ok(full) = crate::paths::work_tree_path(repo.root(), path)
+        && let Ok(meta) = std::fs::symlink_metadata(&full)
+        && meta.is_file()
+    {
+        if meta.len() > MAX_DIFF_BYTES as u64 {
+            return Ok(Risk::WontMerge);
+        }
+        if let Ok(mut file) = std::fs::File::open(&full) {
+            let mut sniff = [0u8; 8000];
+            if let Ok(n) = file.read(&mut sniff)
+                && is_binary(&sniff[..n])
+            {
+                return Ok(Risk::WontMerge);
+            }
+        }
+    }
     let (pipeline, index) = match pipeline {
         Some(p) => p,
         None => pipeline.insert(gix.filter_pipeline(None).map_err(read_err)?),
     };
     let mine = repo.worktree_as_git_with(pipeline, index, path)?;
     let (theirs, mine) = match (blob(tip)?, mine) {
-        (Some(t), Some(m)) => (t, m),
+        (Some(DiffBlob::Bytes(t)), Some(m)) => (t, m),
+        (Some(DiffBlob::TooBig(_)), _) => return Ok(Risk::WontMerge),
         (None, None) => return Ok(Risk::Merges),
         _ => return Ok(Risk::WontMerge),
     };
-    let old = blob(base)?.unwrap_or_default();
+    let old = match blob(base)? {
+        Some(DiffBlob::Bytes(b)) => b,
+        Some(DiffBlob::TooBig(_)) => return Ok(Risk::WontMerge),
+        None => Vec::new(),
+    };
     if is_binary(&old) || is_binary(&theirs) || is_binary(&mine) {
         return Ok(Risk::WontMerge);
     }

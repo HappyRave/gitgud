@@ -16,7 +16,7 @@ export function overlapFor(overlap: Overlap | null, path: string): OverlapFile |
 /** `overlapFor` for every row of a list: the radar's files indexed once by path. */
 export function overlapLookup(overlap: Overlap | null): (path: string) => OverlapFile | null {
   const byPath = new Map(overlap?.files.map((f) => [f.path, f]));
-  return (path) => byPath.get(path.endsWith(".meta") ? path.slice(0, -5) : path) ?? null;
+  return (path) => byPath.get(path) ?? (path.endsWith(".meta") ? byPath.get(path.slice(0, -5)) : undefined) ?? null;
 }
 
 /** "JG" for "Jean Guy", "MD" for "MD", "M" for "max". */

@@ -4,7 +4,7 @@ use crate::unity_scan::parse_doc_header;
 use crate::yaml_text::still_open;
 
 /// A value in a Unity YAML document, keeping the exact text it was read from.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) enum Val {
     Scalar(Scalar),
     Map(Map),
@@ -13,20 +13,20 @@ pub(crate) enum Val {
 
 /// A scalar: `head` is the text after `key:` (with its leading space) or after `- `;
 /// `cont` are the whole continuation lines of a long wrapped value.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct Scalar {
     pub head: String,
     pub cont: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct Map {
     pub indent: usize,
     pub entries: Vec<(String, Val)>,
 }
 
 /// A block sequence. Unity writes the dashes at the parent key's indent.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub(crate) struct Seq {
     pub indent: usize,
     pub items: Vec<Val>,
@@ -138,8 +138,12 @@ pub(crate) fn emit_entry(key: &str, val: &Val, indent: usize, out: &mut Vec<Stri
             out.extend(s.cont.iter().cloned());
         }
         Val::Map(m) => {
-            out.push(format!("{pad}{key}:"));
-            emit_map(m, false, out);
+            if m.entries.is_empty() {
+                out.push(format!("{pad}{key}: {{}}"));
+            } else {
+                out.push(format!("{pad}{key}:"));
+                emit_map(m, false, out);
+            }
         }
         Val::Seq(s) => {
             out.push(format!("{pad}{key}:"));
@@ -149,6 +153,12 @@ pub(crate) fn emit_entry(key: &str, val: &Val, indent: usize, out: &mut Vec<Stri
 }
 
 fn emit_map(m: &Map, dash_first: bool, out: &mut Vec<String>) {
+    if m.entries.is_empty() {
+        if dash_first {
+            out.push(format!("{}- {{}}", " ".repeat(m.indent.saturating_sub(2))));
+        }
+        return;
+    }
     for (i, (k, v)) in m.entries.iter().enumerate() {
         if i == 0 && dash_first {
             let mut first = Vec::new();
@@ -250,23 +260,7 @@ fn is_dash(content: &str) -> bool {
     content.starts_with("- ") || content == "-"
 }
 
-/// `key: value` or `key:` → (key, rest after the colon).
-fn split_entry(content: &str) -> Option<(&str, &str)> {
-    if let Some(i) = content.find(": ") {
-        return Some((&content[..i], &content[i + 1..]));
-    }
-    content.strip_suffix(':').map(|k| (k, ""))
-}
-
-fn looks_like_entry(s: &str) -> bool {
-    let Some(first) = s.chars().next() else {
-        return false;
-    };
-    if "{['\"&*!|>%@`".contains(first) {
-        return false;
-    }
-    split_entry(s).is_some_and(|(k, _)| !k.is_empty() && !k.contains(' '))
-}
+use crate::yaml_text::{looks_like_entry, split_entry};
 
 const MAX_DEPTH: usize = 64;
 

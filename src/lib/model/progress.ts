@@ -30,8 +30,9 @@ export class LoadProgress {
   onchange: (s: Summary) => void = () => {};
   private items = new Map<string, Item>();
   private pending = false;
+  private timer: ReturnType<typeof setTimeout> | null = null;
 
-  constructor(private readonly schedule: (flush: () => void) => void = (flush) => setTimeout(flush, 250)) {}
+  constructor(private readonly schedule: (flush: () => void) => ReturnType<typeof setTimeout> | number | void = (flush) => setTimeout(flush, 250)) {}
 
   report(key: string, step: Step) {
     const prev = this.items.get(key);
@@ -41,10 +42,22 @@ export class LoadProgress {
       return;
     }
     this.pending = true;
-    this.schedule(() => {
+    const handle = this.schedule(() => {
+      this.timer = null;
       this.pending = false;
       this.onchange(this.summary());
     });
+    if (handle !== undefined && typeof handle !== "number") {
+      this.timer = handle;
+    }
+  }
+
+  cancel() {
+    if (this.timer !== null) {
+      clearTimeout(this.timer);
+      this.timer = null;
+    }
+    this.pending = false;
   }
 
   /** Reports `fn`'s steps under `key`. */

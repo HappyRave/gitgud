@@ -4,7 +4,7 @@ import { type LoadedModel, type LoadSource, loadModel } from "./load";
 import { withBase } from "./materials";
 import { prefs } from "$lib/prefs.svelte";
 
-function raceAbort<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+export function raceAbort<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
   if (!signal) {
     return promise;
   }

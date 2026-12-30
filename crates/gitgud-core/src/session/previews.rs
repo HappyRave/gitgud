@@ -357,17 +357,17 @@ impl Session {
         crate::font::read_font(&bytes, face).map_err(|e| Error::Refused(format!("{path}: {e}")))
     }
 
-    /// See [`crate::preview::unity_asset_info`].
+    /// See [`crate::asset_info::unity_asset_info`].
     ///
     /// # Errors
-    /// As [`crate::preview::unity_asset_info`].
+    /// As [`crate::asset_info::unity_asset_info`].
     pub fn unity_asset_info(
         &self,
         id: u32,
         path: &str,
         version: &crate::image::Version,
-    ) -> Result<crate::preview::UnityAssetInfo, Error> {
-        crate::preview::unity_asset_info(&self.get(id)?.repo, path, version)
+    ) -> Result<crate::asset_info::UnityAssetInfo, Error> {
+        crate::asset_info::unity_asset_info(&self.get(id)?.repo, path, version)
     }
 
     /// Writes `path` at `version` to a read-only temp copy for opening in its default

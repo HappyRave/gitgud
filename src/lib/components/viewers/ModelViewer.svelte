@@ -63,6 +63,7 @@
   let canvas = $state<HTMLCanvasElement>();
   let viewport = $state<HTMLDivElement>();
   let stage: ModelStage | null = null;
+  let isVisible = true;
   let loading = $state(true);
   /** Shown, with meshes still arriving. */
   let filling = $state(false);
@@ -165,6 +166,7 @@
     if (!stage && stageModule) {
       stage = new stageModule.ModelStage(canvas);
       stage.ontime = (t) => (time = t);
+      stage.setActive(isVisible && !document.hidden);
       resize();
     }
     if (!stage) {
@@ -334,13 +336,22 @@
       if (!e) {
         return;
       }
-      stage?.setActive(e.isIntersecting);
-      setCacheRetained(e.isIntersecting);
+      isVisible = e.isIntersecting;
+      const active = isVisible && !document.hidden;
+      stage?.setActive(active);
+      setCacheRetained(active);
     });
+    const onVisibility = () => {
+      const active = isVisible && !document.hidden;
+      stage?.setActive(active);
+      setCacheRetained(active);
+    };
+    document.addEventListener("visibilitychange", onVisibility);
     io.observe(viewport);
     return () => {
       ro.disconnect();
       io.disconnect();
+      document.removeEventListener("visibilitychange", onVisibility);
       setCacheRetained(false);
     };
   });

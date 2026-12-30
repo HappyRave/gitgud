@@ -28,10 +28,12 @@ impl Session {
         url: &str,
         push: bool,
     ) -> Result<Vec<crate::remotes::RemoteInfo>, Error> {
-        self.exclusive(id, &format!("Set URL of {name}"), |open, git| {
+        let remotes = self.exclusive_no_files(id, &format!("Set URL of {name}"), |open, git| {
             crate::remotes::set_url(git, open.repo.root(), name, url, push)?;
             crate::remotes::list(open.repo.root())
-        })
+        })?;
+        self.refresh_inner(id, RefreshKind::RefsOnly, true)?;
+        Ok(remotes)
     }
 
     /// Adds a remote and returns the refreshed remote list.
@@ -44,10 +46,12 @@ impl Session {
         name: &str,
         url: &str,
     ) -> Result<Vec<crate::remotes::RemoteInfo>, Error> {
-        self.exclusive(id, &format!("Add remote {name}"), |open, git| {
+        let remotes = self.exclusive_no_files(id, &format!("Add remote {name}"), |open, git| {
             crate::remotes::add(git, open.repo.root(), name, url)?;
             crate::remotes::list(open.repo.root())
-        })
+        })?;
+        self.refresh_inner(id, RefreshKind::RefsOnly, true)?;
+        Ok(remotes)
     }
 
     /// Renames a remote and returns the refreshed remote list.
@@ -60,10 +64,13 @@ impl Session {
         from: &str,
         to: &str,
     ) -> Result<Vec<crate::remotes::RemoteInfo>, Error> {
-        self.exclusive(id, &format!("Rename remote {from} to {to}"), |open, git| {
-            crate::remotes::rename(git, open.repo.root(), from, to)?;
-            crate::remotes::list(open.repo.root())
-        })
+        let remotes =
+            self.exclusive_no_files(id, &format!("Rename remote {from} to {to}"), |open, git| {
+                crate::remotes::rename(git, open.repo.root(), from, to)?;
+                crate::remotes::list(open.repo.root())
+            })?;
+        self.refresh_inner(id, RefreshKind::RefsOnly, true)?;
+        Ok(remotes)
     }
 
     /// Removes a remote and returns the refreshed remote list.
@@ -75,10 +82,13 @@ impl Session {
         id: u32,
         name: &str,
     ) -> Result<Vec<crate::remotes::RemoteInfo>, Error> {
-        self.exclusive(id, &format!("Remove remote {name}"), |open, git| {
-            crate::remotes::remove(git, open.repo.root(), name)?;
-            crate::remotes::list(open.repo.root())
-        })
+        let remotes =
+            self.exclusive_no_files(id, &format!("Remove remote {name}"), |open, git| {
+                crate::remotes::remove(git, open.repo.root(), name)?;
+                crate::remotes::list(open.repo.root())
+            })?;
+        self.refresh_inner(id, RefreshKind::RefsOnly, true)?;
+        Ok(remotes)
     }
 
     /// Reads SSH overview for git's SSH binary, optionally matching remotes of repo `id`.
@@ -101,7 +111,7 @@ impl Session {
     /// # Errors
     /// [`Error::UnknownRepo`], [`Error::Command`], or [`Error::Read`].
     pub fn set_repo_identity(&self, id: u32, name: &str, email: &str) -> Result<Opened, Error> {
-        self.exclusive(id, "Set your name and email", |open, git| {
+        self.exclusive_no_files(id, "Set your name and email", |open, git| {
             config::write_identity(git, Some(open.repo.root()), name, email)
         })?;
         self.refresh(id)
@@ -126,7 +136,7 @@ impl Session {
         id: u32,
         set_bitbucket_access: bool,
     ) -> Result<config::RepoConfigHealth, Error> {
-        let health = self.exclusive(id, "Clean repo config", |open, git| {
+        let health = self.exclusive_no_files(id, "Clean repo config", |open, git| {
             config::clean_stale_lfs_verify_config(&open.repo, git, set_bitbucket_access)
         })?;
         self.refresh_inner(id, RefreshKind::RefsOnly, true)?;
@@ -144,7 +154,7 @@ impl Session {
         many_files: Option<bool>,
         fsmonitor: Option<bool>,
     ) -> Result<config::RepoConfigHealth, Error> {
-        let health = self.exclusive(id, "Optimize git config", |open, git| {
+        let health = self.exclusive_no_files(id, "Optimize git config", |open, git| {
             config::optimize_repo_git_config(&open.repo, git, many_files, fsmonitor)
         })?;
         self.refresh_inner(id, RefreshKind::RefsOnly, true)?;
@@ -169,7 +179,7 @@ impl Session {
         id: u32,
         tool_path: Option<&str>,
     ) -> Result<UnityInfo, Error> {
-        let info = self.exclusive(id, "Set up Unity Smart Merge", |open, git| {
+        let info = self.exclusive_no_files(id, "Set up Unity Smart Merge", |open, git| {
             configure_smart_merge(git, &open.repo, tool_path)
         })?;
         self.refresh(id)?;

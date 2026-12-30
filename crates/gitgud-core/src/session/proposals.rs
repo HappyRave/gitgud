@@ -22,7 +22,7 @@ impl Session {
     /// # Errors
     /// [`Error::UnknownRepo`]; as [`proposals::remove_unreadable`].
     pub fn proposal_remove(&self, id: u32, proposal_id: &str) -> Result<Opened, Error> {
-        self.exclusive(id, "Remove an unreadable proposal", |open, git| {
+        self.exclusive_no_files(id, "Remove an unreadable proposal", |open, git| {
             proposals::remove_unreadable(&open.repo, git, proposal_id)
         })?;
         self.refresh(id)
@@ -128,7 +128,7 @@ impl Session {
         comment: &str,
         path: Option<&str>,
     ) -> Result<ProposalSummary, Error> {
-        self.exclusive(id, "Request changes", |open, _| {
+        self.exclusive_no_files(id, "Request changes", |open, _| {
             proposals::request_changes(&open.repo, proposal_id, comment, path)
         })
     }
@@ -178,7 +178,7 @@ impl Session {
         why: Option<&str>,
         agent: Option<&str>,
     ) -> Result<ProposalSummary, Error> {
-        let summary = self.exclusive(id, "Propose from worktree", |open, git| {
+        let summary = self.exclusive_no_files(id, "Propose from worktree", |open, git| {
             worktrees::propose_from_worktree(&open.repo, git, worktree_path, message, why, agent)
         })?;
         self.refresh(id)?;

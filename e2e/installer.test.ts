@@ -50,7 +50,8 @@ async function stop(child: ChildProcess) {
   }
 }
 
-test("an update replaces gitgud-cli while agents run it", { skip: MAKENSIS ? false : "no makensis" }, async (t) => {
+test("an update replaces gitgud-cli while agents run it", { skip: MAKENSIS || process.env.CI ? false : "no makensis" }, async (t) => {
+  assert.ok(MAKENSIS, "makensis not found on CI");
   assert.ok(existsSync(CLI_BIN), "no debug gitgud-cli: `pnpm e2e` builds it");
   const dir = mkdtempSync(join(tmpdir(), "gitgud-installer-"));
   const agents: ChildProcess[] = [];

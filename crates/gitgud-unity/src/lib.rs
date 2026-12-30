@@ -1,3 +1,4 @@
+pub mod asset_info;
 pub mod integrity;
 pub mod model;
 pub mod partial_lfs;

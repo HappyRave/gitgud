@@ -126,7 +126,7 @@ pub fn terrain_glb(repo: &Repo, path: &str, version: &Version, max: u32) -> Resu
 
 fn terrain_external_hash(file: &SerializedFile<'_>, files: &Files<'_>, guids: &Guids<'_>) -> u64 {
     use std::hash::{Hash, Hasher};
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    let mut hasher = xxhash_rust::xxh64::Xxh64::new(0);
     for ext in &file.externals {
         ext.guid.hash(&mut hasher);
         let Ok(Some(p)) = guids.path(&ext.guid) else {

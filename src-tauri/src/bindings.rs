@@ -394,11 +394,31 @@ fn is_ident_char(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_'
 }
 
+fn skip_quoted(bytes: &[u8], start: usize) -> usize {
+    let quote = bytes[start];
+    let mut i = start + 1;
+    while i < bytes.len() {
+        if bytes[i] == b'\\' {
+            i = (i + 2).min(bytes.len());
+            continue;
+        }
+        if bytes[i] == quote {
+            return i + 1;
+        }
+        i += 1;
+    }
+    bytes.len()
+}
+
 fn ident_tokens(s: &str) -> Vec<&str> {
     let bytes = s.as_bytes();
     let mut tokens = Vec::new();
     let mut i = 0;
     while i < bytes.len() {
+        if bytes[i] == b'"' || bytes[i] == b'\'' {
+            i = skip_quoted(bytes, i);
+            continue;
+        }
         if bytes[i] == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
             i += 2;
             while i < bytes.len() && bytes[i] != b'\n' {
@@ -436,6 +456,12 @@ fn rewrite_idents(s: &str, rewrites: &std::collections::BTreeMap<String, String>
     let mut out = String::with_capacity(s.len());
     let mut i = 0;
     while i < bytes.len() {
+        if bytes[i] == b'"' || bytes[i] == b'\'' {
+            let end = skip_quoted(bytes, i);
+            out.push_str(&s[i..end]);
+            i = end;
+            continue;
+        }
         if bytes[i] == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
             let start = i;
             i += 2;

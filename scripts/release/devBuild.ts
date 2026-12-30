@@ -5,7 +5,7 @@ import { build, signingEnv } from "./build.ts";
 import { frontMatter, itemsOf, REPO, summaryOf, withFrontMatter } from "./changelog.ts";
 import { publish } from "./publish.ts";
 import { devVersion, newest } from "./semver.ts";
-import { args, CHANGELOG, commitCount, devTags, fail, fileVersion, lines, out, pnpm, releaseTags, step, timingReport, tryOut } from "./sh.ts";
+import { args, CHANGELOG, commitCount, devTags, fail, fileVersion, lines, out, releaseTags, runChecks, step, timingReport, tryOut } from "./sh.ts";
 
 const DEV_DIR = join(CHANGELOG, "dev");
 const NEXT = join(DEV_DIR, "next.md");
@@ -49,17 +49,6 @@ function preflight() {
   step("git fetch", "git", ["fetch", "--quiet", "--tags", "origin"]);
   if (tryOut("git", ["merge-base", "--is-ancestor", "origin/dev", "HEAD"]) === null) {
     fail("dev is behind origin/dev; pull first");
-  }
-}
-
-function checks(e2e: boolean) {
-  step("cargo fmt", "cargo", ["fmt", "--all", "--check"]);
-  step("cargo clippy", "cargo", ["clippy", "--workspace", "--all-targets", "--", "-D", "warnings"]);
-  step("cargo test", "cargo", ["test", "--workspace"]);
-  pnpm("svelte-check", ["check"]);
-  pnpm("vitest", ["vitest", "run"]);
-  if (e2e) {
-    pnpm("e2e", ["e2e"]);
   }
 }
 
@@ -108,7 +97,7 @@ async function main() {
     return;
   }
   if (local) {
-    checks(flags.has("e2e"));
+    runChecks(flags.has("e2e"));
   }
 
   // The build reads the notes from the work tree (What's new), so they are written first; nothing is
@@ -133,8 +122,14 @@ async function main() {
     out("git", ["reset", "--quiet", "HEAD~1"]);
     fail(`the notes commit was ${commitCount() + 1} deep, not ${depth}; it was taken back`);
   }
-  undo = null;
+  undo = () => {
+    out("git", ["reset", "--quiet", "HEAD~1"]);
+    writeFileSync(NEXT, original);
+    rmSync(target, { force: true });
+    console.error(`${version}'s commit was taken back and its notes are back in ${NEXT}; nothing was pushed.`);
+  };
   step("git push", "git", ["push", "--quiet", "origin", "dev"]);
+  undo = null;
   const sha = out("git", ["rev-parse", "HEAD"]);
 
   if (remote) {

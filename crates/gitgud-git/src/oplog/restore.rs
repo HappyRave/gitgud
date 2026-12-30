@@ -1,18 +1,52 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::io::{Seek, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use super::state::{HeadState, State, branch_tip, head_state, tip_in};
+use crate::atomic_file::rename_with_retry;
 use crate::cli::GitCli;
 use crate::diff::file_change;
-use crate::paths::remove_worktree_path;
+use crate::paths::{remove_worktree_path, work_tree_path};
 use crate::repo::{Error, Repo, read_err};
 use crate::snapshot::Snapshots;
 
 /// The blob `path` has in snapshot `tree`, `None` when the file wasn't there.
 pub(super) fn blob_in(repo: &Repo, tree: &str, path: &str) -> Result<Option<String>, Error> {
     Ok(entry_in(repo, tree, path)?.map(|(id, _)| id))
+}
+
+/// Caches parsed `gix::Tree` objects across repeated path lookups in one op.
+pub(super) struct TreeCache<'r> {
+    gix: &'r gix::Repository,
+    trees: HashMap<gix::ObjectId, gix::Tree<'r>>,
+}
+
+impl<'r> TreeCache<'r> {
+    pub(super) fn new(gix: &'r gix::Repository) -> Self {
+        Self {
+            gix,
+            trees: HashMap::new(),
+        }
+    }
+
+    pub(super) fn entry_in(
+        &mut self,
+        tree_hex: &str,
+        path: &str,
+    ) -> Result<Option<(String, u16)>, Error> {
+        let id = gix::ObjectId::from_hex(tree_hex.as_bytes()).map_err(read_err)?;
+        let tree = match self.trees.entry(id) {
+            std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
+            std::collections::hash_map::Entry::Vacant(e) => {
+                e.insert(self.gix.find_tree(id).map_err(read_err)?)
+            }
+        };
+        Ok(tree
+            .lookup_entry_by_path(path)
+            .map_err(read_err)?
+            .map(|e| (e.object_id().to_string(), e.mode().value())))
+    }
 }
 
 /// The blob id and file mode of `path` in `tree`.
@@ -22,12 +56,7 @@ pub(super) fn entry_in(
     path: &str,
 ) -> Result<Option<(String, u16)>, Error> {
     let gix = repo.gix();
-    let id = gix::ObjectId::from_hex(tree.as_bytes()).map_err(read_err)?;
-    let tree = gix.find_tree(id).map_err(read_err)?;
-    Ok(tree
-        .lookup_entry_by_path(path)
-        .map_err(read_err)?
-        .map(|e| (e.object_id().to_string(), e.mode().value())))
+    TreeCache::new(&gix).entry_in(tree, path)
 }
 
 /// What gitgud's `index.lock` holds until the new index goes in: git's own never has it.
@@ -74,26 +103,31 @@ impl IndexLock {
     }
 
     /// Replaces the index with `bytes`, or deletes it for `None`.
+    /// Keeps `OURS` in `index.lock` until `Drop` unlinks it so a crash stays recoverable.
     pub(super) fn commit(mut self, bytes: Option<&[u8]>) -> Result<(), Error> {
-        let Some(mut file) = self.file.take() else {
+        let Some(file) = self.file.take() else {
             return Err(Error::Read("index lock committed twice".into()));
         };
-        let written = match bytes {
-            Some(bytes) => file
-                .rewind()
-                .and_then(|()| file.set_len(0))
-                .and_then(|()| file.write_all(bytes))
-                .and_then(|()| file.sync_all()),
-            None => Ok(()),
-        };
         drop(file);
-        written.map_err(read_err)?;
         match bytes {
-            Some(_) => {
-                rename_with_retry(&self.lock, &self.index).map_err(read_err)?;
-                // The next `index.lock` is another git's.
-                self.held = false;
-                Ok(())
+            Some(bytes) => {
+                let tmp = self
+                    .index
+                    .with_file_name(format!("index.gitgud-tmp-{}", std::process::id()));
+                let _ = fs::remove_file(&tmp);
+                let written = fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(&tmp)
+                    .and_then(|mut f| {
+                        f.write_all(bytes)?;
+                        f.sync_all()
+                    })
+                    .and_then(|()| rename_with_retry(&tmp, &self.index));
+                if written.is_err() {
+                    let _ = fs::remove_file(&tmp);
+                }
+                written.map_err(read_err)
             }
             None => match fs::remove_file(&self.index) {
                 Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(read_err(e)),
@@ -101,26 +135,6 @@ impl IndexLock {
             },
         }
     }
-}
-
-fn rename_with_retry(from: &Path, to: &Path) -> std::io::Result<()> {
-    #[cfg(windows)]
-    {
-        const BACKOFF_MS: [u64; 5] = [10, 20, 40, 80, 160];
-        for delay in BACKOFF_MS {
-            match fs::rename(from, to) {
-                Ok(()) => return Ok(()),
-                Err(e)
-                    if e.kind() == std::io::ErrorKind::PermissionDenied
-                        || matches!(e.raw_os_error(), Some(5 | 32 | 33)) =>
-                {
-                    std::thread::sleep(std::time::Duration::from_millis(delay));
-                }
-                Err(e) => return Err(e),
-            }
-        }
-    }
-    fs::rename(from, to)
 }
 
 impl Drop for IndexLock {
@@ -346,14 +360,75 @@ pub(super) fn restore_files(
     tree: &str,
     paths: &[String],
 ) -> Result<(), Error> {
-    let mut present = Vec::new();
+    let mut validated: Vec<(&str, PathBuf)> = Vec::with_capacity(paths.len());
     for path in paths {
-        if blob_in(repo, tree, path)?.is_some() {
-            present.push(path.as_str());
-        } else {
-            remove_worktree_path(&repo.root().join(path)).map_err(read_err)?;
+        validated.push((path.as_str(), work_tree_path(repo.root(), path)?));
+    }
+    let gix = repo.gix();
+    let mut cache = TreeCache::new(&gix);
+    let mut present = Vec::new();
+    for (path, full) in validated {
+        match cache.entry_in(tree, path)? {
+            Some((_, 0o160_000)) => {}
+            Some(_) => {
+                remove_type_conflicts(repo.root(), &full).map_err(read_err)?;
+                present.push(path);
+            }
+            None => {
+                remove_worktree_path(&full).map_err(read_err)?;
+            }
         }
     }
     let source = format!("--source={tree}");
     repo.with_paths(git, &["restore", &source, "--worktree"], &present)
+}
+
+fn remove_type_conflicts(root: &Path, full: &Path) -> std::io::Result<()> {
+    if let Ok(meta) = fs::symlink_metadata(full)
+        && meta.file_type().is_dir()
+    {
+        remove_worktree_path(full)?;
+    }
+    if let Some(parent) = full.parent() {
+        let mut cur = parent;
+        while cur != root && cur.starts_with(root) {
+            if let Ok(meta) = fs::symlink_metadata(cur)
+                && !meta.file_type().is_dir()
+            {
+                remove_worktree_path(cur)?;
+            }
+            let Some(next) = cur.parent() else { break };
+            cur = next;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn restore_files_refuses_paths_outside_work_tree() {
+        let outside_dir = tempfile::tempdir().unwrap();
+        let outside_file = outside_dir.path().join("keep.txt");
+        std::fs::write(&outside_file, "precious").unwrap();
+
+        let repo = crate::testing::TestRepo::init();
+        repo.write("a.txt", "a\n").commit_all("init");
+        let head = repo.git(&["rev-parse", "HEAD^{tree}"]).trim().to_owned();
+        let opened = crate::repo::open(repo.path()).unwrap();
+        let git = crate::testing::cli();
+
+        for bad in [
+            "../outside.txt".to_owned(),
+            ".git/config".to_owned(),
+            outside_file.to_string_lossy().into_owned(),
+        ] {
+            let err = restore_files(&opened, &git, &head, std::slice::from_ref(&bad)).unwrap_err();
+            assert!(matches!(err, Error::Refused(_)), "{bad}: {err:?}");
+        }
+        assert!(outside_file.exists());
+        assert!(repo.path().join(".git/config").exists());
+    }
 }

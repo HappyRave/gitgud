@@ -312,7 +312,7 @@ pub fn clean_stale_lfs_verify_config(
     lock_file.write_all(&cleaned).map_err(read_err)?;
     lock_file.sync_all().map_err(read_err)?;
     drop(lock_file);
-    std::fs::rename(&lock_path, &config_path).map_err(read_err)?;
+    crate::atomic_file::rename_with_retry(&lock_path, &config_path).map_err(read_err)?;
     guard.armed = false;
 
     if set_bitbucket_access && let Some(host) = detect_bitbucket_lfs_host(repo, stale_origin) {

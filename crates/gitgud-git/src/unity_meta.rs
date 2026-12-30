@@ -233,12 +233,16 @@ fn walk_metas(
             continue;
         };
         if kind.is_dir() || (kind.is_symlink() && path.is_dir()) {
-            if let Ok(canon) = fs::canonicalize(&path)
-                && !ancestors.contains(&canon)
-            {
-                let mut next = ancestors.to_vec();
-                next.push(canon);
-                dirs.push((path, next));
+            if kind.is_symlink() {
+                if let Ok(canon) = fs::canonicalize(&path)
+                    && !ancestors.contains(&canon)
+                {
+                    let mut next = ancestors.to_vec();
+                    next.push(canon);
+                    dirs.push((path, next));
+                }
+            } else {
+                dirs.push((path, ancestors.to_vec()));
             }
             continue;
         }

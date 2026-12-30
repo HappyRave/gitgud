@@ -61,13 +61,15 @@ impl Repo {
             cancel,
             unread: AtomicUsize::new(0),
         };
-        let mut ignored: Vec<DiskFolder> = folders
-            .par_iter()
-            .map(|path| DiskFolder {
-                path: path.trim_end_matches('/').to_owned(),
-                bytes: walk.size(&self.root().join(path)),
-            })
-            .collect();
+        let mut ignored: Vec<DiskFolder> = crate::sync::io_pool().install(|| {
+            folders
+                .par_iter()
+                .map(|path| DiskFolder {
+                    path: path.trim_end_matches('/').to_owned(),
+                    bytes: walk.size(&self.root().join(path)),
+                })
+                .collect()
+        });
         ignored.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.path.cmp(&b.path)));
         let loose_bytes = files
             .iter()

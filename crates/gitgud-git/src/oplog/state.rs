@@ -221,9 +221,12 @@ impl OpLog {
                 continue;
             }
             let tmp_dir = self.git_dir.join(format!("{dir_name}.gitgud-tmp-{pid}"));
-            match fs::remove_dir_all(&tmp_dir) {
-                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(read_err(e)),
-                _ => {}
+            let old_dir = self.git_dir.join(format!("{dir_name}.gitgud-old-{pid}"));
+            for stale in [&tmp_dir, &old_dir] {
+                match fs::remove_dir_all(stale) {
+                    Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(read_err(e)),
+                    _ => {}
+                }
             }
             let write_staged = || -> Result<(), Error> {
                 fs::create_dir_all(&tmp_dir).map_err(read_err)?;
@@ -234,11 +237,19 @@ impl OpLog {
                         .fold(tmp_dir.clone(), |acc, part| acc.join(part));
                     crate::atomic_file::write_atomic(&target, &bytes, true).map_err(read_err)?;
                 }
-                match fs::remove_dir_all(&dir) {
-                    Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(read_err(e)),
-                    _ => {}
+                let had_dir = dir.exists();
+                if had_dir {
+                    crate::atomic_file::rename_with_retry(&dir, &old_dir).map_err(read_err)?;
                 }
-                fs::rename(&tmp_dir, &dir).map_err(read_err)?;
+                if let Err(err) = crate::atomic_file::rename_with_retry(&tmp_dir, &dir) {
+                    if had_dir {
+                        let _ = crate::atomic_file::rename_with_retry(&old_dir, &dir);
+                    }
+                    return Err(read_err(err));
+                }
+                if had_dir {
+                    let _ = fs::remove_dir_all(&old_dir);
+                }
                 Ok(())
             };
             if let Err(err) = write_staged() {

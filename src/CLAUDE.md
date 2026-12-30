@@ -23,7 +23,8 @@ Svelte 5 runes only (`$state`, `$derived`, `$effect`, `$props`). Components call
 - Shells: `ModalShell`, `ViewerFrame`, `PaneGuard`, `FileDiffPane`.
 - Controls: `Splitter`, `Seg`, `RowList` (file rows, drawn as they scroll near), `PickList` (a field's list worked by the arrows), `Transport` and `CaptionParts` (viewers).
 - Behaviour: `dismissOnOutside`, `anyModalOpen()`, `LayoutMorph`.
-- Text: `fileName`/`repoName` (`$lib/text.ts`).
+- Text: `fileName`/`repoName`/`middleTruncate` (`$lib/text.ts`).
+- Async & keys: `raceAbort` (`$lib/model/shared.ts`), `pathKey` (`$lib/library/filter.ts`).
 
 ## Tests (vitest + jsdom)
 

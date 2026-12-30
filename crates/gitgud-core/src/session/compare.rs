@@ -114,7 +114,7 @@ impl Session {
     /// # Errors
     /// [`Error::UnknownRepo`], or git failures.
     pub fn set_overlap_main_check(&self, id: u32, on: bool) -> Result<(), Error> {
-        self.exclusive(id, "Overlap radar setting", |open, git| {
+        self.exclusive_no_files(id, "Overlap radar setting", |open, git| {
             overlap::set_main_check(git, &open.repo, on)
         })?;
         self.refresh_inner(id, RefreshKind::RefsOnly, true)

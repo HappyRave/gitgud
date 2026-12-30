@@ -146,8 +146,8 @@
       <ModelViewer
         {repoId}
         path={onMesh && user ? user : path}
-        {before}
-        {after}
+        before={onMesh && user && before ? { label: before.label, at: before.at } : before}
+        after={onMesh && user ? { label: after.label, at: after.at } : after}
         {bust}
         meta={onMesh ? null : meta}
         onfetch={onMesh ? undefined : onfetch}

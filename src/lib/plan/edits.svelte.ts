@@ -53,10 +53,10 @@ const EDIT_VERB: Record<RowEdit, string> = { reword: "reword", fixup: "fix up", 
  * after a rewrite, and the single-commit quick edits (inline reword of the tip, fixup, drop).
  */
 export class HistoryEdits {
-  planning = $state<{ plan: HistoryPlan; preset?: { id: string; action: PlanAction } } | null>(null);
+  planning = $state.raw<{ plan: HistoryPlan; preset?: { id: string; action: PlanAction } } | null>(null);
   /** The plan's ghost rows in the graph; `version` bumps on every change. */
-  preview = $state<{ rows: number; version: number } | null>(null);
-  done = $state<PlanResult | null>(null);
+  preview = $state.raw<{ rows: number; version: number } | null>(null);
+  done = $state.raw<PlanResult | null>(null);
   /** Id of the tip commit being reworded inline. */
   renaming = $state<string | null>(null);
   #session: RepoSession;
@@ -165,8 +165,10 @@ export class HistoryEdits {
         `${done} · Ctrl+Z undoes it`,
         edit === "fixup" ? `Folding "${row.subject}" into its parent…` : `Dropping "${row.subject}"…`,
       );
-      if (ok) {
-        this.#quickDone(branch, edit === "drop" ? 0 : 1, 2, done);
+      if (ok && !this.#session.rebasing) {
+        this.#quickDone(branch, edit === "drop" ? 0 : 1, edit === "drop" ? 1 : 2, done);
+      } else if (ok && this.#session.rebasing) {
+        this.#session.notice = `${done} stopped on a conflict · resolve it to finish`;
       }
     }
   }

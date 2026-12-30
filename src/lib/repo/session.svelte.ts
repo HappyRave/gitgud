@@ -1,4 +1,3 @@
-import { untrack } from "svelte";
 import { Activities } from "$lib/activities.svelte";
 import { forgetRevisionFilter } from "$lib/changes/state.svelte";
 import { clearDraft } from "$lib/changes/commitMessages";
@@ -165,7 +164,8 @@ export class RepoSession {
       return;
     }
     // The graph's version also moves when another read (a fetch) saw the refs move first.
-    const refsMoved = !statusOnly || next.refsMoved || next.graphVersion !== this.opened?.graphVersion;
+    const refsMoved =
+      !statusOnly || Boolean(next.refsMoved) || (this.opened !== null && next.graphVersion !== this.opened.graphVersion);
     // A fetch showed a newer graph meanwhile: that graph stays, with this status.
     if (this.opened && next.id === this.opened.id && next.graphVersion < this.opened.graphVersion) {
       next = this.opened;

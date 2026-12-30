@@ -16,7 +16,13 @@
     IntOp $0 $0 + 1
     Goto _gg_pre_find
   _gg_pre_rename:
+  ClearErrors
   Rename "$INSTDIR\gitgud-cli.exe" "$INSTDIR\gitgud-cli.exe.old$0"
+  IfErrors 0 _gg_pre_renamed
+  Pop $0
+  MessageBox MB_OK|MB_ICONSTOP "Could not replace gitgud-cli.exe while updating. Close any running gitgud-cli processes and retry."
+  Abort
+  _gg_pre_renamed:
   Pop $0
 
   _gg_pre_done:

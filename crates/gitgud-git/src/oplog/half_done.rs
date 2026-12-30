@@ -154,21 +154,27 @@ pub(super) fn unknown_to_git(
                 .is_ok_and(|meta| meta.is_file() && meta.len() > 0)
         })
         .collect();
-    let mut stdin = String::new();
-    for path in &files {
-        stdin.push_str(path);
-        stdin.push('\n');
+    if files.is_empty() {
+        return Ok(None);
     }
-    let ids = git.run(
-        repo.root(),
-        &["hash-object", "--stdin-paths"],
-        Some(stdin.as_bytes()),
-    )?;
+    const MAX_CHUNK_BYTES: usize = 24_000;
     let gix = repo.gix();
-    for (path, id) in files.into_iter().zip(ids.lines()) {
-        let id = gix::ObjectId::from_hex(id.trim().as_bytes()).map_err(read_err)?;
-        if !gix.has_object(id) {
-            return Ok(Some(path.clone()));
+    let mut i = 0;
+    while i < files.len() {
+        let mut args = vec!["hash-object", "--"];
+        let mut bytes = 0usize;
+        let start = i;
+        while i < files.len() && (i == start || bytes + files[i].len() < MAX_CHUNK_BYTES) {
+            bytes += files[i].len() + 1;
+            args.push(files[i].as_str());
+            i += 1;
+        }
+        let ids = git.run(repo.root(), &args, None)?;
+        for (path, id) in files[start..i].iter().zip(ids.lines()) {
+            let id = gix::ObjectId::from_hex(id.trim().as_bytes()).map_err(read_err)?;
+            if !gix.has_object(id) {
+                return Ok(Some((*path).clone()));
+            }
         }
     }
     Ok(None)

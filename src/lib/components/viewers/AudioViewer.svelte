@@ -52,6 +52,7 @@
   });
   let expanded = $state(false);
   let lanes = $state<HTMLDivElement>();
+  let host = $state<HTMLDivElement>();
 
   function mediaUrl(side: ModelSide) {
     const p = side.path ?? path;
@@ -85,6 +86,21 @@
       playError = null;
       pair.load(before, after);
     });
+  });
+
+  $effect(() => {
+    const el = host;
+    if (!el || typeof IntersectionObserver === "undefined") {
+      return;
+    }
+    const io = new IntersectionObserver((entries) => {
+      const [e] = entries;
+      if (e && !e.isIntersecting) {
+        media.stop();
+      }
+    });
+    io.observe(el);
+    return () => io.disconnect();
   });
 
   onDestroy(() => {
@@ -189,6 +205,7 @@
   const lfs = $derived(!!(meta?.after?.lfs || meta?.before?.lfs));
 </script>
 
+<div class="viewer-host" bind:this={host}>
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 <ViewerFrame
   kind="audio"
@@ -255,8 +272,12 @@
     {/if}
   {/if}
 </ViewerFrame>
+</div>
 
 <style>
+  .viewer-host {
+    display: contents;
+  }
   .lanes {
     --labels: 136px;
     position: relative;

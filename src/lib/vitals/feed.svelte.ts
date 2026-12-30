@@ -25,7 +25,12 @@ export class VitalsFeed {
       this.#timer = setInterval(this.#ask, INTERVAL_MS);
       document.addEventListener("visibilitychange", this.#ask);
     }
+    let active = true;
     return () => {
+      if (!active) {
+        return;
+      }
+      active = false;
       this.#users -= 1;
       if (this.#users === 0 && this.#timer !== null) {
         clearInterval(this.#timer);

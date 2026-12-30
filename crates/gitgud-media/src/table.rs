@@ -495,35 +495,67 @@ fn diff_table(before: Option<&Table>, after: &Table) -> TableDiff {
     let after = after.as_ref();
     let before = before.map(cut);
     let before = before.as_deref();
-    let mut columns = after.columns.clone();
+    let mut columns: Vec<String> = after.columns.clone();
     let mut removed_columns = Vec::new();
     let mut added_columns = Vec::new();
     if let Some(b) = &before {
+        let mut counts_after: HashMap<&str, usize> = HashMap::new();
+        for c in &after.columns {
+            *counts_after.entry(c.as_str()).or_default() += 1;
+        }
+        let mut counts_before: HashMap<&str, usize> = HashMap::new();
         for c in &b.columns {
-            if !columns.contains(c) {
+            let occ = counts_before.entry(c.as_str()).or_default();
+            *occ += 1;
+            if *occ > counts_after.get(c.as_str()).copied().unwrap_or(0) {
                 columns.push(c.clone());
                 removed_columns.push(c.clone());
             }
         }
-        added_columns = after
-            .columns
-            .iter()
-            .filter(|c| !b.columns.contains(c) && !b.columns.is_empty())
-            .cloned()
-            .collect();
+        if !b.columns.is_empty() {
+            let mut before_total: HashMap<&str, usize> = HashMap::new();
+            for c in &b.columns {
+                *before_total.entry(c.as_str()).or_default() += 1;
+            }
+            let mut seen_after: HashMap<&str, usize> = HashMap::new();
+            for c in &after.columns {
+                let occ = seen_after.entry(c.as_str()).or_default();
+                *occ += 1;
+                if *occ > before_total.get(c.as_str()).copied().unwrap_or(0) {
+                    added_columns.push(c.clone());
+                }
+            }
+        }
     }
-    // Where each of `columns` is in a table, worked out once per table.
+    let keyed = |cols: &[String]| -> Vec<(String, usize)> {
+        let mut seen: HashMap<&str, usize> = HashMap::new();
+        cols.iter()
+            .map(|c| {
+                let occ = seen.entry(c.as_str()).or_default();
+                let out = (c.clone(), *occ);
+                *occ += 1;
+                out
+            })
+            .collect()
+    };
+    let column_keys = keyed(&columns);
+    // Where each (column, occurrence) is in a table, worked out once per table.
     let places = |t: &Table| -> Vec<Option<usize>> {
-        let at: HashMap<&str, usize> = t
+        let mut seen: HashMap<&str, usize> = HashMap::new();
+        let at: HashMap<(&str, usize), usize> = t
             .columns
             .iter()
             .enumerate()
-            .rev()
-            .map(|(i, c)| (c.as_str(), i))
+            .map(|(i, c)| {
+                let occ = seen.entry(c.as_str()).or_default();
+                let key = (c.as_str(), *occ);
+                *occ += 1;
+                (key, i)
+            })
             .collect();
-        columns
+        column_keys
             .iter()
-            .map(|c| at.get(c.as_str()).copied())
+            .map(|(c, occ)| at.get(&(c.as_str(), *occ)).copied())
             .collect()
     };
     let cell = |places: &[Option<usize>], row: &[String], col: usize| {

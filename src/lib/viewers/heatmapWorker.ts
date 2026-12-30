@@ -45,11 +45,11 @@ export class HeatmapWorker {
   }
 
   /** Hands the worker a new pair to read; the paints that follow use it. */
-  setPair(before: HTMLImageElement, after: HTMLImageElement, w: number, h: number) {
+  setPair(before: HTMLImageElement, after: HTMLImageElement, w: number, h: number): Promise<void> {
     const pair = ++this.#pair;
     const previous = this.#sent;
     // After the previous pair's post, so the worker gets pairs in order; its failure is its own.
-    this.#sent = Promise.allSettled([createImageBitmap(before), createImageBitmap(after)])
+    const next = Promise.allSettled([createImageBitmap(before), createImageBitmap(after)])
       .then(async ([bRes, aRes]) => {
         const b = bRes.status === "fulfilled" ? bRes.value : null;
         const a = aRes.status === "fulfilled" ? aRes.value : null;
@@ -66,6 +66,8 @@ export class HeatmapWorker {
         }
         this.#worker.postMessage({ pair, before: b!, after: a!, w, h }, [b!, a!]);
       });
+    this.#sent = next;
+    return next;
   }
 
   /** The heatmap of the current pair, or null when a newer paint was asked for meanwhile. */

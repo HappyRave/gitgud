@@ -199,6 +199,10 @@ export async function loadModel(src: LoadSource): Promise<LoadedModel> {
     }
     remap(root, src, approximated, src.loadTexture ?? files.loadTexture);
     await files.idle();
+  } catch (err) {
+    const { disposeLoadedModel } = await import("./cache");
+    disposeLoadedModel({ root, clips, approximated: [], bases: {}, missing: [] });
+    throw err;
   } finally {
     for (const url of blobs) {
       URL.revokeObjectURL(url);

@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use gix::bstr::BStr;
 use serde::{Deserialize, Serialize};
@@ -8,8 +8,8 @@ use serde::{Deserialize, Serialize};
 use crate::cli::GitCli;
 pub(crate) use crate::diff::Versions;
 use crate::diff::{
-    FileDiff, Hunk, LineKind, blob_in_tree, file_diff_in_repo, hunks_keeping_eol, is_binary_or_lfs,
-    submodule_bytes,
+    DiffBlob, FileDiff, Hunk, LineKind, MAX_DIFF_BYTES, blob_bounded, blob_in_tree,
+    blob_in_tree_bounded, file_diff_bounded, hunks_keeping_eol, is_binary_or_lfs, submodule_bytes,
 };
 use crate::lfs::parse_lfs_pointer;
 use crate::paths::{quote, remove_worktree_path, symlink_git_bytes, work_tree_path};
@@ -72,12 +72,12 @@ impl Repo {
         side: Side,
         ignore_whitespace: bool,
     ) -> Result<FileDiff, Error> {
-        let v = self.versions(path, side)?;
-        let mut diff = file_diff_in_repo(
+        let (old, new) = self.versions_bounded(path, side, MAX_DIFF_BYTES)?;
+        let mut diff = file_diff_bounded(
             Some(self),
             path,
-            v.old.as_deref(),
-            v.new.as_deref(),
+            old.as_ref(),
+            new.as_ref(),
             ignore_whitespace,
         );
         if side == Side::Unstaged
@@ -166,21 +166,24 @@ impl Repo {
         if paths.is_empty() {
             return Ok(());
         }
+        let mut validated: Vec<(&str, PathBuf)> = Vec::with_capacity(paths.len());
+        for p in paths {
+            validated.push((p.as_str(), work_tree_path(self.root(), p)?));
+        }
         let gix = self.gix();
         let index = self.cached_index()?;
         let head_tree = gix.head_tree().ok();
         let mut tracked: Vec<&str> = Vec::new();
-        let mut untracked: Vec<&str> = Vec::new();
-        for p in paths {
-            if let Some(range) = index.entry_range(BStr::new(p.as_str())) {
+        let mut untracked: Vec<PathBuf> = Vec::new();
+        for (p, full) in validated {
+            if let Some(range) = index.entry_range(BStr::new(p)) {
                 if index.entries()[range].iter().any(|e| e.stage_raw() != 0) {
                     return Err(Error::Refused(format!(
                         "{p} is conflicted: resolve it instead of discarding"
                     )));
                 }
-                tracked.push(p.as_str());
+                tracked.push(p);
             } else {
-                let full = self.root().join(p);
                 match std::fs::symlink_metadata(&full) {
                     Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                         let in_head = head_tree
@@ -188,17 +191,17 @@ impl Repo {
                             .and_then(|t| t.lookup_entry_by_path(p).ok().flatten())
                             .is_some();
                         if !in_head {
-                            untracked.push(p.as_str());
+                            untracked.push(full);
                         }
                     }
-                    Ok(_) => untracked.push(p.as_str()),
+                    Ok(_) => untracked.push(full),
                     Err(e) => return Err(read_err(e)),
                 }
             }
         }
         self.with_paths(git, &["restore", "--worktree"], &tracked)?;
-        for path in untracked {
-            remove_worktree_path(&self.root().join(path)).map_err(read_err)?;
+        for full in untracked {
+            remove_worktree_path(&full).map_err(read_err)?;
         }
         Ok(())
     }
@@ -328,6 +331,55 @@ impl Repo {
         }
         args.push("-");
         git.run(self.root(), &args, Some(&patch_bytes)).map(drop)
+    }
+
+    pub(crate) fn versions_bounded(
+        &self,
+        path: &str,
+        side: Side,
+        max_bytes: usize,
+    ) -> Result<(Option<DiffBlob>, Option<DiffBlob>), Error> {
+        let repo = self.gix();
+        let index = self.cached_index()?;
+        let entry = match index.entry_range(BStr::new(path)) {
+            Some(range) => {
+                let entries = &index.entries()[range];
+                if entries.iter().any(|e| e.stage_raw() != 0) {
+                    return Err(Error::Refused(format!(
+                        "{path} is conflicted: resolve it, then stage the whole file"
+                    )));
+                }
+                entries.first()
+            }
+            None => None,
+        };
+        let index_blob = match entry {
+            Some(e) => index_bytes_bounded(&repo, e, max_bytes)?,
+            None => None,
+        };
+        match side {
+            Side::Staged => Ok((
+                blob_in_tree_bounded(&repo, &head_tree_or_empty(&repo)?, path, max_bytes)?,
+                index_blob,
+            )),
+            Side::Unstaged => {
+                let old_is_lfs = matches!(
+                    &index_blob,
+                    Some(DiffBlob::Bytes(b)) if parse_lfs_pointer(b).is_some()
+                );
+                let new_blob = if !old_is_lfs
+                    && let Ok(full) = work_tree_path(self.root(), path)
+                    && let Ok(meta) = std::fs::symlink_metadata(&full)
+                    && meta.is_file()
+                    && meta.len() > max_bytes as u64
+                {
+                    Some(DiffBlob::TooBig(meta.len()))
+                } else {
+                    self.worktree_as_git(&repo, path)?.map(DiffBlob::Bytes)
+                };
+                Ok((index_blob, new_blob))
+            }
+        }
     }
 
     pub fn versions(&self, path: &str, side: Side) -> Result<Versions, Error> {
@@ -461,6 +513,7 @@ pub(crate) fn write_from_git(
     use gix::filter::plumbing::driver::apply::Delay;
     use gix::filter::plumbing::pipeline::convert::to_worktree::Options;
 
+    let dest = work_tree_path(root, path)?;
     let (mut pipeline, _index) = gix.filter_pipeline(None).map_err(read_err)?;
     let options = Options {
         can_delay: Delay::Forbid,
@@ -471,7 +524,6 @@ pub(crate) fn write_from_git(
         .map_err(read_err)?;
     let mut out = Vec::new();
     converted.read_to_end(&mut out).map_err(read_err)?;
-    let dest = root.join(path);
     if let Some(parent) = dest.parent() {
         std::fs::create_dir_all(parent).map_err(read_err)?;
     }
@@ -479,6 +531,24 @@ pub(crate) fn write_from_git(
 }
 
 /// What `entry` holds as diffs show it: its blob, or a submodule's commit line.
+pub(crate) fn index_bytes_bounded(
+    repo: &gix::Repository,
+    entry: &gix::index::Entry,
+    max_bytes: usize,
+) -> Result<Option<DiffBlob>, Error> {
+    if entry.mode.is_submodule() {
+        return Ok(Some(DiffBlob::Bytes(submodule_bytes(entry.id))));
+    }
+    let blob = entry
+        .mode
+        .to_tree_entry_mode()
+        .is_some_and(|m| m.is_blob_or_symlink());
+    if !blob {
+        return Ok(None);
+    }
+    blob_bounded(repo, entry.id, max_bytes).map(Some)
+}
+
 pub(crate) fn index_bytes(
     repo: &gix::Repository,
     entry: &gix::index::Entry,
@@ -736,5 +806,39 @@ mod tests {
         let text = String::from_utf8_lossy(&patches[0].1);
         assert!(text.contains("--- a/empty.txt\n"), "{text}");
         assert!(!text.contains("/dev/null"), "{text}");
+    }
+
+    #[test]
+    fn discard_and_write_from_git_refuse_paths_outside_work_tree() {
+        let outside_dir = tempfile::tempdir().unwrap();
+        let outside_file = outside_dir.path().join("keep.txt");
+        std::fs::write(&outside_file, "precious").unwrap();
+
+        let repo = crate::testing::TestRepo::init();
+        repo.write("tracked.txt", "original\n").commit_all("init");
+        repo.write("tracked.txt", "edited\n");
+        let opened = crate::repo::open(repo.path()).unwrap();
+        let git = crate::testing::cli();
+
+        for bad in [
+            "../outside.txt".to_owned(),
+            ".git/config".to_owned(),
+            outside_file.to_string_lossy().into_owned(),
+        ] {
+            let err = opened
+                .discard(&git, &["tracked.txt".to_owned(), bad.clone()])
+                .unwrap_err();
+            assert!(matches!(err, Error::Refused(_)), "{bad}: {err:?}");
+            assert_eq!(
+                std::fs::read_to_string(repo.path().join("tracked.txt")).unwrap(),
+                "edited\n",
+                "earlier valid path must not be discarded when a later path is refused"
+            );
+            assert!(outside_file.exists());
+            assert!(repo.path().join(".git/config").exists());
+
+            let err = write_from_git(&opened.gix(), opened.root(), &bad, b"x").unwrap_err();
+            assert!(matches!(err, Error::Refused(_)), "{bad}: {err:?}");
+        }
     }
 }

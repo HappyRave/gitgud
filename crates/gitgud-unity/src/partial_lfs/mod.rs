@@ -186,21 +186,23 @@ pub fn apply(
         // Nothing in LFS: nothing to choose, and no config to leave behind.
         return Ok(planned);
     }
-    let dehydrate: Vec<&PlanFile> = planned
+    let planned_head = repo.gix().head_id().ok().map(gix::Id::detach);
+    let dehydrate: Vec<PlanFile> = planned
         .files
         .iter()
         .filter(|f| f.on_disk && f.part == Part::Cloud)
+        .cloned()
         .collect();
-    let ensure_unity_closed = || {
-        if !dehydrate.is_empty() && unity_open(repo) {
+    let ensure_unity_closed = |list: &[PlanFile]| {
+        if !list.is_empty() && unity_open(repo) {
             return Err(Error::Refused(format!(
                 "close Unity first: {} downloaded files would turn back into pointers under it",
-                dehydrate.len()
+                list.len()
             )));
         }
         Ok(())
     };
-    ensure_unity_closed()?;
+    ensure_unity_closed(&dehydrate)?;
     let prev_state = load_state(repo)?;
     let prev_include = read_present(&include_config_path(repo))?;
     alone(&mut || {
@@ -208,8 +210,22 @@ pub fn apply(
         want(git, repo, &planned, &wanted)
     })?;
     let free = || {
-        ensure_unity_closed()?;
-        to_pointers(git, repo, &dehydrate)
+        let current_head = repo.gix().head_id().ok().map(gix::Id::detach);
+        if current_head != planned_head {
+            let (fresh, _) = plan(git, repo, &clean_state, cancel)?;
+            let fresh_dehydrate: Vec<PlanFile> = fresh
+                .files
+                .iter()
+                .filter(|f| f.on_disk && f.part == Part::Cloud)
+                .cloned()
+                .collect();
+            ensure_unity_closed(&fresh_dehydrate)?;
+            let refs: Vec<&PlanFile> = fresh_dehydrate.iter().collect();
+            return to_pointers(git, repo, &refs);
+        }
+        ensure_unity_closed(&dehydrate)?;
+        let refs: Vec<&PlanFile> = dehydrate.iter().collect();
+        to_pointers(git, repo, &refs)
     };
     if let Err(err) = download(git, repo, Some(&wanted), alone, &free, on_progress, cancel) {
         let restored = alone(&mut || {

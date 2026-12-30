@@ -193,7 +193,7 @@
         {/if}
         {#if proposal.riskFlags.length > 0}
           <ul class="risks" aria-label="Risk flags">
-            {#each proposal.riskFlags as flag (flag.kind + ":" + flag.path + ":" + flag.detail)}
+            {#each proposal.riskFlags as flag, ri (flag.kind + ":" + flag.path + ":" + flag.detail + ":" + ri)}
               <li>
                 <span class="risk-ic"><Icon name="warning" /></span>
                 <span class="risk-detail">{flag.detail}</span>
@@ -243,8 +243,12 @@
   </div>
 
   <div class="diff-wrap">
-    {#if activeFile}
+    {#if activeFile && proposal.files.includes(activeFile)}
       {@const path = activeFile}
+      {@const id = proposal.id}
+      <FileDiffPane {repoId} {path} version={id} load={() => proposalFileDiff(repoId, id, path)} />
+    {:else if proposal.files.length > 0}
+      {@const path = proposal.files[0]}
       {@const id = proposal.id}
       <FileDiffPane {repoId} {path} version={id} load={() => proposalFileDiff(repoId, id, path)} />
     {:else}

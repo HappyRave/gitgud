@@ -64,16 +64,54 @@ pub(super) fn restore(
         if tip_in(from, branch).is_some() == tip_in(to, branch).is_some() {
             continue;
         }
-        let section = format!("branch.{}", branch.trim_start_matches("refs/heads/"));
+        let section = format!(
+            "branch.{}",
+            branch.strip_prefix("refs/heads/").unwrap_or(branch)
+        );
         if now.iter().any(|(b, ..)| b == branch) {
-            let args = ["config", "--local", "--remove-section", &section];
+            let args = ["config", "--local", "--remove-section", "--", &section];
             git.run(repo.root(), &args, None)?;
         }
         for (_, key, value) in to.branch_config.iter().filter(|(b, ..)| b == branch) {
             let name = format!("{section}.{key}");
-            let args = ["config", "--local", "--add", &name, value];
+            let args = ["config", "--local", "--add", "--", &name, value];
             git.run(repo.root(), &args, None)?;
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn restore_keeps_branch_names_sharing_prefix_chars_and_dash_values() {
+        let repo = crate::testing::TestRepo::init();
+        repo.write("a.txt", "1\n").commit_all("init");
+        let opened = crate::repo::open(repo.path()).unwrap();
+        let git = crate::testing::cli();
+        let empty_state = || State {
+            head: super::super::state::HeadState::Detached { id: "0".repeat(40) },
+            index: None,
+            worktree: None,
+            merge: Vec::new(),
+            rebasing: None,
+            branches: Vec::new(),
+            branch_config: Vec::new(),
+            stash_ref: None,
+            stash_log: None,
+            review: None,
+        };
+        let from = empty_state();
+        let mut to = empty_state();
+        let branch = "refs/heads/release".to_owned();
+        to.branches.push((branch.clone(), "0".repeat(40)));
+        to.branch_config
+            .push((branch.clone(), "description".into(), "-dash-note".into()));
+
+        restore(&opened, &git, &from, &to, &[branch]).unwrap();
+        let got = repo.git(&["config", "--local", "branch.release.description"]);
+        assert_eq!(got.trim(), "-dash-note");
+    }
 }

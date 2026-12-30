@@ -193,7 +193,8 @@ pub(super) fn guids(text: &[u8]) -> Vec<&str> {
 
 /// Whether `bytes` is text that can name GUIDs: Unity YAML or JSON, not a binary asset.
 pub(super) fn readable(bytes: &[u8]) -> bool {
-    let head = bytes.trim_ascii_start();
+    let head = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
+    let head = head.trim_ascii_start();
     head.starts_with(b"%YAML") || head.starts_with(b"{") || head.starts_with(b"fileFormatVersion")
 }
 
@@ -236,6 +237,7 @@ mod tests {
         assert_eq!(guids(json), ["fedcba9876543210fedcba9876543210"]);
         assert!(
             readable(b"%YAML 1.1\n")
+                && readable(b"\xEF\xBB\xBF%YAML 1.1\n")
                 && readable(b"  {\"a\":1}")
                 && readable(b"fileFormatVersion: 2")
         );

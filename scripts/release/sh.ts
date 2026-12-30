@@ -105,7 +105,10 @@ export function args(argv = process.argv.slice(2)): { flags: Set<string>; values
       rest.push(a);
       continue;
     }
-    const [name, inline] = a.slice(2).split("=", 2);
+    const raw = a.slice(2);
+    const eq = raw.indexOf("=");
+    const name = eq === -1 ? raw : raw.slice(0, eq);
+    const inline = eq === -1 ? undefined : raw.slice(eq + 1);
     if (inline !== undefined) {
       values.set(name, inline);
     } else if (i + 1 < argv.length && !argv[i + 1].startsWith("--") && VALUED.has(name)) {
@@ -118,6 +121,20 @@ export function args(argv = process.argv.slice(2)): { flags: Set<string>; values
 }
 
 const VALUED = new Set(["version", "channel", "sha", "built-by", "notes", "keep"]);
+
+export function runChecks(includeE2e = false) {
+  step("cargo fmt", "cargo", ["fmt", "--all", "--check"]);
+  step("cargo clippy", "cargo", ["clippy", "--workspace", "--all-targets", "--", "-D", "warnings"]);
+  step("cargo test", "cargo", ["test", "--workspace"]);
+  pnpm("svelte-check", ["check"]);
+  pnpm("vitest", ["vitest", "run"]);
+  pnpm("coverage", ["coverage"]);
+  pnpm("site check", ["--dir", "site", "check"]);
+  pnpm("site test", ["--dir", "site", "test"]);
+  if (includeE2e) {
+    pnpm("e2e", ["e2e"]);
+  }
+}
 
 export function fail(message: string): never {
   console.error(`error: ${message}`);

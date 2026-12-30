@@ -61,11 +61,11 @@ pub(super) fn oplog_only_lfs_bytes(repo: &Repo, entries: &[Entry], prune_end: us
 
     // Walking history is the slow part; cache per-OID reachability by non-gitgud ref tips
     // (never invalidated on unrelated `.git/index` or `.git/config` mtime changes).
-    #[derive(Default)]
+    #[derive(Default, Clone)]
     struct OplogOnlyLfsCache(Option<(u64, HashMap<String, bool>)>);
 
     let key = ref_tips_key(gix);
-    let cache_slot = repo.caches.get::<OplogOnlyLfsCache>();
+    let cache_slot = repo.caches.get_carry::<OplogOnlyLfsCache>(false);
     let mut cached_map = {
         let kept = lock(&cache_slot);
         match kept.0.as_ref() {

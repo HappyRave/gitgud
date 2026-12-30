@@ -525,8 +525,7 @@ impl Ssh {
                 self.dir.display()
             )));
         }
-        std::fs::create_dir_all(&self.dir)
-            .map_err(|e| Error::Read(format!("{}: {e}", self.dir.display())))?;
+        ensure_ssh_dir(&self.dir)?;
         let out = run(self
             .tool("ssh-keygen")
             .args(["-q", "-t", "ed25519", "-N", "", "-C", comment.trim()])
@@ -566,22 +565,21 @@ fn text(out: &Output) -> String {
     all.trim().to_owned()
 }
 
-fn write_ssh_file_atomic(dir: &Path, path: &Path, bytes: &[u8]) -> Result<(), Error> {
+fn ensure_ssh_dir(dir: &Path) -> Result<(), Error> {
     std::fs::create_dir_all(dir).map_err(|e| Error::Read(format!("{}: {e}", dir.display())))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
-    }
-    crate::atomic_file::write_atomic(path, bytes, true)
-        .map_err(|e| Error::Read(format!("{}: {e}", path.display())))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
-            .map_err(|e| Error::Read(format!("{}: {e}", path.display())))?;
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
+            .map_err(|e| Error::Read(format!("{}: {e}", dir.display())))?;
     }
     Ok(())
+}
+
+fn write_ssh_file_atomic(dir: &Path, path: &Path, bytes: &[u8]) -> Result<(), Error> {
+    ensure_ssh_dir(dir)?;
+    crate::atomic_file::write_atomic_mode(path, bytes, true, Some(0o600))
+        .map_err(|e| Error::Read(format!("{}: {e}", path.display())))
 }
 
 fn validate_host(host: &str) -> Result<&str, Error> {
@@ -698,14 +696,14 @@ fn starts_block(line: &str) -> bool {
     keyword(line).is_some_and(|(k, _)| k == "host" || k == "match")
 }
 
-/// Plain host names in `Host` lines (no wildcards or negations).
+/// Plain host names in `Host` lines (no wildcards, negations, or leading `-`).
 fn config_hosts(config: &str) -> impl Iterator<Item = String> + '_ {
     config
         .lines()
         .filter_map(keyword)
         .filter(|(k, _)| k == "host")
         .flat_map(|(_, v)| v.split_whitespace())
-        .filter(|h| !h.contains(['*', '?', '!']))
+        .filter(|h| validate_host(h).is_ok())
         .map(str::to_owned)
 }
 
@@ -1033,5 +1031,8 @@ mod tests {
             Path::new(r"\\?\C:\Users\Max\.ssh\k")
         ));
         assert!(validate_host("-oProxyCommand=bad").is_err());
+        let hosts: Vec<_> =
+            config_hosts("Host -bad github.com\nHost *.wild !neg\nHost gitlab.com\n").collect();
+        assert_eq!(hosts, vec!["github.com", "gitlab.com"]);
     }
 }

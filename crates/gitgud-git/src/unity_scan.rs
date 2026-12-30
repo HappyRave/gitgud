@@ -59,15 +59,6 @@ pub fn project_prefix(repo_root: &Path) -> Option<String> {
     }
 }
 
-/// Lowercased file extension without the leading dot.
-#[must_use]
-pub fn extension_lower(path: &str) -> Option<String> {
-    Path::new(path)
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(str::to_ascii_lowercase)
-}
-
 pub fn read_meta_guid(path: &Path) -> Option<String> {
     // The guid is on the second line; the rest of a `.meta` can be long.
     let mut head = Vec::with_capacity(1024);

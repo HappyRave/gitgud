@@ -297,13 +297,20 @@ pub(crate) fn build_proposal_tree(
         }
         selected_paths = by_file.into_keys().collect();
     } else {
+        let mut seen_raw = HashSet::new();
         let raw_paths: Vec<String> = if input.paths.is_empty() {
             status.entries.iter().map(|e| e.path.clone()).collect()
         } else {
+            let mut normalized = Vec::with_capacity(input.paths.len());
             for p in &input.paths {
                 work_tree_path(root, p)?;
+                let norm = p.replace('\\', "/");
+                let norm = norm.strip_prefix("./").unwrap_or(&norm).to_owned();
+                if seen_raw.insert(norm.clone()) {
+                    normalized.push(norm);
+                }
             }
-            input.paths.clone()
+            normalized
         };
         let is_unity = find_unity_root(root).is_some();
         let (expanded, _) = if is_unity {

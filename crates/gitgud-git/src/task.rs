@@ -2,6 +2,7 @@ use std::cell::RefCell;
 use std::io::{Read, Write};
 use std::path::Path;
 use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::cli::{GitCli, command_error, failure_message, redact_credentials};
@@ -257,10 +258,18 @@ pub(crate) fn run_meter(
         Meter::Stdout => (stdout, stderr),
     };
     let err_reader = std::thread::spawn(move || send_lines(lines, &tx));
+    let out_buf = Arc::new(Mutex::new(Vec::<u8>::new()));
+    let out_shared = out_buf.clone();
     let out_reader = std::thread::spawn(move || {
-        let mut out = Vec::new();
-        let _ = rest.read_to_end(&mut out);
-        out
+        let mut chunk = [0u8; 8192];
+        loop {
+            match rest.read(&mut chunk) {
+                Ok(0) => break,
+                Ok(n) => crate::sync::lock(&out_shared).extend_from_slice(&chunk[..n]),
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(_) => break,
+            }
+        }
     });
 
     let mut messages = Vec::new();
@@ -289,8 +298,10 @@ pub(crate) fn run_meter(
     let mut disconnected = false;
     loop {
         if cancel.is_cancelled() {
-            tree.kill();
-            let _ = tree.child.wait();
+            if exited.is_none() {
+                tree.kill();
+                let _ = tree.child.wait();
+            }
             return Err(Error::Cancelled);
         }
         match rx.recv_timeout(POLL) {
@@ -327,19 +338,20 @@ pub(crate) fn run_meter(
     };
     let rest = if disconnected {
         let _ = err_reader.join();
-        String::from_utf8_lossy(&out_reader.join().unwrap_or_default()).into_owned()
+        let _ = out_reader.join();
+        tick();
+        String::from_utf8_lossy(&std::mem::take(&mut *crate::sync::lock(&out_buf))).into_owned()
     } else {
         while let Ok(line) = rx.try_recv() {
             handle_line(line, on_progress);
         }
         tick();
-        let rest_bytes = if out_reader.is_finished() {
-            out_reader.join().unwrap_or_default()
-        } else {
-            Vec::new()
-        };
+        if out_reader.is_finished() {
+            let _ = out_reader.join();
+        }
         // A detached grandchild may still hold the pipe handle: do not block on err_reader.
-        String::from_utf8_lossy(&rest_bytes).into_owned()
+        let bytes = std::mem::take(&mut *crate::sync::lock(&out_buf));
+        String::from_utf8_lossy(&bytes).into_owned()
     };
     crate::jobs::log_lines(LogKind::Out, &redact_credentials(&rest));
     if !status.success() {

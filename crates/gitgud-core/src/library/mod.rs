@@ -191,6 +191,7 @@ impl LibraryStore {
     /// [`Error::Read`] when `file` exists but cannot be read or parsed.
     pub fn load(file: PathBuf) -> Result<Self, Error> {
         let file = LibraryFile::new(file);
+        let _guard = file.lock()?;
         let state = file.load()?;
         Ok(Self::with_state(file, state, None))
     }
@@ -200,7 +201,7 @@ impl LibraryStore {
     #[must_use]
     pub fn open(file: PathBuf) -> Self {
         let file = LibraryFile::new(file);
-        match file.load() {
+        match file.lock().and_then(|_guard| file.load()) {
             Ok(state) => Self::with_state(file, state, None),
             Err(e) => {
                 eprintln!("gitgud: {e}");
@@ -247,6 +248,20 @@ impl LibraryStore {
     pub fn existing_paths(&self) -> Result<Vec<String>, Error> {
         let guard = self.lock()?;
         Ok(guard.state.repos.iter().map(|r| r.path.clone()).collect())
+    }
+
+    /// Whether `root` matches a repository registered in the Library.
+    #[must_use]
+    pub fn knows_root(&self, root: &Path) -> bool {
+        let key = crate::paths::folder_key(root);
+        let Ok(guard) = self.lock() else {
+            return false;
+        };
+        guard
+            .state
+            .repos
+            .iter()
+            .any(|r| crate::paths::folder_key(Path::new(&r.path)) == key)
     }
 
     /// Whether the repository at `path` had changes when it was last summarized.
@@ -965,5 +980,39 @@ mod tests {
         )
         .unwrap();
         assert!(is_unity_project(tmp.path()));
+    }
+
+    #[test]
+    fn backup_recovery_restores_library_json_across_restarts() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("library.json");
+        let repo_dir = tmp.path().join("game");
+        std::fs::create_dir_all(&repo_dir).unwrap();
+
+        let store = LibraryStore::load(file.clone()).unwrap();
+        store
+            .add_repos(&[AddRepoEntry {
+                path: repo_dir.to_string_lossy().into_owned(),
+                folder_path: None,
+                name: None,
+            }])
+            .unwrap();
+        // Second save copies the first valid library.json into library.json.bak.
+        store.create_folder("Studio", None).unwrap();
+        drop(store);
+
+        assert!(file.with_extension("json.bak").is_file());
+        std::fs::write(&file, b"{corrupt").unwrap();
+
+        // First load recovers from backup and restores library.json without saving.
+        let recovered = LibraryStore::load(file.clone()).unwrap();
+        assert_eq!(recovered.snapshot().unwrap().state.repos.len(), 1);
+        assert!(file.with_extension("json.corrupt").is_file());
+        assert!(file.is_file());
+        drop(recovered);
+
+        // Second load must still see the repo (not an empty library).
+        let reopened = LibraryStore::load(file).unwrap();
+        assert_eq!(reopened.snapshot().unwrap().state.repos.len(), 1);
     }
 }

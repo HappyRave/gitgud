@@ -55,6 +55,7 @@
   });
   let muted = $state(true);
   let expanded = $state(false);
+  let host = $state<HTMLDivElement>();
   let scan = $state<{ done: number; total: number } | null>(null);
   let spans = $state<[number, number][] | null>(null);
   /** Aborts a running frame scan: a new version, or the viewer's end. */
@@ -80,6 +81,21 @@
       muted = true;
       pair.load(before, after);
     });
+  });
+
+  $effect(() => {
+    const el = host;
+    if (!el || typeof IntersectionObserver === "undefined") {
+      return;
+    }
+    const io = new IntersectionObserver((entries) => {
+      const [e] = entries;
+      if (e && !e.isIntersecting) {
+        media.stop();
+      }
+    });
+    io.observe(el);
+    return () => io.disconnect();
   });
 
   onDestroy(() => {
@@ -177,6 +193,7 @@
   );
 </script>
 
+<div class="viewer-host" bind:this={host}>
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 <ViewerFrame
   kind="video"
@@ -270,6 +287,7 @@
     <div class="cap"><CaptionParts parts={caption} /></div>
   {/if}
 </ViewerFrame>
+</div>
 
 <style>
   .stage {

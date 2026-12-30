@@ -116,7 +116,7 @@
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       const at = table.move(event.key === "ArrowDown" ? 1 : -1);
-      document.getElementById(`pm-${at}`)?.scrollIntoView({ block: "nearest" });
+      document.getElementById(`pm-${uid}-${at}`)?.scrollIntoView({ block: "nearest" });
       return;
     }
     const { current } = table;
@@ -140,6 +140,7 @@
     { id: "objects", label: "Objects added / deleted", count: (m) => m.objects },
   ];
 
+  const uid = $props.id();
   const sideName = (side: "yours" | "theirs") => (side === "yours" ? yoursLabel : theirsLabel);
 </script>
 
@@ -171,7 +172,7 @@
   {@const choice = table.choiceOf(row)}
   {@const result = resultText(row, choice)}
   {@const active = row.id === table.currentId}
-  <tr id="pm-{row.id}" class:clash={row.source === "clash"} class:active onclick={() => (table.currentId = row.id)}>
+  <tr id="pm-{uid}-{row.id}" class:clash={row.source === "clash"} class:active onclick={() => (table.currentId = row.id)}>
     <td class="prop">
       <div class="obj">{row.objectPath}{#if row.component}<span class="comp">{" › "}{row.component}</span>{/if}</div>
       <div class="pname mono">{row.property}{#if narrow}{" "}<span class="was" title={row.base ?? "absent"}>· was {row.base ?? "absent"}</span>{/if}</div>

@@ -14,7 +14,7 @@
   const COPIED_MS = 1500;
 
   let tab = $state<"steps" | "files" | "log">("log");
-  let detail = $state<JobDetail | null>(null);
+  let detail = $state.raw<JobDetail | null>(null);
   let detailError = $state<string | null>(null);
   /** The job whose log was just copied, until its button says "Copy log" again. */
   let copied = $state<number | null>(null);
@@ -59,34 +59,35 @@
       return;
     }
     let stale = false;
-    const read = () =>
-      jobCenter
-        .detail(id)
-        .then((d) => {
-          if (!stale) {
-            detail = d;
-            detailError = d ? null : "gitgud no longer has this job's details.";
-          }
-        })
-        .catch((err) => {
-          if (!stale) {
-            detailError = String(err);
-          }
-        });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const read = async () => {
+      try {
+        const d = await jobCenter.detail(id);
+        if (!stale) {
+          detail = d;
+          detailError = d ? null : "gitgud no longer has this job's details.";
+        }
+      } catch (err) {
+        if (!stale) {
+          detailError = String(err);
+        }
+      }
+      if (!stale && live) {
+        timer = setTimeout(() => void read(), DETAIL_EVERY_MS);
+      }
+    };
     detailError = null;
     void read();
-    if (!live) {
-      return () => (stale = true);
-    }
-    const t = setInterval(read, DETAIL_EVERY_MS);
     return () => {
       stale = true;
-      clearInterval(t);
+      clearTimeout(timer);
     };
   });
 
   $effect(() => {
     void shown?.log.length;
+    void shown?.logDropped;
+    void shown?.log[shown.log.length - 1]?.at;
     if (follow && logEl) {
       logEl.scrollTop = logEl.scrollHeight;
     }
@@ -136,7 +137,8 @@
     }
   }
 
-  const time = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  const timeFmt = new Intl.DateTimeFormat([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  const time = (ms: number) => timeFmt.format(ms);
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->

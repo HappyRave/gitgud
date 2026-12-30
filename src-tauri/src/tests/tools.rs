@@ -56,6 +56,18 @@ fn launching_refuses_paths_outside_the_repo_and_reports_the_tools() {
     let ipc = Ipc::new();
     let repo = TestRepo::init();
     let root = repo.path().to_str().unwrap();
+    let err = ipc
+        .call(
+            "launch_in_repo",
+            json!({ "root": root, "path": null, "target": { "kind": "reveal" } }),
+        )
+        .unwrap_err();
+    assert!(
+        err.to_string()
+            .contains("isn't an open or Library repository"),
+        "{err}"
+    );
+    open(&ipc, &repo);
     let tools = ipc.call("launch_tools", json!({})).unwrap();
     for key in [
         "windowsTerminal",
@@ -96,6 +108,15 @@ fn launching_refuses_paths_outside_the_repo_and_reports_the_tools() {
         )
         .unwrap_err();
     assert!(err.to_string().contains("isn't a folder on disk"), "{err}");
+}
+
+#[test]
+fn tauri_config_sets_a_restrictive_csp() {
+    let conf: Value = serde_json::from_str(include_str!("../../tauri.conf.json")).unwrap();
+    let csp = conf["app"]["security"]["csp"].as_str().unwrap();
+    assert!(csp.contains("default-src 'self'"), "{csp}");
+    assert!(csp.contains("object-src 'none'"), "{csp}");
+    assert!(!csp.contains("'unsafe-eval'"), "{csp}");
 }
 
 #[test]

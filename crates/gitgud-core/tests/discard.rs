@@ -431,6 +431,7 @@ fn multi_worktree_snapshots_survive_main_prune_and_non_destructive_drop_syncs() 
     let session = Session::default();
     let main_id = session.open(repo.path()).unwrap().id;
     let wt_id = session.open(&wt_path).unwrap().id;
+    let wt_ref = gitgud_core::snapshot::snapshot_ref(&session.get(wt_id).unwrap().repo);
     discard(&session, wt_id, &["a.txt"]);
     assert_eq!(
         std::fs::read_to_string(wt_path.join("a.txt")).unwrap(),
@@ -456,4 +457,5 @@ fn multi_worktree_snapshots_survive_main_prune_and_non_destructive_drop_syncs() 
         .write(wt_id, "Stage a.txt", |r, g| r.stage(g, &paths(&["a.txt"])))
         .unwrap();
     assert!(!repo.git_ok(&["show-ref", "--verify", "--quiet", SNAPSHOT_REF]));
+    assert!(!repo.git_ok(&["show-ref", "--verify", "--quiet", &wt_ref]));
 }

@@ -81,7 +81,7 @@ describe("fetchReleases", () => {
     const releases = await fetchReleases(fetcher as unknown as typeof fetch, "t0k");
     expect(releases[0].tag).toBe("v0.7.1");
     const [url, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe("https://api.github.com/repos/HappyRave/gitgud/releases?per_page=100");
+    expect(url).toBe("https://api.github.com/repos/HappyRave/gitgud/releases?per_page=100&page=1");
     expect((init.headers as Record<string, string>).authorization).toBe("Bearer t0k");
   });
 

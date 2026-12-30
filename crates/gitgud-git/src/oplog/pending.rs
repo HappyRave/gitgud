@@ -1,6 +1,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use serde::{Deserialize, Serialize};
+
 use super::half_done::patiently;
 use super::restore::IndexLock;
 use super::state::State;
@@ -13,6 +15,20 @@ use crate::repo::{Error, Repo, read_err};
 
 /// The action under way, in the op-log folder. It is still there when gitgud died in it.
 pub(super) const PENDING: &str = "pending.json";
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub(super) struct PendingStep {
+    pub(super) target_id: u64,
+    pub(super) undo: bool,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub(super) struct PendingFile {
+    #[serde(flatten)]
+    pub(super) entry: Entry,
+    #[serde(default)]
+    pub(super) step: Option<PendingStep>,
+}
 
 impl OpLog {
     /// Keeps every other gitgud out of this log until dropped.
@@ -35,6 +51,18 @@ impl OpLog {
         paths: &[String],
         before: State,
     ) -> Result<(), Error> {
+        self.begin_step(id, action, paths, before, None)
+    }
+
+    /// As [`OpLog::begin`], recording the target entry when `action` is an undo or redo.
+    pub(super) fn begin_step(
+        &self,
+        id: u64,
+        action: String,
+        paths: &[String],
+        before: State,
+        step: Option<PendingStep>,
+    ) -> Result<(), Error> {
         let destructive = before.worktree.is_some();
         let entry = Entry {
             id,
@@ -45,7 +73,8 @@ impl OpLog {
             after: before.clone(),
             before,
         };
-        let json = serde_json::to_vec(&entry).map_err(read_err)?;
+        let pending = PendingFile { entry, step };
+        let json = serde_json::to_vec(&pending).map_err(read_err)?;
         crate::atomic_file::write_atomic(&self.files.path(PENDING), &json, destructive)
             .map_err(read_err)
     }
@@ -79,9 +108,55 @@ impl OpLog {
 
     /// As [`OpLog::recover`], for a caller that holds [`OpLog::lock`].
     pub(super) fn recover_locked(&self, repo: &Repo, git: &GitCli) -> Result<(), Error> {
-        let Some(mut entry) = load_pending(&self.files.path(PENDING))? else {
+        let Some(pending) = load_pending(&self.files.path(PENDING))? else {
             return Ok(());
         };
+        let PendingFile { mut entry, step } = pending;
+        if let Some(PendingStep { target_id, undo }) = step {
+            let mut all = self.load_packed()?;
+            if let Some(idx) = all.iter().position(|e| e.id == target_id) {
+                if all[idx].undone == undo {
+                    self.remove_unnamed(entry.files(), all.iter());
+                    self.finish();
+                    return Ok(());
+                }
+                drop(IndexLock::take(&self.git_dir)?);
+                let destructive = entry.before.worktree.is_some().then_some(&*entry.paths);
+                let looked =
+                    patiently(|| self.look_after(repo, git, &entry.before, destructive, false));
+                let hash_kind = repo.gix().object_hash();
+                if let Ok((paths, _, after)) = looked {
+                    if self
+                        .same_state(&after, &entry.before, hash_kind)
+                        .unwrap_or(false)
+                    {
+                        self.remove_unnamed(entry.files(), all.iter());
+                        self.finish();
+                        return Ok(());
+                    }
+                    (entry.paths, entry.after) = (paths, after);
+                }
+                entry.action.push_str(" (interrupted)");
+                entry.keep_what_moved();
+                let mut copied: Vec<String> = entry.files().collect();
+                if self.split_paths(&mut entry).is_ok() {
+                    copied = entry.files().collect();
+                }
+                let insert_at = all
+                    .iter()
+                    .rposition(|e| !e.undone)
+                    .map_or(0, |last| last + 1);
+                all.insert(insert_at, entry);
+                let pruned = self.prune_collect(&mut all);
+                self.save(&all)?;
+                self.remove_unnamed(
+                    pruned.iter().flat_map(Entry::files).chain(copied),
+                    all.iter(),
+                );
+                self.finish();
+                return Ok(());
+            }
+        }
         let (undone, entries) = self.load_split()?;
         let recorded = entries.iter().chain(&undone).any(|e| e.id >= entry.id);
         if !recorded {
@@ -114,12 +189,12 @@ impl OpLog {
 }
 
 /// The action the log at `path` was in the middle of, `None` when there is none.
-pub(super) fn load_pending(path: &Path) -> Result<Option<Entry>, Error> {
+pub(super) fn load_pending(path: &Path) -> Result<Option<PendingFile>, Error> {
     let Some(bytes) = read_present(path)? else {
         return Ok(None);
     };
     match serde_json::from_slice(&bytes) {
-        Ok(entry) => Ok(Some(entry)),
+        Ok(pending) => Ok(Some(pending)),
         // Cut short with the power, before the action began to matter.
         Err(e) => {
             eprintln!("gitgud: {} can't be read: {e}", path.display());

@@ -87,8 +87,8 @@
   const images = $derived(
     before && after && isImage(path)
       ? {
-          before: { label: before.label, url: imageUrl(repoId, path, before.at, viewerBust) },
-          after: { label: after.label, url: imageUrl(repoId, path, after.at, viewerBust) },
+          before: { label: before.label, url: imageUrl(repoId, before.path ?? path, before.at, viewerBust) },
+          after: { label: after.label, url: imageUrl(repoId, after.path ?? path, after.at, viewerBust) },
         }
       : null,
   );

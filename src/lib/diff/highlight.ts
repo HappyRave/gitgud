@@ -114,8 +114,10 @@ function push(out: Token[], kind: TokenKind, text: string) {
 }
 
 const JSON_COLON_RE = /\s*:/y;
-const NUM_RE = /(?:0x[0-9a-fA-F_]+|0b[01_]+|[0-9][0-9_]*(?:\.[0-9_]+)?(?:[eE][+-]?[0-9]+)?[fFdDmMuUlL]*)/y;
-const IDENT_RE = /[@$A-Za-z_][A-Za-z0-9_-]*/y;
+const NUM_RE =
+  /(?:0x[0-9a-fA-F_]+|0b[01_]+|(?:\.[0-9_]+|[0-9][0-9_]*(?:\.[0-9_]+)?)(?:[eE][+-]?[0-9]+)?[fFdDmMuUlL]*)/y;
+const IDENT_RE = /[@$A-Za-z_][A-Za-z0-9_]*/y;
+const IDENT_DASH_RE = /[@$A-Za-z_][A-Za-z0-9_-]*/y;
 const XML_TAG_RE = /<\/?[A-Za-z0-9:_-]+/y;
 
 export function highlightLine(line: string, lang: Lang | null): Token[] {
@@ -166,10 +168,25 @@ export function highlightLine(line: string, lang: Lang | null): Token[] {
       continue;
     }
 
+    if (lang === "rust" && ch === "'") {
+      const rest = line.slice(i + 1);
+      const isChar =
+        rest.length >= 2 &&
+        ((rest[0] === "\\" && rest.includes("'", 2)) || (rest[0] !== "\\" && rest[1] === "'"));
+      if (!isChar) {
+        const lm = /^[A-Za-z_][A-Za-z0-9_]*/.exec(rest);
+        if (lm) {
+          push(out, "type", `'${lm[0]}`);
+          i += 1 + lm[0].length;
+          continue;
+        }
+      }
+    }
+
     if (ch === '"' || ch === "'" || (ch === "`" && lang === "ts")) {
       let j = i + 1;
       while (j < line.length) {
-        if (line[j] === "\\" && ch !== "`") {
+        if (line[j] === "\\") {
           j += 2;
           continue;
         }
@@ -201,11 +218,12 @@ export function highlightLine(line: string, lang: Lang | null): Token[] {
     }
 
     if ((ch >= "a" && ch <= "z") || (ch >= "A" && ch <= "Z") || ch === "_" || ch === "$" || ch === "@") {
-      IDENT_RE.lastIndex = i;
-      const m = IDENT_RE.exec(line);
+      const re = lang === "css" || lang === "yaml" || lang === "xml" || lang === "md" ? IDENT_DASH_RE : IDENT_RE;
+      re.lastIndex = i;
+      const m = re.exec(line);
       if (m) {
         const word = m[0];
-        const nextIdx = IDENT_RE.lastIndex;
+        const nextIdx = re.lastIndex;
         let kind: TokenKind = "plain";
         if (lang === "yaml" && line[nextIdx] === ":") {
           kind = "type";

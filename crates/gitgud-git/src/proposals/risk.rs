@@ -111,6 +111,9 @@ pub(super) fn compute_risk_flags(
 
 /// The first 8 KiB of `path` and its full size, `None` when it can't be read.
 fn read_head(path: &Path) -> Option<(Vec<u8>, u64)> {
+    if !fs::symlink_metadata(path).ok()?.is_file() {
+        return None;
+    }
     let file = fs::File::open(path).ok()?;
     let len = file.metadata().ok()?.len();
     let mut head = Vec::with_capacity(8192);

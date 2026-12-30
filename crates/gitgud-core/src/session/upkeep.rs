@@ -30,11 +30,19 @@ impl Drop for CommitGraphGuard {
 /// Builds a Unity repo's GUID index in the background, so the first 3D preview
 /// or structural diff doesn't wait for it.
 pub(super) fn warm_guid_index(jobs: &Jobs, repo: &Arc<repo::Repo>) {
-    if crate::unity::find_unity_root(repo.root()).is_none() {
-        return;
-    }
-    background_job(jobs, repo, "Index Unity GUIDs", |repo| {
-        unity_yaml::repo_guid_index(repo);
+    let jobs = jobs.clone();
+    let repo = repo.clone();
+    std::thread::spawn(move || {
+        if crate::unity::find_unity_root(repo.root()).is_none() {
+            return;
+        }
+        let job = jobs.add(maintenance(&repo, "Index Unity GUIDs"));
+        job.start();
+        {
+            let _current = jobs::enter(job.handle());
+            unity_yaml::repo_guid_index(&repo);
+        }
+        job.finish(&Ok::<(), Error>(()));
     });
 }
 
@@ -171,7 +179,7 @@ impl Session {
     /// # Errors
     /// [`Error::UnknownRepo`] or [`Error::Command`].
     pub fn write_commit_graph(&self, id: u32) -> Result<(), Error> {
-        self.exclusive(id, "Write commit-graph", |open, git| {
+        self.exclusive_no_files(id, "Write commit-graph", |open, git| {
             open.repo.write_commit_graph(git)
         })
     }

@@ -267,7 +267,7 @@ impl Session {
         }
         let plan = self.lfs_plan_job(id, Some(state), worktree.clone(), true)?;
         let check = FollowCheck::of(&plan);
-        let key = self.exclusive_background(id, "Follow LFS scenes", |open, git| {
+        let key = self.exclusive_background_no_files(id, "Follow LFS scenes", |open, git| {
             let changed = if let Some(mut disk_state) = partial_lfs::load_state(&open.repo)?
                 && partial_lfs::adopt(&mut disk_state, &plan)
             {
@@ -291,7 +291,7 @@ impl Session {
     /// # Errors
     /// [`Error::UnknownRepo`] or disk read/write errors.
     pub fn lfs_partial_save_seen(&self, id: u32, seen: &[String]) -> Result<(), Error> {
-        let changed = self.exclusive(id, "Mark packs seen", |open, _| {
+        let changed = self.exclusive_no_files(id, "Mark packs seen", |open, _| {
             partial_lfs::save_seen(&open.repo, seen)
         })?;
         if changed {
@@ -306,7 +306,7 @@ impl Session {
     /// # Errors
     /// [`Error::UnknownRepo`], [`Error::Read`] or [`Error::Command`].
     pub fn lfs_prune(&self, id: u32) -> Result<LfsCacheStats, Error> {
-        self.exclusive(id, "Prune the LFS cache", |open, git| {
+        self.exclusive_no_files(id, "Prune the LFS cache", |open, git| {
             let undoable = OpLog::for_repo(&open.repo).lfs_oids(&open.repo)?;
             lfs::lfs_prune(git, &open.repo, &undoable)
         })
@@ -407,7 +407,13 @@ impl Session {
         version: &Version,
         paths: &[String],
     ) -> Result<usize, Error> {
-        fetch_lfs_batch(&*self.git()?, &self.get(id)?, version, paths)
+        fetch_lfs_batch(
+            &*self.git()?,
+            &self.get(id)?,
+            version,
+            paths,
+            &Cancel::default(),
+        )
     }
 
     /// Downloads in the background, together, the LFS objects of a scene or prefab the 3D
@@ -430,8 +436,12 @@ impl Session {
             paths.extend(m.base_map.iter().chain(&m.normal_map).cloned());
         }
         let version = version.clone();
+        let cancel = Cancel::default();
+        open.slot.scene_lfs.start(&cancel);
         std::thread::spawn(move || {
-            if let Err(e) = fetch_lfs_batch(&git, &open, &version, &paths) {
+            if let Err(e) = fetch_lfs_batch(&git, &open, &version, &paths, &cancel)
+                && !matches!(e, Error::Cancelled)
+            {
                 eprintln!("gitgud: the scene's LFS files couldn't be downloaded together: {e}");
             }
         });
@@ -448,7 +458,11 @@ fn fetch_lfs_batch(
     open: &OpenRepo,
     version: &Version,
     paths: &[String],
+    cancel: &Cancel,
 ) -> Result<usize, Error> {
+    if cancel.is_cancelled() {
+        return Ok(0);
+    }
     let repo = &open.repo;
     let Some(remote) = repo.primary_remote() else {
         return Ok(0);
@@ -489,6 +503,9 @@ fn fetch_lfs_batch(
         .map(|(oid, _)| open.slot.fetch_gate(oid))
         .collect();
     let _held: Vec<_> = gates.iter().map(|g| g.wait()).collect();
+    if cancel.is_cancelled() {
+        return Ok(0);
+    }
     let missing: Vec<String> = wanted
         .iter()
         .filter(|(oid, _)| !lfs::lfs_is_hydrated(repo, oid))
@@ -497,12 +514,6 @@ fn fetch_lfs_batch(
     if missing.is_empty() {
         return Ok(0);
     }
-    partial_lfs::fetch_objects(
-        git,
-        repo,
-        &missing,
-        Some((&remote, &commit)),
-        &Cancel::default(),
-    )?;
+    partial_lfs::fetch_objects(git, repo, &missing, Some((&remote, &commit)), cancel)?;
     Ok(missing.len())
 }

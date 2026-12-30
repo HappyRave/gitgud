@@ -112,8 +112,10 @@ impl Session {
             on_progress(update);
         };
         let git = &*self.git()?;
+        let parent_job = jobs::current();
         let done = AtomicUsize::new(0);
         map_bounded(paths, FETCHES_AT_ONCE, |path| {
+            let _entered = parent_job.as_ref().map(|h| jobs::enter(h.clone()));
             if cancel.is_cancelled() {
                 return;
             }

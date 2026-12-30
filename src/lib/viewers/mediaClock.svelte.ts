@@ -61,6 +61,7 @@ export class MediaClock {
       document.removeEventListener("visibilitychange", this.#onVisibility);
       document.addEventListener("visibilitychange", this.#onVisibility);
     }
+    cancelAnimationFrame(this.#frame);
     this.#frame = requestAnimationFrame(this.#tick);
   }
 
@@ -114,6 +115,7 @@ export class MediaClock {
         el.currentTime = this.time;
       }
     }
+    cancelAnimationFrame(this.#frame);
     this.#frame = requestAnimationFrame(this.#tick);
   };
 }

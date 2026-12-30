@@ -140,7 +140,8 @@ fn run_smart_merge_on_conflict(
         return Ok(None);
     }
 
-    fs::write(repo.root().join(path), &merged_bytes).map_err(read_err)?;
+    gitgud_git::atomic_file::write_atomic(&repo.root().join(path), &merged_bytes, true)
+        .map_err(read_err)?;
     git.run(
         repo.root(),
         &["--literal-pathspecs", "add", "--", path],
@@ -284,16 +285,44 @@ fn invoke_merge_driver(
     };
     let mut cmd = std::process::Command::new(exe);
     cmd.current_dir(cwd);
+    let base_s = base.to_string_lossy();
+    let ours_s = ours_out.to_string_lossy();
+    let theirs_s = theirs.to_string_lossy();
     for tok in &args[1..] {
-        let substituted = tok
-            .replace("%O", &base.to_string_lossy())
-            .replace("%A", &ours_out.to_string_lossy())
-            .replace("%B", &theirs.to_string_lossy());
-        cmd.arg(substituted);
+        cmd.arg(substitute_merge_tokens(tok, &base_s, &ours_s, &theirs_s));
     }
     crate::cli::no_console_window(&mut cmd);
     let output = cmd.output().map_err(read_err)?;
     Ok(output.status.success())
+}
+
+fn substitute_merge_tokens(tok: &str, base: &str, ours: &str, theirs: &str) -> String {
+    let mut out = String::with_capacity(tok.len());
+    let mut chars = tok.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '%' {
+            match chars.peek().copied() {
+                Some('O') => {
+                    chars.next();
+                    out.push_str(base);
+                    continue;
+                }
+                Some('A') => {
+                    chars.next();
+                    out.push_str(ours);
+                    continue;
+                }
+                Some('B') => {
+                    chars.next();
+                    out.push_str(theirs);
+                    continue;
+                }
+                _ => {}
+            }
+        }
+        out.push(ch);
+    }
+    out
 }
 
 fn split_shell_tokens(s: &str) -> Vec<String> {

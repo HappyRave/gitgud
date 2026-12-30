@@ -51,6 +51,8 @@ export interface PrefabContext {
   /** Where gitgud keeps a model file's parsed meshes under `key`; without it nothing is kept. */
   geometryUrl?: (key: string) => string;
   loadTexture?: LoadTexture;
+  /** When false, materials are built fresh and never stored in `modelCache.materials`. */
+  shareMaterials?: boolean;
   /** Where to report the progress of the file `key`. */
   progress?: (key: string) => (step: Step) => void;
   /** A node's mesh arrived and replaced its placeholder, while the rest still loads. */
@@ -285,7 +287,7 @@ export function buildPrefab(scene: ModelScene, materials: ModelMaterial[], ctx: 
     approximated.note(desc);
     const key = materialKey(desc);
     const make = () => materialFrom(desc, ctx.imageUrl, loadTexture);
-    return key ? modelCache.material(key, make) : make();
+    return key && ctx.shareMaterials !== false ? modelCache.material(key, make) : make();
   };
 
   const material = (ix: number): Material => {
@@ -346,19 +348,32 @@ export function buildPrefab(scene: ModelScene, materials: ModelMaterial[], ctx: 
     if (ref.type === "inline") {
       try {
         const src = firstMesh((await inline(ref)).root);
+        if (stopped()) {
+          return null;
+        }
         if (!src) {
           throw new Error("no mesh in it");
         }
         return new Mesh(src.geometry, pick(src.geometry.groups.length));
       } catch (e) {
+        if (stopped()) {
+          return null;
+        }
         missing.push(`${ref.path} › Mesh &${ref.id}: ${e instanceof Error ? e.message : String(e)}`);
         return missingMesh();
       }
     }
     if (ref.type === "terrain") {
       try {
-        return (await terrain(ref)).root.clone();
+        const loadedTerrain = await terrain(ref);
+        if (stopped()) {
+          return null;
+        }
+        return loadedTerrain.root.clone();
       } catch (e) {
+        if (stopped()) {
+          return null;
+        }
         // The backend's reason already names the file.
         missing.push(e instanceof Error ? e.message : String(e));
         return missingMesh();
@@ -368,8 +383,14 @@ export function buildPrefab(scene: ModelScene, materials: ModelMaterial[], ctx: 
     try {
       loaded = await model(ref.path);
     } catch (e) {
+      if (stopped()) {
+        return null;
+      }
       missing.push(`${ref.path}: ${e instanceof Error ? e.message : String(e)}`);
       return missingMesh();
+    }
+    if (stopped()) {
+      return null;
     }
     if (ref.name === null && ref.id === null) {
       const whole = cloneSkinned(loaded.root);

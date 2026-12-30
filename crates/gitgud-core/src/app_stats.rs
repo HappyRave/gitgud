@@ -103,11 +103,7 @@ impl ProcessMonitor {
         if self.tree_pids.is_empty() {
             return AppStats::default();
         }
-        let kind = if cfg!(windows) {
-            ProcessRefreshKind::nothing().with_cpu()
-        } else {
-            ProcessRefreshKind::nothing().with_cpu().with_memory()
-        };
+        let kind = ProcessRefreshKind::nothing().with_cpu().with_memory();
         self.sys
             .refresh_processes_specifics(ProcessesToUpdate::Some(&self.tree_pids), true, kind);
         self.tree_pids

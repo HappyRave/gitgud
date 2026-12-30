@@ -276,9 +276,13 @@
       untrack(stopHeatmap);
     }
     if (!heat || heat.b !== bImg || heat.a !== aImg || heat.w !== w || heat.h !== h) {
+      diffError = null;
       heat ??= { worker: new HeatmapWorker(), b: bImg, a: aImg, w, h };
       Object.assign(heat, { b: bImg, a: aImg, w, h });
-      heat.worker.setPair(bImg, aImg, w, h);
+      void heat.worker.setPair(bImg, aImg, w, h)?.catch((err) => {
+        diffError = err instanceof Error ? err.message : String(err);
+        diffStats = null;
+      });
     }
     heat.worker.paint(ch, gain).then(
       (map) => {

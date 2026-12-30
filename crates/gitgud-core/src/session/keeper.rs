@@ -130,6 +130,10 @@ impl Drop for Leave<'_> {
 }
 
 impl Lane {
+    fn is_running(&self) -> bool {
+        self.0.load(Ordering::Acquire)
+    }
+
     /// Runs `work` when it is `due`, and says whether it did; looks again a moment later while
     /// the last run still goes.
     fn run<'s, 'e>(
@@ -224,10 +228,11 @@ impl Keeper {
                     had_locks = has_locks;
                 }
                 if fetch.run(s, &mut due.fetch, || work.fetch(pace)) {
-                    due.follow.get_or_insert(now);
                     due.fetch = Some(now + pace.fetch);
                 }
-                follow.run(s, &mut due.follow, || work.follow());
+                if !fetch.is_running() {
+                    follow.run(s, &mut due.follow, || work.follow());
+                }
                 radar.run(s, &mut due.radar, || work.radar());
                 locks.run(s, &mut due.locks, || work.locks());
             }
@@ -260,7 +265,8 @@ impl Work<'_> {
         });
         slot.wake(Wake::Locks);
         // After the fetch has shown: downloading LFS files can take minutes.
-        if session.prefetches_lfs() {
+        slot.wake(Wake::Scenes);
+        if session.prefetches_lfs(id) {
             session.prefetch_upstream_lfs(id)?;
         }
         Ok(())
@@ -469,8 +475,8 @@ impl Session {
         lock(&self.shown).is_some_and(|s| s.id == id)
     }
 
-    fn prefetches_lfs(&self) -> bool {
-        lock(&self.shown).is_some_and(|s| s.lfs_prefetch)
+    fn prefetches_lfs(&self, id: u32) -> bool {
+        lock(&self.shown).is_some_and(|s| s.id == id && s.lfs_prefetch)
     }
 
     fn supports_locks(&self, id: u32) -> bool {
@@ -713,6 +719,9 @@ mod tests {
             session.shows(second),
             "hiding the old one leaves the new one"
         );
+        session.show(second, true).unwrap();
+        assert!(session.prefetches_lfs(second));
+        assert!(!session.prefetches_lfs(id));
 
         session.close(id).unwrap();
         let until = Instant::now() + SOON;

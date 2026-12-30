@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, tick } from "svelte";
+  import { onDestroy, onMount, tick } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import { toggleSet } from "$lib/util";
   import { lfsLocksInPush, openExternalUrl, pushInfo, type LfsLock, type PushInfo } from "$lib/api";
@@ -94,6 +94,10 @@
   onMount(() => {
     forceWithLease = initialForce;
     load();
+  });
+
+  onDestroy(() => {
+    loadSeq++;
   });
 
   const toggleUnlock = (path: string) => toggleSet(unlockSelection, path);

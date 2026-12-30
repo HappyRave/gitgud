@@ -7,7 +7,7 @@ export const DETAIL_EVERY_MS = 500;
 
 /** Every job gitgud runs, kept current from the backend's `job` events; the drawer's state. */
 export class JobCenter {
-  #byId = $state(new Map<number, Job>());
+  #byId = $state.raw<ReadonlyMap<number, Job>>(new Map());
   jobs = $derived(ordered(this.#byId.values()));
   live = $derived(this.jobs.filter(isLive));
   /** The drawer (Ctrl+J). */

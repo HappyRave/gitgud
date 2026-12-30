@@ -21,24 +21,36 @@ fn main() -> ExitCode {
     }
 }
 
+#[derive(Clone, Debug)]
+struct Arg {
+    value: String,
+    literal: bool,
+}
+
 fn run() -> Result<(), String> {
     let mut raw: Vec<String> = std::env::args().skip(1).collect();
     let mut repo_path = PathBuf::from(".");
     let mut json_out = false;
 
-    let mut pos = Vec::new();
+    let mut pos: Vec<Arg> = Vec::new();
     let mut i = 0;
     let mut after_dash_dash = false;
     while i < raw.len() {
         if after_dash_dash {
-            pos.push(std::mem::take(&mut raw[i]));
+            pos.push(Arg {
+                value: std::mem::take(&mut raw[i]),
+                literal: true,
+            });
             i += 1;
             continue;
         }
         match raw[i].as_str() {
             "--" => {
                 after_dash_dash = true;
-                pos.push(std::mem::take(&mut raw[i]));
+            }
+            "--version" | "-V" if pos.is_empty() => {
+                println!("gitgud-cli {}", gitgud_git::APP_VERSION);
+                return Ok(());
             }
             "--repo" | "-C" => {
                 i += 1;
@@ -50,30 +62,45 @@ fn run() -> Result<(), String> {
             }
             "-m" | "--message" | "--why" | "--agent" | "--path" | "--hunk" | "-n" | "--limit"
             | "--timeout" | "--target" | "--event" => {
-                pos.push(std::mem::take(&mut raw[i]));
+                pos.push(Arg {
+                    value: std::mem::take(&mut raw[i]),
+                    literal: false,
+                });
                 if i + 1 < raw.len() {
                     i += 1;
-                    pos.push(std::mem::take(&mut raw[i]));
+                    pos.push(Arg {
+                        value: std::mem::take(&mut raw[i]),
+                        literal: true,
+                    });
                 }
             }
-            _ => pos.push(std::mem::take(&mut raw[i])),
+            _ => pos.push(Arg {
+                value: std::mem::take(&mut raw[i]),
+                literal: false,
+            }),
         }
         i += 1;
     }
 
-    if pos.is_empty() || matches!(pos[0].as_str(), "--help" | "-h" | "help") {
+    if pos.is_empty()
+        || (!pos[0].literal && matches!(pos[0].value.as_str(), "--help" | "-h" | "help"))
+    {
         print_usage();
         return Ok(());
     }
 
-    let sub = pos[0].as_str();
+    let sub = pos[0].value.as_str();
     let rest = &pos[1..];
     if sub == "mcp" {
+        if let Some(extra) = rest.first() {
+            return Err(format!("unexpected mcp argument: {}", extra.value));
+        }
         return mcp::serve_stdio(&repo_path);
     }
 
     if sub == "agent" {
-        return handle_agent(&repo_path, rest, json_out);
+        let strs: Vec<String> = rest.iter().map(|a| a.value.clone()).collect();
+        return handle_agent(&repo_path, &strs, json_out);
     }
 
     // The same tools the MCP server offers, with the CLI's flags as their arguments.
@@ -91,25 +118,35 @@ fn run() -> Result<(), String> {
 }
 
 /// The MCP tool and arguments for CLI command `sub` with flags `rest`.
-fn tool_call(sub: &str, rest: &[String]) -> Result<(&'static str, Value), String> {
+fn tool_call(sub: &str, rest: &[Arg]) -> Result<(&'static str, Value), String> {
     let value_after = |idx: usize, what: &str| -> Result<String, String> {
-        rest.get(idx + 1).cloned().ok_or_else(|| what.to_owned())
+        rest.get(idx + 1)
+            .map(|a| a.value.clone())
+            .ok_or_else(|| what.to_owned())
     };
+    fn flag(a: &Arg) -> Option<&str> {
+        (!a.literal).then_some(a.value.as_str())
+    }
     match sub {
-        "status" => Ok(("status", json!({}))),
+        "status" => {
+            if let Some(extra) = rest.first() {
+                return Err(format!("unexpected status argument: {}", extra.value));
+            }
+            Ok(("status", json!({})))
+        }
         "diff" => {
             let mut staged = false;
             let mut path: Option<String> = None;
             let mut idx = 0;
             while idx < rest.len() {
-                match rest[idx].as_str() {
-                    "--staged" => staged = true,
-                    "--path" => {
+                match flag(&rest[idx]) {
+                    Some("--staged") => staged = true,
+                    Some("--path") => {
                         path = Some(value_after(idx, "--path requires a file")?);
                         idx += 1;
                     }
-                    other if path.is_none() => path = Some(other.to_owned()),
-                    other => return Err(format!("unexpected argument: {other}")),
+                    _ if path.is_none() => path = Some(rest[idx].value.clone()),
+                    _ => return Err(format!("unexpected argument: {}", rest[idx].value)),
                 }
                 idx += 1;
             }
@@ -120,34 +157,45 @@ fn tool_call(sub: &str, rest: &[String]) -> Result<(&'static str, Value), String
             let mut limit = 20u64;
             let mut idx = 0;
             while idx < rest.len() {
-                if rest[idx] == "-n" || rest[idx] == "--limit" {
+                if matches!(flag(&rest[idx]), Some("-n" | "--limit")) {
                     limit = value_after(idx, "-n requires an integer")?
                         .parse()
                         .map_err(|_| "-n requires an integer")?;
                     idx += 1;
                 } else {
-                    return Err(format!("unknown log flag: {}", rest[idx]));
+                    return Err(format!("unknown log flag: {}", rest[idx].value));
                 }
                 idx += 1;
             }
             Ok(("log", json!({ "limit": limit })))
         }
         "show" => {
-            let commit = rest.first().ok_or("show requires <commit>")?;
-            Ok(("show", json!({ "commit": commit, "path": rest.get(1) })))
+            let commit = rest
+                .first()
+                .map(|a| a.value.as_str())
+                .ok_or("show requires <commit>")?;
+            if let Some(extra) = rest.get(2) {
+                return Err(format!("unexpected show argument: {}", extra.value));
+            }
+            Ok((
+                "show",
+                json!({ "commit": commit, "path": rest.get(1).map(|a| a.value.as_str()) }),
+            ))
         }
         "propose" => {
             let (mut message, mut why, mut agent) = (String::new(), None, None);
             let (mut paths, mut hunks) = (Vec::new(), Vec::new());
             let mut idx = 0;
             while idx < rest.len() {
-                match rest[idx].as_str() {
-                    "-m" | "--message" => message = value_after(idx, "-m requires a message")?,
-                    "--why" => why = Some(value_after(idx, "--why requires text")?),
-                    "--agent" => agent = Some(value_after(idx, "--agent requires a name")?),
-                    "--path" => paths.push(value_after(idx, "--path requires a path")?),
-                    "--hunk" => hunks.push(value_after(idx, "--hunk requires an id")?),
-                    other => return Err(format!("unknown propose flag: {other}")),
+                match flag(&rest[idx]) {
+                    Some("-m" | "--message") => {
+                        message = value_after(idx, "-m requires a message")?;
+                    }
+                    Some("--why") => why = Some(value_after(idx, "--why requires text")?),
+                    Some("--agent") => agent = Some(value_after(idx, "--agent requires a name")?),
+                    Some("--path") => paths.push(value_after(idx, "--path requires a path")?),
+                    Some("--hunk") => hunks.push(value_after(idx, "--hunk requires an id")?),
+                    _ => return Err(format!("unknown propose flag: {}", rest[idx].value)),
                 }
                 idx += 2;
             }
@@ -162,16 +210,16 @@ fn tool_call(sub: &str, rest: &[String]) -> Result<(&'static str, Value), String
             let mut timeout_secs = 300u64;
             let mut idx = 0;
             while idx < rest.len() {
-                match rest[idx].as_str() {
-                    "--wait" => wait = true,
-                    "--timeout" => {
+                match flag(&rest[idx]) {
+                    Some("--wait") => wait = true,
+                    Some("--timeout") => {
                         timeout_secs = value_after(idx, "--timeout requires seconds")?
                             .parse()
                             .map_err(|_| "--timeout requires an integer number of seconds")?;
                         idx += 1;
                     }
-                    other if id.is_none() => id = Some(other.to_owned()),
-                    other => return Err(format!("unexpected proposal argument: {other}")),
+                    _ if id.is_none() => id = Some(rest[idx].value.clone()),
+                    _ => return Err(format!("unexpected proposal argument: {}", rest[idx].value)),
                 }
                 idx += 1;
             }
@@ -186,27 +234,44 @@ fn tool_call(sub: &str, rest: &[String]) -> Result<(&'static str, Value), String
             }
         }
         "withdraw" => {
-            let id = rest.first().ok_or("withdraw requires <id>")?;
+            let id = rest
+                .first()
+                .map(|a| a.value.as_str())
+                .ok_or("withdraw requires <id>")?;
+            if let Some(extra) = rest.get(1) {
+                return Err(format!("unexpected withdraw argument: {}", extra.value));
+            }
             Ok(("withdraw", json!({ "id": id })))
         }
-        "locks" => match rest.first().map_or("list", String::as_str) {
-            "list" => Ok(("locks_list", json!({}))),
+        "locks" => match rest.first().map(|a| a.value.as_str()).unwrap_or("list") {
+            "list" => {
+                if let Some(extra) = rest.get(1) {
+                    return Err(format!("unexpected locks list argument: {}", extra.value));
+                }
+                Ok(("locks_list", json!({})))
+            }
             "lock" => {
-                let path = rest.get(1).ok_or("locks lock requires <path>")?;
+                let path = rest
+                    .get(1)
+                    .map(|a| a.value.as_str())
+                    .ok_or("locks lock requires <path>")?;
+                if let Some(extra) = rest.get(2) {
+                    return Err(format!("unexpected locks lock argument: {}", extra.value));
+                }
                 Ok(("locks_lock", json!({ "path": path })))
             }
             "unlock" => {
                 let mut path: Option<&str> = None;
                 let mut force = false;
                 for arg in &rest[1..] {
-                    if arg == "--force" {
+                    if flag(arg) == Some("--force") {
                         force = true;
-                    } else if arg.starts_with('-') {
-                        return Err(format!("unknown locks unlock flag: {arg}"));
+                    } else if !arg.literal && arg.value.starts_with('-') {
+                        return Err(format!("unknown locks unlock flag: {}", arg.value));
                     } else if path.is_none() {
-                        path = Some(arg.as_str());
+                        path = Some(arg.value.as_str());
                     } else {
-                        return Err(format!("unexpected locks unlock argument: {arg}"));
+                        return Err(format!("unexpected locks unlock argument: {}", arg.value));
                     }
                 }
                 let path = path.ok_or("locks unlock requires <path>")?;
@@ -270,6 +335,12 @@ fn text_of(tool: &str, out: &Value) -> Option<String> {
         "locks_unlock" => Some(format!("Unlocked {}", s(&out["unlocked"]))),
         _ => None,
     }
+}
+
+pub(crate) fn open_repo_and_git(repo_root: &Path) -> Result<(repo::Repo, GitCli), String> {
+    let opened = repo::open(repo_root).map_err(|e| e.to_string())?;
+    let git_cli = GitCli::new(&git::locate().map_err(|e| e.to_string())?);
+    Ok((opened, git_cli))
 }
 
 fn handle_agent(repo_root: &Path, args: &[String], json_out: bool) -> Result<(), String> {
@@ -374,8 +445,7 @@ fn handle_agent_hook(repo_root: &Path, args: &[String], json_out: bool) -> Resul
         return Err(format!("unsupported hook event: {event} (supported: stop)"));
     }
 
-    let opened = repo::open(repo_root).map_err(|e| e.to_string())?;
-    let git_cli = GitCli::new(&git::locate().map_err(|e| e.to_string())?);
+    let (opened, git_cli) = open_repo_and_git(repo_root)?;
     let created =
         run_agent_hook(&opened, &git_cli, agent, message.as_deref()).map_err(|e| e.to_string())?;
 
@@ -398,7 +468,7 @@ fn handle_agent_hook(repo_root: &Path, args: &[String], json_out: bool) -> Resul
 fn print_usage() {
     println!(
         "\
-gitgud-cli [--repo <path>] [--json] <command>
+gitgud-cli [--repo <path>] [--json] [--version] <command>
   status | diff [--staged] [--path <file>] | log [-n <N>] | show <commit> [<path>]
   propose -m <msg> [--why <why>] [--agent <name>] [--path <p>...] [--hunk <id>...]
   proposal [<id>] [--wait] [--timeout <secs>] | withdraw <id>
@@ -407,4 +477,64 @@ gitgud-cli [--repo <path>] [--json] <command>
   agent hook [--event stop] [--agent <name>] [-m <msg>]
   mcp [--repo <path>]"
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tool_call_handles_literal_args_and_rejects_extras() {
+        let args = [Arg {
+            value: "--staged".into(),
+            literal: true,
+        }];
+        let (tool, params) = tool_call("diff", &args).unwrap();
+        assert_eq!(tool, "diff");
+        assert_eq!(params["staged"], false);
+        assert_eq!(params["path"], "--staged");
+
+        assert!(
+            tool_call(
+                "status",
+                &[Arg {
+                    value: "extra".into(),
+                    literal: false
+                }]
+            )
+            .is_err()
+        );
+        assert!(
+            tool_call(
+                "withdraw",
+                &[
+                    Arg {
+                        value: "id1".into(),
+                        literal: false
+                    },
+                    Arg {
+                        value: "extra".into(),
+                        literal: false
+                    }
+                ]
+            )
+            .is_err()
+        );
+        assert!(
+            tool_call(
+                "locks",
+                &[
+                    Arg {
+                        value: "list".into(),
+                        literal: false
+                    },
+                    Arg {
+                        value: "extra".into(),
+                        literal: false
+                    }
+                ]
+            )
+            .is_err()
+        );
+    }
 }

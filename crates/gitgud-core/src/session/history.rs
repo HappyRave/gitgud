@@ -35,6 +35,9 @@ pub struct Reverted {
     pub opened: Opened,
     /// The action that was undone or redone.
     pub action: String,
+    /// The proposal id when the entry was a proposal approval.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proposal_id: Option<String>,
 }
 
 impl Session {
@@ -229,9 +232,11 @@ impl Session {
         let action = self.exclusive(id, "Restore", |open, git| {
             OpLog::for_repo(&open.repo).undo_to(&open.repo, git, entry_id)
         })?;
+        self.clear_drafts(id);
         Ok(Reverted {
             opened: self.refresh(id)?,
             action,
+            proposal_id: None,
         })
     }
 
@@ -241,7 +246,7 @@ impl Session {
     /// # Errors
     /// [`Error::Refused`] when the entry changed no files, or a write error.
     pub fn restore_files(&self, id: u32, entry_id: u64) -> Result<Opened, Error> {
-        self.write_with(id, "Restore files", |open, git| {
+        let res = self.write_with(id, "Restore files", |open, git| {
             let log = OpLog::for_repo(&open.repo);
             let entry = log
                 .entry(entry_id)?
@@ -251,7 +256,11 @@ impl Session {
                 log.restore_entry_files(&open.repo, git, entry_id)
             })?;
             Ok(action)
-        })
+        });
+        if res.is_ok() {
+            self.clear_drafts(id);
+        }
+        res
     }
 
     /// Undoes the newest recorded action.
@@ -259,12 +268,14 @@ impl Session {
     /// # Errors
     /// See [`OpLog::undo`].
     pub fn undo(&self, id: u32) -> Result<Reverted, Error> {
-        let action = self.exclusive(id, "Undo", |open, git| {
-            OpLog::for_repo(&open.repo).undo(&open.repo, git)
+        let (action, proposal_id) = self.exclusive(id, "Undo", |open, git| {
+            OpLog::for_repo(&open.repo).undo_detailed(&open.repo, git)
         })?;
+        self.clear_drafts(id);
         Ok(Reverted {
             opened: self.refresh(id)?,
             action,
+            proposal_id,
         })
     }
 
@@ -273,12 +284,14 @@ impl Session {
     /// # Errors
     /// See [`OpLog::redo`].
     pub fn redo(&self, id: u32) -> Result<Reverted, Error> {
-        let action = self.exclusive(id, "Redo", |open, git| {
-            OpLog::for_repo(&open.repo).redo(&open.repo, git)
+        let (action, proposal_id) = self.exclusive(id, "Redo", |open, git| {
+            OpLog::for_repo(&open.repo).redo_detailed(&open.repo, git)
         })?;
+        self.clear_drafts(id);
         Ok(Reverted {
             opened: self.refresh(id)?,
             action,
+            proposal_id,
         })
     }
 
@@ -332,7 +345,7 @@ impl Session {
             ResetMode::Hard => "hard",
         };
         let action = format!("Reset ({kind}) to {short}");
-        if mode == ResetMode::Hard {
+        let res = if mode == ResetMode::Hard {
             self.write_destructive_with(
                 id,
                 &action,
@@ -341,7 +354,11 @@ impl Session {
             )
         } else {
             self.write(id, &action, |repo, git| repo.reset(git, target, mode))
+        };
+        if res.is_ok() {
+            self.clear_drafts(id);
         }
+        res
     }
 
     /// Line counts of commit `commit`'s files in repo `id`.
@@ -413,7 +430,7 @@ impl Session {
     /// # Errors
     /// [`Error::UnknownRepo`] or [`Error::Read`].
     pub fn op_log_prune(&self, id: u32) -> Result<OpLogStats, Error> {
-        self.exclusive(id, "Prune the op log", |open, git| {
+        self.exclusive_no_files(id, "Prune the op log", |open, git| {
             OpLog::for_repo(&open.repo).prune_now(&open.repo, git, KEEP_ENTRIES, KEEP_SECONDS)
         })
     }

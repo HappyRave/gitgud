@@ -54,7 +54,7 @@ pub fn data_tables(
     let (kind, after_tables) = read_with(None, after)?;
     let before_tables = match before {
         Some(v) => match Files::new(repo, v) {
-            Ok(f) if f.contains(path) => Some(read_with(Some(f), v)?.1),
+            Ok(f) if f.has(path) => Some(read_with(Some(f), v)?.1),
             _ => None,
         },
         None => None,
