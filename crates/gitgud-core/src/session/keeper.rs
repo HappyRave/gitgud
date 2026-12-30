@@ -130,8 +130,15 @@ impl Drop for Leave<'_> {
 }
 
 impl Lane {
-    fn is_running(&self) -> bool {
-        self.0.load(Ordering::Acquire)
+    /// Whether nothing runs here now; while something does, what is `due` after it waits a
+    /// moment more.
+    fn is_free_for(&self, due: &mut Option<Instant>) -> bool {
+        let busy = self.0.load(Ordering::Acquire);
+        let now = Instant::now();
+        if busy && due.is_some_and(|at| at <= now) {
+            *due = Some(now + STILL_BUSY);
+        }
+        !busy
     }
 
     /// Runs `work` when it is `due`, and says whether it did; looks again a moment later while
@@ -230,7 +237,7 @@ impl Keeper {
                 if fetch.run(s, &mut due.fetch, || work.fetch(pace)) {
                     due.fetch = Some(now + pace.fetch);
                 }
-                if !fetch.is_running() {
+                if fetch.is_free_for(&mut due.follow) {
                     follow.run(s, &mut due.follow, || work.follow());
                 }
                 radar.run(s, &mut due.radar, || work.radar());
@@ -556,8 +563,17 @@ mod tests {
             due = Some(now);
             assert!(!lane.run(s, &mut due, || Ok(())), "the first still goes");
             assert!(due.is_some_and(|at| at > now));
+
+            // Another lane's step waits for this one: a time already past would spin.
+            due = Some(now);
+            assert!(!lane.is_free_for(&mut due));
+            assert!(due.is_some_and(|at| at > Instant::now()));
             drop(release);
         });
+        let mut due = Some(Instant::now());
+        let kept = due;
+        assert!(lane.is_free_for(&mut due));
+        assert_eq!(due, kept);
     }
 
     #[test]

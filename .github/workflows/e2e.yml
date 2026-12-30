@@ -100,6 +100,10 @@ jobs:
         continue-on-error: true
         run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
 
+      # The runner has no NSIS, and the installer test compiles gitgud's hooks with it.
+      - name: Install NSIS
+        run: choco install nsis --version=3.11.0 --yes --no-progress
+
       - name: Build and run E2E tests
         run: pnpm e2e
 

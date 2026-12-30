@@ -10,6 +10,7 @@ pub(crate) mod tree;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
+use yaml_rust2::Yaml;
 
 pub use draft::{draft_merge, set_draft};
 use engine::{Engine, RawRow};
@@ -121,11 +122,13 @@ pub(crate) fn parse(path: &str, base: &str, ours: &str, theirs: &str) -> Result<
 /// A value typed into the table, as one YAML scalar Unity reads back as typed:
 /// single-quoted (as Unity writes) when it would otherwise read as something
 /// else (`Boss: Phase 2`, `#2`, `a, b` inside `{x: …}`). A value typed already
-/// quoted stays as it is; numbers like `-1.5` stay plain.
-fn yaml_scalar(typed: &str) -> String {
+/// quoted stays as it is; numbers like `-1.5` stay plain. A list or a map typed over
+/// another (`over_flow`) stays one, as do a reference and the empty ones.
+fn yaml_scalar(typed: &str, over_flow: bool) -> String {
+    let flow = over_flow || matches!(typed, "[]" | "{}") || typed.starts_with("{fileID:");
     if tree::is_balanced_quoted(typed, '\'')
         || tree::is_balanced_quoted(typed, '"')
-        || is_balanced_flow(typed)
+        || flow && is_flow(typed)
     {
         return typed.to_owned();
     }
@@ -148,58 +151,16 @@ fn yaml_scalar(typed: &str) -> String {
     }
 }
 
-fn is_balanced_flow(s: &str) -> bool {
-    let bytes = s.as_bytes();
-    let Some((&first, &last)) = bytes.first().zip(bytes.last()) else {
-        return false;
-    };
-    if !matches!((first, last), (b'{', b'}') | (b'[', b']')) {
-        return false;
-    }
-    let mut stack = Vec::new();
-    let mut quote: Option<u8> = None;
-    let mut chars = s.bytes().peekable();
-    let mut i = 0usize;
-    while let Some(b) = chars.next() {
-        i += 1;
-        if let Some(q) = quote {
-            if q == b'"' && b == b'\\' {
-                if chars.next().is_some() {
-                    i += 1;
-                }
-            } else if b == q {
-                if q == b'\'' && chars.peek() == Some(&b'\'') {
-                    chars.next();
-                    i += 1;
-                } else {
-                    quote = None;
-                }
-            }
-            continue;
-        }
-        match b {
-            b'\'' | b'"' => quote = Some(b),
-            b'{' | b'[' => stack.push(b),
-            b'}' => {
-                if stack.pop() != Some(b'{') {
-                    return false;
-                }
-                if stack.is_empty() && i != bytes.len() {
-                    return false;
-                }
-            }
-            b']' => {
-                if stack.pop() != Some(b'[') {
-                    return false;
-                }
-                if stack.is_empty() && i != bytes.len() {
-                    return false;
-                }
-            }
-            _ => {}
-        }
-    }
-    quote.is_none() && stack.is_empty()
+/// Whether `text` is one whole `[…]` or `{…}`: in a list of its own, a comment would
+/// swallow the closing bracket.
+fn is_flow(text: &str) -> bool {
+    text.starts_with(['[', '{'])
+        && crate::yaml_load::load_yaml(&format!("[{text}]")).is_ok_and(|loader| {
+            matches!(
+                loader.documents().first(),
+                Some(Yaml::Array(list)) if matches!(list[..], [Yaml::Array(_) | Yaml::Hash(_)])
+            )
+        })
 }
 
 fn collect_rows(p: &Parsed) -> Vec<RawRow> {

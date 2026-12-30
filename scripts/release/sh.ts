@@ -127,8 +127,8 @@ export function runChecks(includeE2e = false) {
   step("cargo clippy", "cargo", ["clippy", "--workspace", "--all-targets", "--", "-D", "warnings"]);
   step("cargo test", "cargo", ["test", "--workspace"]);
   pnpm("svelte-check", ["check"]);
-  pnpm("vitest", ["vitest", "run"]);
-  pnpm("coverage", ["coverage"]);
+  // A better run raises the floor in vite.config.ts, which would leave the release a changed file.
+  pnpm("vitest and coverage", ["coverage", "--coverage.thresholds.autoUpdate=false"]);
   pnpm("site check", ["--dir", "site", "check"]);
   pnpm("site test", ["--dir", "site", "test"]);
   if (includeE2e) {

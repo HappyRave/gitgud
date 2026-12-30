@@ -46,7 +46,7 @@ impl Session {
                 |repo, git| repo.checkout_rev_paths(git, target),
                 create,
             ),
-            _ => self.write(id, &action, create),
+            _ => self.write_refs(id, &action, create),
         }
     }
 
@@ -57,7 +57,7 @@ impl Session {
     pub fn rename_branch(&self, id: u32, old: &str, new: &str) -> Result<Opened, Error> {
         let trimmed = new.trim();
         let action = format!("Rename {old} to {trimmed}");
-        self.write(id, &action, |repo, git| {
+        self.write_refs(id, &action, |repo, git| {
             repo.rename_branch(git, old, trimmed)
         })
     }
@@ -68,7 +68,7 @@ impl Session {
     /// See [`Repo::delete_branch`].
     pub fn delete_branch(&self, id: u32, name: &str, force: bool) -> Result<Opened, Error> {
         let action = format!("Delete branch {name}");
-        self.write(id, &action, |repo, git| {
+        self.write_refs(id, &action, |repo, git| {
             repo.delete_branch(git, name, force)
         })
     }

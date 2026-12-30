@@ -247,7 +247,9 @@ impl Session {
     pub fn knows_root(&self, root: &Path) -> bool {
         let key = folder_key(root);
         let common = gix::open(root).ok().map(|g| folder_key(g.common_dir()));
-        self.lock().values().any(|o| {
+        // The disk is asked with the list let go: a slow drive would hold up every command.
+        let open: Vec<OpenRepo> = self.lock().values().cloned().collect();
+        open.iter().any(|o| {
             o.slot.root_key == key
                 || common
                     .as_ref()

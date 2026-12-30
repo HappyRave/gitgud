@@ -228,3 +228,72 @@ fn pruning_in_a_linked_worktree_keeps_the_main_checkouts_undo() {
         "precious\n"
     );
 }
+
+#[test]
+fn the_lfs_objects_a_linked_worktree_can_undo_to_are_known_from_the_main_checkout() {
+    let main = TestRepo::init();
+    main.write("a.bin", "a\n").commit_all("init");
+    let dir = tempfile::tempdir().unwrap();
+    let linked = dir.path().join("linked");
+    let folder = linked.to_str().unwrap();
+    main.git(&["worktree", "add", "-q", "-b", "side", folder]);
+    let git = gitgud_core::cli::GitCli::new(&gitgud_core::git::locate().unwrap());
+    let l = gitgud_core::repo::open(&linked).unwrap();
+
+    let oid = "ab".repeat(32);
+    let pointer =
+        format!("version https://git-lfs.github.com/spec/v1\noid sha256:{oid}\nsize 12\n");
+    fs::write(linked.join("a.bin"), pointer).unwrap();
+    let paths = ["a.bin".to_owned()];
+    gitgud_core::oplog::OpLog::for_repo(&l)
+        .record_destructive(&l, &git, "Discard", &paths, || l.discard(&git, &paths))
+        .unwrap();
+
+    let m = gitgud_core::repo::open(main.path()).unwrap();
+    let needed = gitgud_core::oplog::OpLog::for_repo(&m)
+        .lfs_oids(&m)
+        .unwrap();
+    assert!(needed.contains(&oid), "{needed:?}");
+}
+
+// Before each worktree had a ref of its own, all snapshots hung on the shared one.
+#[test]
+fn pruning_the_main_checkout_keeps_what_an_older_gitgud_pinned_for_a_linked_worktree() {
+    let main = TestRepo::init();
+    main.write("a.txt", "a\n")
+        .write("b.txt", "b\n")
+        .commit_all("init");
+    let dir = tempfile::tempdir().unwrap();
+    let linked = dir.path().join("linked");
+    let folder = linked.to_str().unwrap();
+    main.git(&["worktree", "add", "-q", "-b", "side", folder]);
+    let git = gitgud_core::cli::GitCli::new(&gitgud_core::git::locate().unwrap());
+    let l = gitgud_core::repo::open(&linked).unwrap();
+    let log = gitgud_core::oplog::OpLog::for_repo(&l);
+    let discard = |path: &str| {
+        fs::write(linked.join(path), "precious\n").unwrap();
+        let paths = [path.to_owned()];
+        log.record_destructive(&l, &git, "Discard", &paths, || l.discard(&git, &paths))
+            .unwrap();
+    };
+
+    discard("a.txt");
+    let own_ref = gitgud_core::snapshot::snapshot_ref(&l);
+    let tip = main.git(&["rev-parse", &own_ref]);
+    main.git(&["update-ref", "refs/gitgud/snapshots", tip.trim()]);
+    main.git(&["update-ref", "-d", &own_ref]);
+    discard("b.txt");
+
+    let m = gitgud_core::repo::open(main.path()).unwrap();
+    gitgud_core::oplog::OpLog::for_repo(&m)
+        .prune_now(&m, &git, 0, 0)
+        .unwrap();
+    main.git(&["gc", "-q", "--prune=now"]);
+
+    log.undo(&l, &git).unwrap();
+    log.undo(&l, &git).unwrap();
+    for path in ["a.txt", "b.txt"] {
+        let text = fs::read_to_string(linked.join(path)).unwrap();
+        assert_eq!(text, "precious\n", "{path}");
+    }
+}

@@ -20,7 +20,8 @@ pub(crate) struct ProtocolPool {
     lanes: OnceLock<(mpsc::SyncSender<Task>, mpsc::SyncSender<Task>)>,
 }
 
-const PROTOCOL_QUEUE_CAP: usize = 256;
+/// Per lane. A big scene asks for all its textures at once, and one refused isn't asked again.
+const PROTOCOL_QUEUE_CAP: usize = 4096;
 
 impl ProtocolPool {
     pub(crate) fn spawn_for(&self, uri: &str, task: impl FnOnce() + Send + 'static) -> bool {
@@ -51,9 +52,14 @@ fn is_slow_route(uri: &str) -> bool {
     matches!(path.as_deref(), Some("/image" | "/model"))
 }
 
-pub(crate) fn service_unavailable() -> Response<Vec<u8>> {
-    Response::builder()
+pub(crate) fn service_unavailable(origin: Option<&str>) -> Response<Vec<u8>> {
+    let mut reply = Response::builder();
+    if let Some(ao) = allowed_origin(origin) {
+        reply = reply.header(header::ACCESS_CONTROL_ALLOW_ORIGIN, ao);
+    }
+    reply
         .status(StatusCode::SERVICE_UNAVAILABLE)
+        .header(header::VARY, "Origin")
         .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
         .header(header::RETRY_AFTER, "1")
         .body(b"too many concurrent preview requests".to_vec())
@@ -1180,6 +1186,40 @@ mod tests {
             Instant::now(),
         );
         assert_eq!(max_end.status(), StatusCode::PARTIAL_CONTENT);
+    }
+
+    #[test]
+    fn a_scene_of_a_thousand_textures_is_all_answered() {
+        let pool = ProtocolPool::default();
+        let (release, held) = mpsc::channel::<()>();
+        let held = Arc::new(Mutex::new(held));
+        let (tx, rx) = mpsc::channel();
+        for _ in 0..1000 {
+            let (held, tx) = (held.clone(), tx.clone());
+            let uri = "http://gitgud.localhost/image?repo=1&path=a.png";
+            assert!(pool.spawn_for(uri, move || {
+                let _ = lock(&held).recv();
+                tx.send(()).unwrap();
+            }));
+        }
+        drop((release, tx));
+        assert_eq!(rx.iter().count(), 1000);
+    }
+
+    #[test]
+    fn a_refused_request_says_so_to_the_page() {
+        let origin = |from| {
+            let r = service_unavailable(Some(from));
+            assert_eq!(r.status(), StatusCode::SERVICE_UNAVAILABLE);
+            r.headers()
+                .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
+                .cloned()
+        };
+        assert_eq!(
+            origin("http://tauri.localhost").unwrap(),
+            "http://tauri.localhost"
+        );
+        assert_eq!(origin("https://evil.example"), None);
     }
 
     #[test]

@@ -310,6 +310,20 @@ fn mcp_reads_nothing_outside_the_work_tree() {
 }
 
 #[test]
+fn mcp_finishes_a_proposal_under_way_when_its_agent_goes() {
+    let repo = edited();
+    repo.git(&["config", "filter.slow.clean", "sleep 3; cat"]);
+    repo.write(".gitattributes", "a.txt filter=slow\n");
+    let mut mcp = Mcp::start(&repo);
+    mcp.start_tool(1, "propose", &json!({ "message": "m", "paths": ["a.txt"] }));
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(mcp.close().success());
+
+    let refs = repo.git(&["for-each-ref", "refs/gitgud/proposals"]);
+    assert_eq!(refs.lines().count(), 1, "{refs}");
+}
+
+#[test]
 fn mcp_exits_with_its_agent_even_during_a_wait() {
     let repo = edited();
     let mut mcp = Mcp::start(&repo);

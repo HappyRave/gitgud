@@ -51,7 +51,7 @@ function setup(proposal: ProposalSummary = PROPOSAL, staged = 0) {
   const onrequestchanges = vi.fn(() => Promise.resolve(true));
   const onreject = vi.fn();
   const onclose = vi.fn();
-  render(ProposalView, {
+  const view = render(ProposalView, {
     repoId: 3,
     proposal,
     staged,
@@ -60,10 +60,20 @@ function setup(proposal: ProposalSummary = PROPOSAL, staged = 0) {
     onreject,
     onclose,
   });
-  return { calls, onapprove, onrequestchanges, onreject, onclose };
+  return { calls, onapprove, onrequestchanges, onreject, onclose, view };
 }
 
 describe("ProposalView", () => {
+  it("reads a proposal's first diff once, also when it takes another's place", async () => {
+    const { calls, view } = setup();
+    const read = () => calls.filter((c) => c.cmd === "file_diff").map((c) => (c.args as { path: string }).path);
+    await screen.findByRole("region", { name: "Diff of Assets/Scripts/Engine.cs" });
+    expect(read()).toEqual(["Assets/Scripts/Engine.cs"]);
+    await view.rerender({ proposal: { ...PROPOSAL, id: "p-2", files: ["Docs/readme.md"], riskFlags: [] } });
+    expect(await screen.findByRole("region", { name: "Diff of Docs/readme.md" })).toHaveTextContent("change in Docs/readme.md");
+    expect(read()).toEqual(["Assets/Scripts/Engine.cs", "Docs/readme.md"]);
+  });
+
   it("loads the first file diff, shows rationale and risk flags, and switches files", async () => {
     const { calls } = setup();
 

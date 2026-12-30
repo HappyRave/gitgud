@@ -233,16 +233,18 @@ fn walk_metas(
             continue;
         };
         if kind.is_dir() || (kind.is_symlink() && path.is_dir()) {
-            if kind.is_symlink() {
-                if let Ok(canon) = fs::canonicalize(&path)
-                    && !ancestors.contains(&canon)
-                {
-                    let mut next = ancestors.to_vec();
-                    next.push(canon);
-                    dirs.push((path, next));
-                }
+            // Only a link needs the disk to tell where it leads.
+            let real = if kind.is_symlink() {
+                fs::canonicalize(&path).ok()
             } else {
-                dirs.push((path, ancestors.to_vec()));
+                ancestors.last().map(|a| a.join(entry.file_name()))
+            };
+            if let Some(real) = real
+                && !ancestors.contains(&real)
+            {
+                let mut next = ancestors.to_vec();
+                next.push(real);
+                dirs.push((path, next));
             }
             continue;
         }
@@ -621,5 +623,16 @@ mod tests {
         clear_guid_index(&next).unwrap();
         assert!(!file.exists());
         assert_eq!(repo_guid_index(&next).reread, 1);
+    }
+
+    #[test]
+    fn a_link_back_to_a_folder_above_it_is_not_walked() {
+        let repo = crate::testing::TestRepo::init();
+        repo.write("Assets/Art/Deep/a.png.meta", "guid: aaaa\n");
+        crate::testing::link_dir(
+            &repo.path().join("Assets/Art/Deep/loop"),
+            &repo.path().join("Assets/Art"),
+        );
+        assert_eq!(GuidIndex::build(repo.path()).meta_count(), 1);
     }
 }

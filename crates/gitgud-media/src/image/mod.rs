@@ -849,6 +849,21 @@ mod tests {
     }
 
     #[test]
+    fn long_strips_decode_while_their_pixels_fit() {
+        let strip = image::DynamicImage::ImageRgb32F(image::Rgb32FImage::new(8193, 1));
+        let encoded = |img: &image::DynamicImage, format| {
+            let mut bytes = Vec::new();
+            img.write_to(&mut Cursor::new(&mut bytes), format).unwrap();
+            bytes
+        };
+        for format in [ImageFormat::OpenExr, ImageFormat::Hdr] {
+            decode_hdr_format_to_png(&encoded(&strip, format), format).unwrap();
+        }
+        let strip = image::DynamicImage::ImageRgba8(strip.to_rgba8());
+        decode_tiff_to_png(&encoded(&strip, ImageFormat::Tiff)).unwrap();
+    }
+
+    #[test]
     fn tga_rejects_rgb_8bpp_and_shrunk_rejects_max_zero() {
         let mut tga = vec![0u8; 19];
         tga[2] = 2; // uncompressed true-color

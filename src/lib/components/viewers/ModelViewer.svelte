@@ -337,15 +337,11 @@
         return;
       }
       isVisible = e.isIntersecting;
-      const active = isVisible && !document.hidden;
-      stage?.setActive(active);
-      setCacheRetained(active);
+      setCacheRetained(isVisible);
+      onVisibility();
     });
-    const onVisibility = () => {
-      const active = isVisible && !document.hidden;
-      stage?.setActive(active);
-      setCacheRetained(active);
-    };
+    // A minimized window stops drawing but keeps its models, to be back at once.
+    const onVisibility = () => stage?.setActive(isVisible && !document.hidden);
     document.addEventListener("visibilitychange", onVisibility);
     io.observe(viewport);
     return () => {

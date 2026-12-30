@@ -437,7 +437,7 @@ impl Session {
         }
         let version = version.clone();
         let cancel = Cancel::default();
-        open.slot.scene_lfs.start(&cancel);
+        open.slot.scene_lfs.start(&version, &cancel);
         std::thread::spawn(move || {
             if let Err(e) = fetch_lfs_batch(&git, &open, &version, &paths, &cancel)
                 && !matches!(e, Error::Cancelled)

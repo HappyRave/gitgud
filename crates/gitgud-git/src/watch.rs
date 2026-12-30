@@ -426,8 +426,10 @@ impl Filter {
         if p.paused == 0 && p.refs_paused == 0 {
             self.mark_full();
             let _ = tx.send(Msg::Changed);
-        } else if p.paused == 0 && moves_checkout(rel) && p.checking_refs > 0 {
-            self.mark_full();
+        } else if moves_checkout(rel) && (p.paused > 0 || p.checking_refs > 0) {
+            if p.paused == 0 {
+                self.mark_full();
+            }
             self.held.store(true, Ordering::SeqCst);
         }
     }
@@ -909,14 +911,12 @@ mod tests {
             assert_eq!(d.changes_since(2), WatchDelta::FullRescan);
         }
 
-        // While paused by gitgud's own write, ref/branch moves don't mark full or hold.
+        // While paused by gitgud's own write, a branch move is held, and the write itself
+        // knows what it did to the status.
         filter.held.store(false, Ordering::SeqCst);
         let before_paused = dirty.lock().unwrap().epoch();
         filter.route(&ref_event(git_dir.join("refs/heads/main")), &tx, paused);
-        assert!(
-            !filter.held.load(Ordering::SeqCst),
-            "paused write owns its own ref/status tracking"
-        );
+        assert!(filter.held.load(Ordering::SeqCst));
         assert_eq!(dirty.lock().unwrap().epoch(), before_paused);
 
         // HEAD/index/refs/heads moving while checking_refs is active marks full rescan and holds.

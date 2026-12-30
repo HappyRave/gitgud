@@ -917,6 +917,29 @@ fn an_extra_scene_brings_its_files_and_a_missing_one_is_named() {
     assert_eq!(plan.parts.cloud.files, 1);
 }
 
+#[test]
+fn a_scene_list_in_conflict_stops_the_plan_instead_of_freeing_what_the_scenes_use() {
+    for path in [
+        "ProjectSettings/EditorBuildSettings.asset",
+        "Library/LastSceneManagerSetup.txt",
+    ] {
+        let (_origin, _bare, clone, session, id) = made_partial();
+        assert_eq!(read(&clone, "Assets/Hull.png"), "hull pixels");
+        clone.write(
+            path,
+            "<<<<<<< HEAD\nsceneSetups:\n=======\nEditorBuildSettings: 1\n>>>>>>> other\n",
+        );
+        let err = session
+            .lfs_partial_apply(id, Some(PartialState::build()))
+            .unwrap_err();
+        assert!(
+            matches!(&err, Error::Read(m) if m.contains(path)),
+            "{err:?}"
+        );
+        assert_eq!(read(&clone, "Assets/Hull.png"), "hull pixels");
+    }
+}
+
 #[cfg(windows)]
 #[test]
 fn a_file_it_cant_read_stops_the_plan_by_name_instead_of_freeing_what_it_uses() {

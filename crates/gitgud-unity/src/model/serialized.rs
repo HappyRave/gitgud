@@ -480,8 +480,11 @@ impl<'b> SerializedFile<'b> {
             .start
             .saturating_add(object.size)
             .min(self.bytes.len());
+        let bytes = self.bytes.get(object.start..end).ok_or_else(|| {
+            Error::Read(format!("object {} is past the file's end", object.path_id))
+        })?;
         let mut r = Reader {
-            bytes: &self.bytes[object.start..end],
+            bytes,
             pos: 0,
             big: self.big,
         };
@@ -959,6 +962,20 @@ mod tests {
         let started = std::time::Instant::now();
         assert!(f.read(f.first_of(156).unwrap()).is_err());
         assert!(started.elapsed().as_secs() < 1);
+    }
+
+    #[test]
+    fn an_object_past_the_end_of_a_cut_file_is_refused() {
+        let object = Object {
+            path_id: 1,
+            type_ix: 0,
+            data: data(),
+        };
+        let bytes = file(22, &[thing()], &[object], &[]);
+        let f = SerializedFile::parse(&bytes).unwrap();
+        let mut gone = f.first_of(156).unwrap();
+        gone.start = bytes.len() + 16;
+        assert!(f.read(gone).is_err());
     }
 
     #[test]

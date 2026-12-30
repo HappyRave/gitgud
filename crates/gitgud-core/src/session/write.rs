@@ -160,6 +160,20 @@ impl Session {
         })
     }
 
+    /// As [`Session::write`], for an action that moves refs and no file: the status is kept
+    /// unless HEAD moved.
+    pub(super) fn write_refs(
+        &self,
+        id: u32,
+        action: &str,
+        op: impl FnOnce(&Repo, &GitCli) -> Result<(), Error>,
+    ) -> Result<Opened, Error> {
+        self.write_refs_with(id, action, |open, git| {
+            OpLog::for_repo(&open.repo).record(&open.repo, git, action, || op(&open.repo, git))?;
+            Ok(action)
+        })
+    }
+
     pub(super) fn write_paths(
         &self,
         id: u32,
@@ -185,6 +199,19 @@ impl Session {
         let action = self.exclusive_job(id, title, false, |open, git| {
             Ok((f(open, git)?, Touched::Unknown))
         })?;
+        self.record_timing(action.as_ref(), started);
+        self.refresh(id)
+    }
+
+    /// As [`Session::write_with`], for an action that moves refs and no file.
+    pub(super) fn write_refs_with<A: AsRef<str>>(
+        &self,
+        id: u32,
+        title: &str,
+        f: impl FnOnce(&OpenRepo, &GitCli) -> Result<A, Error>,
+    ) -> Result<Opened, Error> {
+        let started = Instant::now();
+        let action = self.exclusive_no_files(id, title, f)?;
         self.record_timing(action.as_ref(), started);
         self.refresh(id)
     }

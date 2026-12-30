@@ -2,13 +2,14 @@ import { describe, expect, it, vi } from "vitest";
 import type { Branch, LfsLock, ProposalSummary, RemoteInfo, StackLevel, Status, WorktreeInfo } from "$lib/api";
 import type { MenuContent } from "$lib/menu";
 import { mockCommands } from "$lib/test/ipc";
-import type { RepoMenus } from "./menus";
+import { RepoMenus } from "./menus";
 import { branchFolderMenu, lockMenu, proposalMenu, remoteMenu, stackLevelMenu, stackMenu, unreadableMenu, workingMenu, worktreeMenu } from "./rowMenus";
 
-function fakeMenus(blocked: string | null = null) {
+function fakeMenus() {
   return {
     waiting: null,
-    blocked,
+    blocked: null,
+    conflicted: null,
     refs: () => ({ current: "main", remotes: [{ name: "origin", branches: [] }], waiting: null, blocked: null, oncheckout: vi.fn(), onmerge: vi.fn(), onrebase: vi.fn() }),
     deps: {
       session: { root: "C:/work/boat", reportError: vi.fn() },
@@ -134,8 +135,21 @@ describe("row menus", () => {
       "Stash…",
       "Compare with HEAD",
     ]);
-    expect(labels(workingMenu(fakeMenus("a merge is in progress"), status([{ path: "a", kind: "untracked" }])))?.[1]).toBe(
-      "Stage everything (a merge is in progress)",
-    );
+  });
+
+  it("staging and stashing wait for a conflict, not for a rebase paused to edit a commit", () => {
+    const menusIn = (view: object | null) =>
+      new RepoMenus({
+        session: { busy: false, stopped: "a rebase is in progress" },
+        conflicts: { view },
+        nav: {},
+        actions: {},
+        commands: { can: { stash: true } },
+      } as unknown as ConstructorParameters<typeof RepoMenus>[0]);
+    const status = { root: "C:/work/boat", head: { kind: "branch", name: "main" }, entries: [{ path: "a", kind: "untracked" }] } as unknown as Status;
+    const shown = (view: object | null) => labels(workingMenu(menusIn(view), status))?.slice(1, 3);
+    expect(shown({})).toEqual(["Stage everything (a rebase is in progress)", "Stash… (a rebase is in progress)"]);
+    expect(shown(null)).toEqual(["Stage everything", "Stash…"]);
+    expect(menusIn(null).blocked, "a checkout still waits").toBe("a rebase is in progress");
   });
 });

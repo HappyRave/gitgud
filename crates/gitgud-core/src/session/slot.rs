@@ -10,6 +10,7 @@ use super::lock;
 use super::status::{CachedStatus, FileStamp};
 use crate::graph::Graph;
 use crate::history::{Action, PlanPrediction};
+use crate::image::Version;
 use crate::partial_lfs::FollowCheck;
 use crate::repo::Repo;
 use crate::scene_watch::UnityScenesWatcher;
@@ -56,7 +57,7 @@ pub(super) struct RepoSlot {
     /// The keeper's own plans, so they never cancel one you asked for.
     pub follow_plan: Newest,
     pub warming: Newest,
-    pub scene_lfs: Newest,
+    pub scene_lfs: NewestOfTwo,
     /// Find in history's file paths.
     pub finding: Newest,
     /// The walk over the ignored folders.
@@ -91,6 +92,28 @@ impl Newest {
 
     pub(super) fn stop(&self) {
         if let Some(running) = lock(&self.0).take() {
+            running.cancel();
+        }
+    }
+}
+
+/// As [`Newest`], for the two versions a comparison shows side by side: each keeps its newest
+/// run, and a third version cancels the older of the two.
+#[derive(Default)]
+pub(super) struct NewestOfTwo(Mutex<Vec<(Version, Cancel)>>);
+
+impl NewestOfTwo {
+    pub fn start(&self, version: &Version, cancel: &Cancel) {
+        let mut runs = lock(&self.0);
+        let same = runs.iter().position(|(v, _)| v == version);
+        if let Some(older) = same.or((runs.len() == 2).then_some(0)) {
+            runs.remove(older).1.cancel();
+        }
+        runs.push((version.clone(), cancel.clone()));
+    }
+
+    fn stop(&self) {
+        for (_, running) in lock(&self.0).drain(..) {
             running.cancel();
         }
     }
@@ -176,5 +199,37 @@ impl Drop for FetchGate {
         if Arc::strong_count(&self.gate) == 2 {
             gates.remove(&self.oid);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn both_sides_of_a_comparison_download_until_another_one_opens() {
+        let runs = NewestOfTwo::default();
+        let start = |version: Version| {
+            let cancel = Cancel::default();
+            runs.start(&version, &cancel);
+            cancel
+        };
+        let stopped = |all: [&Cancel; 4]| all.map(Cancel::is_cancelled);
+
+        let before = start(Version::Parent("a".into()));
+        let after = start(Version::Commit("a".into()));
+        let again = start(Version::Commit("a".into()));
+        let next = Cancel::default();
+        assert_eq!(
+            stopped([&before, &after, &again, &next]),
+            [false, true, false, false]
+        );
+        runs.start(&Version::Parent("b".into()), &next);
+        assert_eq!(
+            stopped([&before, &after, &again, &next]),
+            [true, true, false, false]
+        );
+        runs.stop();
+        assert_eq!(stopped([&before, &after, &again, &next]), [true; 4]);
     }
 }

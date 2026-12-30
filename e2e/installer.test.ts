@@ -62,16 +62,21 @@ test("an update replaces gitgud-cli while agents run it", { skip: MAKENSIS || pr
   const installed = join(dir, "app");
   mkdirSync(installed);
 
-  const install = (version: string) => {
-    const cli = join(dir, `cli-${version}.exe`);
+  const cliOf = (version: string) => join(dir, `cli-${version}.exe`);
+  const at = (version: string) => readFileSync(join(installed, CLI)).equals(readFileSync(cliOf(version)));
+  const setUp = (version: string) => {
+    const cli = cliOf(version);
     const setup = join(dir, `setup-${version}.exe`);
     const nsi = join(dir, `${version}.nsi`);
     copyFileSync(CLI_BIN, cli);
     appendFileSync(cli, version);
     writeFileSync(nsi, script(cli, setup));
     execFileSync(MAKENSIS!, ["-V2", nsi], { encoding: "utf8" });
-    spawnSync(setup, ["/S", `/D=${installed}`], { timeout: 30_000 });
-    assert.ok(readFileSync(join(installed, CLI)).equals(readFileSync(cli)), `gitgud-cli is not at ${version}`);
+    return spawnSync(setup, ["/S", `/D=${installed}`], { timeout: 30_000 });
+  };
+  const install = (version: string) => {
+    setUp(version);
+    assert.ok(at(version), `gitgud-cli is not at ${version}`);
   };
   const startAgent = async () => {
     const child = spawn(join(installed, CLI), ["mcp", "--repo", ROOT], { stdio: ["pipe", "ignore", "inherit"] });
@@ -93,6 +98,15 @@ test("an update replaces gitgud-cli while agents run it", { skip: MAKENSIS || pr
   assert.equal(files().length, 3, `the copy no longer running goes: ${files()}`);
 
   await stop(agents[1]);
+  // Held so that it can't even be renamed, as a virus scan does.
+  const hold = `$f = [IO.File]::Open('${join(installed, CLI)}', 'Open', 'Read', 'Read'); 'held'; [Console]::ReadLine()`;
+  const holder = spawn("powershell.exe", ["-NoProfile", "-Command", hold], { stdio: ["pipe", "pipe", "inherit"] });
+  agents.push(holder);
+  await once(holder.stdout, "data");
+  const refused = setUp("v5");
+  assert.equal(refused.error, undefined, "a silent update waits for an answer nobody can give");
+  assert.ok(refused.status !== 0 && at("v4"), "an update that can't replace gitgud-cli stops and says it failed");
+  await stop(holder);
   // `_?=` keeps the uninstaller in this process, so it can be waited for; it can't delete itself then.
   spawnSync(join(installed, "uninstall.exe"), ["/S", `_?=${installed}`], { timeout: 30_000, windowsVerbatimArguments: true });
   assert.deepEqual(files(), ["uninstall.exe"]);

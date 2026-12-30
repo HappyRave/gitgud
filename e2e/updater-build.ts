@@ -29,10 +29,7 @@ function main() {
   }
   step("updater test installer", "rustc", ["-o", INSTALLER, join(import.meta.dirname, "installer.rs")]);
 
-  const reuseFrontend = process.argv.includes("--reuse-frontend") && existsSync(join(ROOT, "build", "index.html"));
-  if (!reuseFrontend) {
-    pnpm("dev build's frontend", ["build"], { GITGUD_VERSION: RUNNING });
-  }
+  pnpm("dev build's frontend", ["build"], { GITGUD_VERSION: RUNNING });
   const config = join(DIR, "tauri.conf.json");
   writeFileSync(
     config,

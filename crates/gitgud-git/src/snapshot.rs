@@ -35,6 +35,34 @@ pub(crate) fn snapshot_ref_for_dir(
     format!("{WORKTREE_SNAPSHOT_PREFIX}{encoded}/snapshots")
 }
 
+/// The snapshot trees `ref_name` keeps: a commit each since the last sync, the older ones
+/// listed by id in that sync's tree.
+pub(crate) fn pinned_trees(
+    gix_repo: &gix::Repository,
+    ref_name: &str,
+) -> Result<HashSet<String>, Error> {
+    let mut trees = HashSet::new();
+    let mut next = gix_repo
+        .try_find_reference(ref_name)
+        .map_err(read_err)?
+        .and_then(|r| r.target().try_id().map(ToOwned::to_owned));
+    while let Some(id) = next {
+        let commit = gix_repo.find_commit(id).map_err(read_err)?;
+        let tree = commit.tree().map_err(read_err)?;
+        trees.insert(tree.id.to_string());
+        next = commit.parent_ids().next().map(gix::Id::detach);
+        if next.is_none() {
+            for entry in tree.iter() {
+                let entry = entry.map_err(read_err)?;
+                if entry.mode().is_tree() {
+                    trees.insert(entry.object_id().to_string());
+                }
+            }
+        }
+    }
+    Ok(trees)
+}
+
 fn encode_worktree_ref_segment(name: &str) -> String {
     let mut out = String::with_capacity(name.len());
     for &b in name.as_bytes() {

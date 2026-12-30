@@ -201,7 +201,11 @@ impl LibraryStore {
     #[must_use]
     pub fn open(file: PathBuf) -> Self {
         let file = LibraryFile::new(file);
-        match file.lock().and_then(|_guard| file.load()) {
+        // Another gitgud that never lets go is no reason to show no Library at all.
+        let guard = file.lock().inspect_err(|e| eprintln!("gitgud: {e}"));
+        let loaded = file.load();
+        drop(guard);
+        match loaded {
             Ok(state) => Self::with_state(file, state, None),
             Err(e) => {
                 eprintln!("gitgud: {e}");
@@ -254,14 +258,11 @@ impl LibraryStore {
     #[must_use]
     pub fn knows_root(&self, root: &Path) -> bool {
         let key = crate::paths::folder_key(root);
-        let Ok(guard) = self.lock() else {
-            return false;
-        };
-        guard
-            .state
-            .repos
-            .iter()
-            .any(|r| crate::paths::folder_key(Path::new(&r.path)) == key)
+        self.existing_paths().is_ok_and(|paths| {
+            paths
+                .iter()
+                .any(|p| crate::paths::folder_key(Path::new(p)) == key)
+        })
     }
 
     /// Whether the repository at `path` had changes when it was last summarized.
@@ -1014,5 +1015,21 @@ mod tests {
         // Second load must still see the repo (not an empty library).
         let reopened = LibraryStore::load(file).unwrap();
         assert_eq!(reopened.snapshot().unwrap().state.repos.len(), 1);
+    }
+
+    #[test]
+    fn a_library_whose_lock_cant_be_had_still_opens() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("library.json");
+        let store = LibraryStore::load(file.clone()).unwrap();
+        store.create_folder("Studio", None).unwrap();
+        drop(store);
+
+        // A folder in the lock's place fails at once, as a held lock does after its wait.
+        let lock = file.with_extension("lock");
+        std::fs::remove_file(&lock).unwrap();
+        std::fs::create_dir(&lock).unwrap();
+        let opened = LibraryStore::open(file).snapshot().unwrap();
+        assert_eq!(opened.state.folders.len(), 1);
     }
 }

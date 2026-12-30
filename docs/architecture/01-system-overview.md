@@ -49,7 +49,7 @@ Binary media, 3D models, and large files bypass base64 JSON IPC by streaming ove
 
 - **Fast lane:** `/file` (byte-range streaming capped at `RANGE_CHUNK = 4 MiB`), `/geometry` (cached packed model buffers, GET/POST capped at `128 MiB`), `/ref` (model-referenced textures/buffers), `/audio` (transcoded WAV for codecs WebView2 lacks, such as AIFF).
 - **Slow lane:** `/image` (decode + resize/DDS transcode under `preview_permit`), `/model` (GLB extraction from Unity scenes/prefabs/terrains).
-- **Backpressure:** Each lane uses `mpsc::sync_channel(256)` with `try_send`. If saturated, the shell immediately returns HTTP `503 Service Unavailable` with `Retry-After: 1` instead of queuing unboundedly.
+- **Backpressure:** Each lane uses `mpsc::sync_channel(4096)` with `try_send`. If saturated, the shell immediately returns HTTP `503 Service Unavailable` with `Retry-After: 1` instead of queuing unboundedly.
 
 ## Agent Boundary (`gitgud-cli`)
 
@@ -57,6 +57,6 @@ Binary media, 3D models, and large files bypass base64 JSON IPC by streaming ove
 
 - **Capabilities:** Read-only repository inspection (`status`, `diff`, `log`, `refs`), creating/polling proposals (`propose`, `proposal --wait`), LFS lock management (`locks lock/unlock/list`), and agent setup/hooks (`agent setup`, `agent hook`).
 - **Hard restrictions:** Never commits, checks out, merges, rebases, resets, stashes, or pushes.
-- **MCP server (`mcp.rs`):** Speaks JSON-RPC over stdio, negotiates `2024-11-05` (`structured_content = false`) and `2025-06-18` (`structured_content = true`), drops notifications/cancelled responses, refreshes `Arc<Repo>` when `.git/config` changes, and tracks in-flight worker threads with a 2 s `SHUTDOWN_GRACE` on EOF.
+- **MCP server (`mcp.rs`):** Speaks JSON-RPC over stdio, negotiates `2024-11-05` (`structured_content = false`) and `2025-06-18` (`structured_content = true`), drops notifications/cancelled responses, refreshes `Arc<Repo>` when `.git/config` changes, and tracks in-flight worker threads with a 2 s `SHUTDOWN_GRACE` on EOF (tools that write are waited for until they finish).
 - **Shared repo init:** `open_repo_and_git` in `main.rs` is reused by both CLI subcommands and `mcp::Ctx::open`.
-- **Installer co-existence:** `src-tauri/windows/hooks.nsh` renames a running `gitgud-cli.exe` to `.old<N>` during updates so active agent MCP sessions are not killed; rename failures abort visibly with an error dialog.
+- **Installer co-existence:** `src-tauri/windows/hooks.nsh` renames a running `gitgud-cli.exe` to `.old<N>` during updates so active agent MCP sessions are not killed; a rename failure offers Retry or Cancel, and a silent update stops.

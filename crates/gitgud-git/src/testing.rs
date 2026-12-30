@@ -331,6 +331,24 @@ pub fn copy_dir(from: &Path, to: &Path) {
     }
 }
 
+/// Makes `link` lead to the folder `target`: a junction on Windows, which needs no rights.
+///
+/// # Panics
+/// When the link can't be made.
+pub fn link_dir(link: &Path, target: &Path) {
+    #[cfg(windows)]
+    {
+        let made = Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .args([link, target].map(|p| p.to_string_lossy().replace('/', "\\")))
+            .output()
+            .expect("run mklink");
+        assert!(made.status.success(), "{made:?}");
+    }
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(target, link).expect("make a link");
+}
+
 /// The work-tree file at `path`, or `None` when it isn't there as text.
 pub fn read(repo: &TestRepo, path: &str) -> Option<String> {
     std::fs::read_to_string(repo.path().join(path)).ok()

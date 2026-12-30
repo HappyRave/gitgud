@@ -1,5 +1,7 @@
 use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
+use std::io::{BufRead, BufReader};
+use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -219,20 +221,28 @@ impl<'a> Guids<'a> {
         Ok(out)
     }
 
-    /// The index's or work tree's `.meta` GUIDs, stopping after `guid:` on worktree files.
+    /// The index's or work tree's `.meta` GUIDs, the files read in parallel, and only up to
+    /// their `guid:` in the work tree.
     fn scan_live(&self) -> Result<HashMap<String, String>, Error> {
+        use rayon::prelude::*;
         let paths: Vec<String> = self.meta_files().map(|(_, p)| p.to_owned()).collect();
-        let is_worktree = *self.files.version == crate::version::Version::Worktree;
-        if !is_worktree {
+        let guids: Vec<Option<String>> = if *self.files.version == crate::image::Version::Worktree {
+            let root = self.files.repo.root();
+            crate::sync::io_pool().install(|| {
+                paths
+                    .par_iter()
+                    .map(|p| read_meta_guid_head(&root.join(p)))
+                    .collect::<Result<_, _>>()
+            })?
+        } else {
             self.files.prefetch(&paths);
-        }
+            paths
+                .iter()
+                .map(|p| Ok(self.files.read_text(p)?.and_then(|t| Meta::guid_only(&t))))
+                .collect::<Result<_, Error>>()?
+        };
         let mut out = HashMap::new();
-        for p in paths {
-            let guid = if is_worktree {
-                read_meta_guid_head(&self.files.repo.root().join(&p))
-            } else {
-                self.files.read_text(&p)?.and_then(|t| Meta::guid_only(&t))
-            };
+        for (p, guid) in paths.iter().zip(guids) {
             if let Some(g) = guid {
                 out.entry(g)
                     .or_insert_with(|| p[..p.len() - ".meta".len()].to_owned());
@@ -242,21 +252,26 @@ impl<'a> Guids<'a> {
     }
 }
 
-fn read_meta_guid_head(path: &std::path::Path) -> Option<String> {
-    use std::io::{BufRead, BufReader};
-    let file = std::fs::File::open(path).ok()?;
+/// `None` when the file is gone, or has no GUID near its top.
+fn read_meta_guid_head(path: &Path) -> Result<Option<String>, Error> {
+    let failed = |e: std::io::Error| Error::Read(format!("{}: {e}", path.display()));
+    let file = match std::fs::File::open(path) {
+        Ok(file) => file,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(failed(e)),
+    };
     let mut reader = BufReader::new(file);
-    let mut line = String::new();
+    let mut line = Vec::new();
     for _ in 0..32 {
         line.clear();
-        if reader.read_line(&mut line).ok()? == 0 {
+        if reader.read_until(b'\n', &mut line).map_err(failed)? == 0 {
             break;
         }
-        if let Some(g) = Meta::guid_only(&line) {
-            return Some(g);
+        if let Some(g) = Meta::guid_only(&String::from_utf8_lossy(&line)) {
+            return Ok(Some(g));
         }
     }
-    None
+    Ok(None)
 }
 
 fn insert_meta_blob_guids(
@@ -351,6 +366,22 @@ mod tests {
             Some("Game/Assets/Old/hull.png")
         );
         assert_eq!(g.path(B).unwrap(), None);
+    }
+
+    #[test]
+    fn a_work_tree_meta_that_cant_be_read_is_an_error_and_a_deleted_one_isnt() {
+        let repo = TestRepo::init();
+        repo.write("Assets/hull.png.meta", &format!("guid: {A}\n"))
+            .write("Assets/deck.png.meta", &format!("guid: {B}\n"))
+            .commit_all("one");
+        let r = crate::repo::open(repo.path()).unwrap();
+        let scan = || Guids::new(&Files::new(&r, &Version::Worktree).unwrap()).scan_live();
+
+        repo.remove("Assets/hull.png.meta");
+        assert_eq!(scan().unwrap().get(B).unwrap(), "Assets/deck.png");
+        std::fs::create_dir(repo.path().join("Assets/hull.png.meta")).unwrap();
+        let err = scan().unwrap_err().to_string();
+        assert!(err.contains("hull.png.meta"), "{err}");
     }
 
     #[test]

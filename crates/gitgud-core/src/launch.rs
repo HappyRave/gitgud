@@ -242,36 +242,41 @@ pub fn editor(
                     "set the editor's program in Settings › Tools".into(),
                 ));
             }
-            let unquoted = trimmed
-                .strip_prefix('"')
-                .and_then(|s| s.strip_suffix('"'))
-                .unwrap_or(trimmed);
-            if unquoted.is_empty() {
+            // A path with spaces may come without its quotes, but then without arguments.
+            let whole = Path::new(trimmed);
+            let mut args = if whole.is_absolute() && whole.is_file() {
+                vec![trimmed.to_owned()]
+            } else {
+                split_command_line(trimmed)
+            };
+            if args.is_empty() {
                 return Err(Error::Refused(
                     "set the editor's program in Settings › Tools".into(),
                 ));
             }
-            let exe = if Path::new(unquoted).is_absolute() {
-                let path = PathBuf::from(unquoted);
+            let program = args.remove(0);
+            let exe = if Path::new(&program).is_absolute() {
+                let path = PathBuf::from(&program);
                 if !path.is_file() {
                     return Err(Error::Refused(format!(
-                        "{unquoted} isn't an executable file on disk; pick another editor in Settings › Tools"
+                        "{program} isn't an executable file on disk; pick another editor in Settings › Tools"
                     )));
                 }
                 path
             } else {
-                if unquoted.contains(['/', '\\']) || unquoted.chars().any(char::is_whitespace) {
+                if program.contains(['/', '\\']) || program.chars().any(char::is_whitespace) {
                     return Err(Error::Refused(format!(
-                        "{unquoted} must be a full path to an executable or a program name on PATH"
+                        "{program} must be a full path to an executable or a program name on PATH"
                     )));
                 }
-                (finder.on_path)(unquoted).ok_or_else(|| {
+                (finder.on_path)(&program).ok_or_else(|| {
                     Error::Refused(format!(
-                        "{unquoted} isn't installed; pick another editor in Settings › Tools"
+                        "{program} isn't installed; pick another editor in Settings › Tools"
                     ))
                 })?
             };
-            launch(exe, vec![file.unwrap_or(folder)])
+            args.push(file.unwrap_or(folder));
+            launch(exe, args)
         }
     })
 }
@@ -500,6 +505,30 @@ fn quoted(p: &Path) -> String {
     let s = windows_path(p);
     let trailing = s.bytes().rev().take_while(|&b| b == b'\\').count();
     format!("\"{s}{}\"", "\\".repeat(trailing))
+}
+
+/// The words of `raw`, one in quotes keeping its spaces.
+fn split_command_line(raw: &str) -> Vec<String> {
+    let mut tokens = Vec::new();
+    let mut cur = String::new();
+    let mut quote: Option<char> = None;
+    for ch in raw.chars() {
+        match quote {
+            Some(q) if ch == q => quote = None,
+            Some(_) => cur.push(ch),
+            None if ch == '"' || ch == '\'' => quote = Some(ch),
+            None if ch.is_whitespace() => {
+                if !cur.is_empty() {
+                    tokens.push(std::mem::take(&mut cur));
+                }
+            }
+            None => cur.push(ch),
+        }
+    }
+    if !cur.is_empty() {
+        tokens.push(cur);
+    }
+    tokens
 }
 
 fn which(name: &str) -> Option<PathBuf> {
@@ -791,6 +820,34 @@ mod tests {
                 .args,
             ["/Edit".to_owned(), windows_path(&file)]
         );
+    }
+
+    #[test]
+    fn a_custom_editor_keeps_its_arguments() {
+        let dir = repo();
+        let root = dir.path();
+        let file = root.join("Assets/Scenes/Lobby.unity");
+        let exe = root.join("My Editor.exe");
+        std::fs::write(&exe, b"bin").unwrap();
+        let open = |program: String| {
+            let started = editor(&finder(&["code"]), &Editor::Custom { program }, root, &file);
+            started.map(|l| (l.program, l.args)).unwrap()
+        };
+        let (path, file) = (exe.display(), windows_path(&file));
+        assert_eq!(
+            open("code -n --profile \"Game work\"".into()),
+            (
+                PathBuf::from("C:\\bin\\code"),
+                ["-n", "--profile", "Game work", &file]
+                    .map(str::to_owned)
+                    .to_vec()
+            )
+        );
+        assert_eq!(
+            open(format!("\"{path}\" -n")),
+            (exe.clone(), vec!["-n".into(), file.clone()])
+        );
+        assert_eq!(open(path.to_string()), (exe.clone(), vec![file]));
     }
 
     #[test]

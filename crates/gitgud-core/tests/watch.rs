@@ -317,6 +317,21 @@ fn a_commit_from_outside_during_a_fetch_is_reported_once_it_ends() {
 }
 
 #[test]
+fn a_commit_from_outside_during_a_write_is_reported_once_it_ends() {
+    let repo = unity_like();
+    let (w, rx) = watch(&repo);
+
+    {
+        let _pruning = w.pause();
+        repo.git(&["commit", "-q", "--allow-empty", "-m", "outside"]);
+        assert!(stays_quiet(&rx), "held while paused");
+    }
+
+    assert!(fires(&rx), "reported when the write ends");
+    assert!(stays_quiet(&rx));
+}
+
+#[test]
 fn refs_a_fetch_moves_are_not_reported_after_it() {
     let repo = unity_like();
     let (w, rx) = watch(&repo);

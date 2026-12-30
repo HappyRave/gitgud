@@ -333,8 +333,6 @@ fn check_reader_dimensions(data: &[u8], format: ImageFormat) -> Result<(), Strin
 
 fn image_limits() -> image::Limits {
     let mut limits = image::Limits::default();
-    limits.max_image_width = Some(8192);
-    limits.max_image_height = Some(8192);
     limits.max_alloc = Some((MAX_PIXELS as u64).saturating_mul(16));
     limits
 }

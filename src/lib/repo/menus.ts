@@ -57,6 +57,11 @@ export class RepoMenus {
     return this.waiting ?? this.deps.session.stopped;
   }
 
+  /** As `blocked`, but not in a rebase paused to edit a commit: staging is what it's for. */
+  get conflicted(): string | null {
+    return this.waiting ?? (this.deps.conflicts.view ? this.deps.session.stopped : null);
+  }
+
   /** Merging a commit from the history into the checked-out branch: by its branches, else by id. */
   mergeItems = (row: Row): MenuItem[] => {
     const { session, nav } = this.deps;

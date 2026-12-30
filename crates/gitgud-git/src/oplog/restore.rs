@@ -370,38 +370,13 @@ pub(super) fn restore_files(
     for (path, full) in validated {
         match cache.entry_in(tree, path)? {
             Some((_, 0o160_000)) => {}
-            Some(_) => {
-                remove_type_conflicts(repo.root(), &full).map_err(read_err)?;
-                present.push(path);
-            }
-            None => {
-                remove_worktree_path(&full).map_err(read_err)?;
-            }
+            // git itself clears a folder in a file's place, and the other way round.
+            Some(_) => present.push(path),
+            None => remove_worktree_path(&full).map_err(read_err)?,
         }
     }
     let source = format!("--source={tree}");
     repo.with_paths(git, &["restore", &source, "--worktree"], &present)
-}
-
-fn remove_type_conflicts(root: &Path, full: &Path) -> std::io::Result<()> {
-    if let Ok(meta) = fs::symlink_metadata(full)
-        && meta.file_type().is_dir()
-    {
-        remove_worktree_path(full)?;
-    }
-    if let Some(parent) = full.parent() {
-        let mut cur = parent;
-        while cur != root && cur.starts_with(root) {
-            if let Ok(meta) = fs::symlink_metadata(cur)
-                && !meta.file_type().is_dir()
-            {
-                remove_worktree_path(cur)?;
-            }
-            let Some(next) = cur.parent() else { break };
-            cur = next;
-        }
-    }
-    Ok(())
 }
 
 #[cfg(test)]

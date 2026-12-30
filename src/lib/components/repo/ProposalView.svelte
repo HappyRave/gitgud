@@ -243,12 +243,8 @@
   </div>
 
   <div class="diff-wrap">
-    {#if activeFile && proposal.files.includes(activeFile)}
-      {@const path = activeFile}
-      {@const id = proposal.id}
-      <FileDiffPane {repoId} {path} version={id} load={() => proposalFileDiff(repoId, id, path)} />
-    {:else if proposal.files.length > 0}
-      {@const path = proposal.files[0]}
+    {#if proposal.files.length > 0}
+      {@const path = activeFile && proposal.files.includes(activeFile) ? activeFile : proposal.files[0]}
       {@const id = proposal.id}
       <FileDiffPane {repoId} {path} version={id} load={() => proposalFileDiff(repoId, id, path)} />
     {:else}

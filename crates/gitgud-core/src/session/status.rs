@@ -582,19 +582,23 @@ mod tests {
     fn a_write_that_touches_no_file_keeps_the_status_unless_its_rules_moved() {
         let repo = crate::testing::TestRepo::init();
         repo.write("a.txt", "1\n").commit_all("init");
+        repo.write("a.txt", "2\n").git(&["stash"]);
         repo.write("new.txt", "n\n");
         let session = Session::default();
         let id = session.open_watched(repo.path(), |_| {}).unwrap().id;
         let slot = session.get(id).unwrap().slot;
         assert_eq!(session.repo_status(id).unwrap().entries.len(), 1);
 
-        session
-            .exclusive_no_files(id, "Create branch side", |open, git| {
-                git.run(open.repo.root(), &["branch", "side"], None)
-                    .map(drop)
-            })
-            .unwrap();
-        assert!(lock(&slot.status).is_some(), "a branch moves no file");
+        let stash = repo.git(&["rev-parse", "stash@{0}"]).trim().to_owned();
+        let kept = |what: &str| assert!(lock(&slot.status).is_some(), "{what} moves no file");
+        session.create_branch(id, "side", None, false).unwrap();
+        kept("a new branch");
+        session.rename_branch(id, "side", "other").unwrap();
+        kept("a renamed branch");
+        session.delete_branch(id, "other", false).unwrap();
+        kept("a deleted branch");
+        session.stash_drop(id, &stash).unwrap();
+        kept("a dropped stash");
 
         session
             .exclusive_no_files(id, "Ignore new files", |open, _| {

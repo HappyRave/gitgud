@@ -144,7 +144,7 @@ impl Session {
         proposal_ids: &[String],
         reason: Option<&str>,
     ) -> Result<Opened, Error> {
-        let rejected = self.exclusive(id, "Reject proposals", |open, git| {
+        let rejected = self.exclusive_no_files(id, "Reject proposals", |open, git| {
             proposal_ids.iter().try_for_each(|proposal_id| {
                 proposals::reject_proposal(&open.repo, git, proposal_id, reason).map(drop)
             })

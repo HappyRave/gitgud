@@ -1,5 +1,7 @@
 use std::path::PathBuf;
 
+use yaml_rust2::YamlLoader;
+
 use super::walk::REFERENCING;
 use crate::paths::extension_lower;
 use crate::paths::read_present;
@@ -36,11 +38,7 @@ pub(super) fn open_scenes_file(repo: &Repo) -> Option<PathBuf> {
 
 /// The scenes enabled in `ProjectSettings/EditorBuildSettings.asset`, as repo paths.
 pub(super) fn build_scenes(repo: &Repo, prefix: &str) -> Result<Vec<String>, Error> {
-    let text = project_text(repo, "ProjectSettings/EditorBuildSettings.asset")?;
-    let body = strip_unity_doc_header(&text);
-    let Ok(loader) = crate::yaml_load::load_yaml(body) else {
-        return Ok(Vec::new());
-    };
+    let loader = project_yaml(repo, "ProjectSettings/EditorBuildSettings.asset")?;
     let mut out = Vec::new();
     for doc in loader.documents() {
         let Some(entries) = doc["EditorBuildSettings"]["m_Scenes"].as_vec() else {
@@ -62,10 +60,7 @@ pub(super) fn build_scenes(repo: &Repo, prefix: &str) -> Result<Vec<String>, Err
 
 /// The scenes Unity has open, as repo paths.
 pub(super) fn open_scenes(repo: &Repo, prefix: &str) -> Result<Vec<String>, Error> {
-    let text = project_text(repo, OPEN_SCENES)?;
-    let Ok(loader) = crate::yaml_load::load_yaml(strip_unity_doc_header(&text)) else {
-        return Ok(Vec::new());
-    };
+    let loader = project_yaml(repo, OPEN_SCENES)?;
     let mut out = Vec::new();
     for doc in loader.documents() {
         let Some(entries) = doc["sceneSetups"].as_vec() else {
@@ -89,13 +84,16 @@ fn strip_unity_doc_header(text: &str) -> &str {
         .map_or(text, |raw| &text[raw.body_range])
 }
 
-/// A file of the Unity project as text, empty when there is none.
-fn project_text(repo: &Repo, path: &str) -> Result<String, Error> {
-    let Some(project) = find_unity_root(repo.root()) else {
-        return Ok(String::new());
+/// A YAML file of the Unity project, empty when there is none. One that can't be read (in
+/// conflict, say) is an error: with no scenes known, a plan would free the files they use.
+fn project_yaml(repo: &Repo, path: &str) -> Result<YamlLoader, Error> {
+    let bytes = match find_unity_root(repo.root()) {
+        Some(project) => read_present(&project.join(path))?.unwrap_or_default(),
+        None => Vec::new(),
     };
-    let bytes = read_present(&project.join(path))?.unwrap_or_default();
-    Ok(String::from_utf8_lossy(&bytes).into_owned())
+    let text = String::from_utf8_lossy(&bytes);
+    crate::yaml_load::load_yaml(strip_unity_doc_header(&text))
+        .map_err(|e| Error::Read(format!("{path}: {e}")))
 }
 
 /// The tracked paths a plan reads references from or offers to follow.

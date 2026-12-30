@@ -32,10 +32,10 @@
     }
   });
   $effect(() => {
-    void rowBlocks.length;
+    const count = rowBlocks.length;
     const at = current ? rows.findIndex((r) => r.kind === "file" && r.item.entry.path === current) : -1;
     untrack(() => {
-      shown.reset();
+      shown.trim(count);
       shown.draw(Math.floor(at / BLOCK));
     });
   });

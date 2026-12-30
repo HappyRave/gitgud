@@ -175,9 +175,8 @@ export class PropertyTable {
     this.picks.set(row.id, choice);
     if (row.source === "clash") {
       const at = this.rows.indexOf(row);
-      const next =
-        this.rows.find((r, i) => i > at && r.source === "clash" && !this.picks.has(r.id)) ??
-        this.rows.find((r) => r.source === "clash" && !this.picks.has(r.id));
+      const open = (r: MergeRow) => r.source === "clash" && matches(r, this.filter) && !this.picks.has(r.id);
+      const next = this.rows.find((r, i) => i > at && open(r)) ?? this.rows.find(open);
       if (next) {
         if (!this.#navigable.includes(next)) {
           this.#clashLimit += CLASH_STEP;

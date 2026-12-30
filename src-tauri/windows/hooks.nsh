@@ -19,8 +19,8 @@
   ClearErrors
   Rename "$INSTDIR\gitgud-cli.exe" "$INSTDIR\gitgud-cli.exe.old$0"
   IfErrors 0 _gg_pre_renamed
+  MessageBox MB_RETRYCANCEL|MB_ICONSTOP "Could not replace gitgud-cli.exe while updating. Close any running gitgud-cli processes and retry." /SD IDCANCEL IDRETRY _gg_pre_rename
   Pop $0
-  MessageBox MB_OK|MB_ICONSTOP "Could not replace gitgud-cli.exe while updating. Close any running gitgud-cli processes and retry."
   Abort
   _gg_pre_renamed:
   Pop $0

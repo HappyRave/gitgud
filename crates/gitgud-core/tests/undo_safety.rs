@@ -1,6 +1,7 @@
 //! What an action overwrites, Ctrl+Z brings back.
 
 use gitgud_core::oplog::OpLog;
+use gitgud_core::ops::ResetMode;
 use gitgud_core::rebase::RebaseStep;
 use gitgud_core::sequencer::SequencerStep;
 use gitgud_core::session::Session;
@@ -269,6 +270,22 @@ fn undoes_a_rename_into_a_folder_of_the_same_name_and_back() {
     assert_eq!(repo.git(&["branch", "--show-current"]).trim(), "feature");
     session.redo(id).unwrap();
     assert_eq!(repo.git(&["branch", "--show-current"]).trim(), "feature/x");
+}
+
+#[test]
+fn undoing_a_reset_puts_a_file_back_where_a_folder_took_its_place() {
+    let repo = TestRepo::init();
+    repo.write("foo/deep/x.txt", "x\n").commit_all("folder");
+    repo.git(&["rm", "-rq", "foo"]);
+    repo.write("foo", "file\n").commit_all("file");
+    let (session, id) = open(&repo);
+
+    repo.write("foo", "my edit\n");
+    session.reset(id, "HEAD~1", ResetMode::Hard).unwrap();
+    session.undo(id).unwrap();
+    assert_eq!(read(&repo, "foo").unwrap(), "my edit\n");
+    session.redo(id).unwrap();
+    assert_eq!(read(&repo, "foo/deep/x.txt").unwrap(), "x\n");
 }
 
 #[test]

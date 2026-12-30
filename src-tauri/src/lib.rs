@@ -286,7 +286,7 @@ fn app_with_library<R: Runtime>(builder: Builder<R>, library: Option<LibraryStor
                 .map(str::to_owned);
             let body = request.into_body();
             let arrived = std::time::Instant::now();
-            let route_uri = uri.clone();
+            let (route_uri, asker) = (uri.clone(), origin.clone());
             let responder = std::sync::Arc::new(std::sync::Mutex::new(Some(responder)));
             let worker_responder = responder.clone();
             if !protocol_pool.spawn_for(&route_uri, move || {
@@ -303,7 +303,7 @@ fn app_with_library<R: Runtime>(builder: Builder<R>, library: Option<LibraryStor
                 }
             }) && let Some(r) = gitgud_core::sync::lock(&responder).take()
             {
-                r.respond(protocol::service_unavailable());
+                r.respond(protocol::service_unavailable(asker.as_deref()));
             }
         })
         .invoke_handler(specta_builder::<R>().invoke_handler())

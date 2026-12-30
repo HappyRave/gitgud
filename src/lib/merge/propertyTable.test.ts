@@ -38,6 +38,15 @@ describe("PropertyTable", () => {
     expect(table.kept).toEqual({ yours: 1, theirs: 2, edited: 0 });
   });
 
+  it("stays on the rows the filter shows when it goes to the next clash", async () => {
+    const { table } = await setup([clash("a", { kind: "object" }), clash("b"), clash("c", { kind: "object" })]);
+    table.filter = "objects";
+    table.choose(table.rows[0], "yours");
+    expect(table.current?.id).toBe("c");
+    table.choose(table.rows[2], "yours");
+    expect(table.current?.id).toBe("c");
+  });
+
   it("keeps a typed value when left, and only closes an untouched box", async () => {
     const { table } = await setup([taken("c")]);
     table.startEdit(table.rows[0]);

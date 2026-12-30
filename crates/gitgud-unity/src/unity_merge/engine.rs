@@ -170,7 +170,11 @@ impl<'a> Engine<'a> {
                         (PickChoice::Custom, Some(v))
                             if row.editable && !v.contains(['\n', '\r']) =>
                         {
-                            Some(Decision::Custom(super::yaml_scalar(v)))
+                            let over_flow = [&row.yours, &row.theirs]
+                                .into_iter()
+                                .flatten()
+                                .any(|side| side.starts_with(['[', '{']));
+                            Some(Decision::Custom(super::yaml_scalar(v, over_flow)))
                         }
                         (PickChoice::Custom, _) => {
                             if first_err.is_none() {
@@ -431,11 +435,10 @@ impl<'a> Engine<'a> {
             Decision::Yours => o.cloned(),
             Decision::Theirs => t.cloned(),
             Decision::Custom(v) => {
-                if v.is_empty() {
-                    Some(Val::line(""))
-                } else {
-                    Some(Val::line(format!(" {v}")))
-                }
+                // After `key:` comes a space; a list item is written right after its `- `.
+                let item = at.path.ends_with(']');
+                let lead = if v.is_empty() || item { "" } else { " " };
+                Some(Val::line(format!("{lead}{v}")))
             }
         }
     }

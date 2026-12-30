@@ -6,7 +6,7 @@ use serde::Serialize;
 use crate::repo::Repo;
 use crate::unity_scan::{is_unity_yaml_path, parse_doc_header};
 use crate::unity_yaml::{GuidIndex, repo_guid_index};
-use crate::yaml_text::parse_inline_ref;
+use crate::yaml_text::{parse_inline_ref, still_open};
 
 const BUILTIN_GUIDS: [&str; 3] = [
     "00000000000000000000000000000000",
@@ -70,13 +70,18 @@ pub fn check_file_integrity(
     let mut open_quote: Option<char> = None;
     for raw in content.lines() {
         let line = raw.trim_end_matches('\r');
+        if line.starts_with("--- !u!") {
+            open_quote = None;
+            wrapped.clear();
+            continue;
+        }
         if let Some(q) = open_quote {
-            if !crate::yaml_text::still_open(line, q, true) {
+            if !still_open(line, q, true) {
                 open_quote = None;
             }
             continue;
         }
-        if line.starts_with("--- !u!") || line.trim_start().starts_with('#') {
+        if line.trim_start().starts_with('#') {
             wrapped.clear();
             continue;
         }
@@ -175,39 +180,16 @@ fn hierarchy_problems(content: &str) -> Vec<(String, String)> {
     problems
 }
 
-/// If `line` opens a quoted YAML scalar that does not close on the same line, returns its quote.
+/// The quote of the value `line` starts and doesn't end, if it's quoted: one further in
+/// (`Player's Hat`) is only text.
 fn opened_multiline_quote(line: &str) -> Option<char> {
-    let mut in_single = false;
-    let mut in_double = false;
-    let mut chars = line.chars().peekable();
-    while let Some(ch) = chars.next() {
-        if in_double {
-            if ch == '\\' {
-                chars.next();
-            } else if ch == '"' {
-                in_double = false;
-            }
-        } else if in_single {
-            if ch == '\'' {
-                if chars.peek() == Some(&'\'') {
-                    chars.next();
-                } else {
-                    in_single = false;
-                }
-            }
-        } else if ch == '\'' {
-            in_single = true;
-        } else if ch == '"' {
-            in_double = true;
-        }
+    let mut item = line.trim_start();
+    while let Some(rest) = item.strip_prefix("- ") {
+        item = rest.trim_start();
     }
-    if in_double {
-        Some('"')
-    } else if in_single {
-        Some('\'')
-    } else {
-        None
-    }
+    let value = item.split_once(": ").map_or(item, |(_, v)| v.trim_start());
+    let quote = value.chars().next().filter(|c| matches!(c, '\'' | '"'))?;
+    still_open(&value[1..], quote, true).then_some(quote)
 }
 
 /// The `{fileID: …, guid: …}` references written on `line`, outside quoted strings, and
@@ -323,6 +305,26 @@ MonoBehaviour:
         let issues = check_file_integrity("a.asset", yaml, &GuidIndex::default());
         assert_eq!(issues.len(), 1, "{issues:?}");
         assert_eq!(issues[0].kind, IntegrityKind::MissingFileId);
+    }
+
+    #[test]
+    fn a_quote_inside_a_plain_name_hides_nothing_after_it() {
+        for name in ["Player's Hat", "5\" Gun", "- 'Tis: Bob's"] {
+            let yaml = format!(
+                "--- !u!114 &1\nMonoBehaviour:\n  m_Name: {name}\n  m_Ref: {{fileID: 77}}\n"
+            );
+            let issues = check_file_integrity("a.asset", &yaml, &GuidIndex::default());
+            assert_eq!(issues.len(), 1, "{name}: {issues:?}");
+        }
+    }
+
+    #[test]
+    fn a_reference_written_in_a_quoted_text_over_several_lines_is_not_one() {
+        let yaml = "--- !u!114 &1\nMonoBehaviour:\n  m_Text: 'it''s\n\n    {fileID: 77}'\n  \
+                    m_List:\n  - \"one\n    {fileID: 78}\"\n  m_Ref: {fileID: 79}\n";
+        let issues = check_file_integrity("a.asset", yaml, &GuidIndex::default());
+        let ids: Vec<_> = issues.iter().filter_map(|i| i.file_id.as_deref()).collect();
+        assert_eq!(ids, ["79"]);
     }
 
     #[test]

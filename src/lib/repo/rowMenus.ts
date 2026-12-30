@@ -145,8 +145,8 @@ export function workingMenu(menus: RepoMenus, status: Status): MenuContent {
     items: grouped(
       [
         { label: "Commit…", why: none, run: nav.goToCommit },
-        { label: "Stage everything", why: none ?? menus.blocked ?? (allStaged ? "already staged" : null), run: actions.stageEverything },
-        { label: "Stash…", why: none ?? menus.blocked ?? (commands.can.stash ? null : "a history plan is open"), run: commands.runStash },
+        { label: "Stage everything", why: none ?? menus.conflicted ?? (allStaged ? "already staged" : null), run: actions.stageEverything },
+        { label: "Stash…", why: none ?? menus.conflicted ?? (commands.can.stash ? null : "a history plan is open"), run: commands.runStash },
       ],
       head.kind === "unborn" ? [] : [{ label: "Compare with HEAD", why: none, run: () => nav.compareWithHead() }],
     ),

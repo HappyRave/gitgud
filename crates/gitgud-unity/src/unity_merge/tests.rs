@@ -162,6 +162,31 @@ fn a_typed_value_is_written_as_unity_reads_it() {
     assert_eq!(typed("'already quoted'"), "m_Name: 'already quoted'");
     assert_eq!(typed("-1.5"), "m_Name: -1.5");
     assert_eq!(typed("Pier C"), "m_Name: Pier C");
+    assert_eq!(typed("[Boss #1]"), "m_Name: '[Boss #1]'");
+    assert_eq!(typed("[Managers]"), "m_Name: '[Managers]'");
+    assert_eq!(typed("{0}"), "m_Name: '{0}'");
+    assert_eq!(typed("{fileID: 1 #}"), "m_Name: '{fileID: 1 #}'");
+}
+
+#[test]
+fn a_typed_list_replaces_a_list_and_a_typed_item_keeps_its_dash() {
+    let file = |list: &str, item: &str| {
+        format!("--- !u!114 &1\nMonoBehaviour:\n  m_Inline: {list}\n  m_Lines:\n  - {item}\n")
+    };
+    let custom = |id: &str, value: &str| RowPick {
+        id: id.into(),
+        choice: PickChoice::Custom,
+        value: Some(value.into()),
+    };
+    let picks = [
+        custom("1/m_Inline", "[1, 4]"),
+        custom("1/m_Lines[0]", "typed"),
+    ];
+    let (base, ours, theirs) = (file("[1]", "a"), file("[1, 2]", "b"), file("[1, 3]", "c"));
+    assert_eq!(
+        merged(&base, &ours, &theirs, &picks).text,
+        file("[1, 4]", "typed")
+    );
 }
 
 #[test]
@@ -659,12 +684,10 @@ fn custom_edits_keep_spaces_flow_values_and_empty_seq_maps_valid() {
     assert!(text.contains("m_Name: Hero\n"), "{text}");
     assert!(text.contains("m_Ref: {fileID: 9}\n"), "{text}");
     assert!(text.contains("- {}\n"), "{text}");
-    assert_eq!(super::yaml_scalar("[]"), "[]");
-    assert_eq!(
-        super::yaml_scalar("{fileID: 10, guid: abc, type: 3}"),
-        "{fileID: 10, guid: abc, type: 3}"
-    );
-    assert_eq!(super::yaml_scalar("{unbalanced"), "'{unbalanced'");
+    for flow in ["[]", "{}", "{fileID: 10, guid: abc, type: 3}"] {
+        assert_eq!(super::yaml_scalar(flow, false), flow);
+    }
+    assert_eq!(super::yaml_scalar("{unbalanced", true), "'{unbalanced'");
 }
 
 /// Round-trips every Unity YAML file under `GITGUD_UNITY_CORPUS` (a Unity project).

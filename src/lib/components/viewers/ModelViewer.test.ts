@@ -3,6 +3,7 @@ import { createRawSnippet } from "svelte";
 import { BoxGeometry, Group, Mesh, MeshStandardMaterial } from "three";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Failure } from "$lib/failure";
+import { modelCache } from "$lib/model/cache";
 import { compare } from "$lib/model/compare";
 import type { LoadedModel } from "$lib/model/load";
 import type { ModelSide, Opened } from "$lib/model/open";
@@ -53,7 +54,7 @@ class FakeStage {
   setDimUnchanged(d: boolean) {
     this.dim = d;
   }
-  setActive() {}
+  setActive(_on: boolean) {}
   invalidate() {}
   resize() {}
   pick() {}
@@ -102,6 +103,22 @@ describe("ModelViewer", () => {
     expect(await screen.findByText("On disk", {}, { timeout: 5000 })).toBeInTheDocument();
     // The first load was overtaken before it opened anything, so it opens nothing.
     expect(asked.sort()).toEqual(["Assets/Scenes/Big.unity HEAD", "Assets/Scenes/Big.unity On disk"]);
+  });
+
+  it("keeps the models it shows while the window is minimized", async () => {
+    opened.set("On disk", { model: boat(0, true), error: null });
+    const release = vi.fn();
+    vi.spyOn(modelCache, "retain").mockReturnValue(release);
+    const view = render(ModelViewer, { repoId: 1, path: "Assets/boat.fbx", after: DISK });
+    await waitFor(() => expect(stages).toHaveLength(1));
+    const active = vi.spyOn(stages[0], "setActive");
+
+    vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(active).toHaveBeenLastCalledWith(false);
+    expect(release).not.toHaveBeenCalled();
+    view.unmount();
+    expect(release).toHaveBeenCalledTimes(1);
   });
 
   it("lets a custom shader's base map be picked from its textures, and reloads with it", async () => {

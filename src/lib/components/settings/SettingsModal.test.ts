@@ -66,6 +66,26 @@ describe("SettingsModal", () => {
     expect(field).toHaveFocus();
   });
 
+  it("keeps the clicked section on the rail for as long as the scroll to it lasts", async () => {
+    vi.useFakeTimers();
+    mockCommands({ ...SETTINGS, config_get_identity: () => ({ userName: "Max", userEmail: "max@example.com" }) });
+    const { container } = render(SettingsModal, { onclose: vi.fn() });
+    // Without a layout every scroll is at the last section.
+    const first = container.querySelector(".rail-btn")!;
+    const scroller = container.querySelector(".sec")!.parentElement!;
+    await fireEvent.click(first);
+    for (let ms = 0; ms < 1500; ms += 100) {
+      await vi.advanceTimersByTimeAsync(100);
+      await fireEvent.scroll(scroller);
+    }
+    expect(first).toHaveClass("on");
+
+    // Nothing scrolls any more: the next scroll is the user's.
+    await vi.advanceTimersByTimeAsync(1000);
+    await fireEvent.scroll(scroller);
+    expect(first).not.toHaveClass("on");
+  });
+
   it("checks for updates on request and says when gitgud is up to date", async () => {
     const calls = mockCommands({
       ...SETTINGS,

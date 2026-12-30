@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from "svelte";
   import {
     conflictSides,
     lfsFetchObject,
@@ -77,10 +78,11 @@
       fetches.reset();
     }
     void repoProgress.activity("Loading conflict…", readSides);
-    return () => {
-      reads++;
-      fetches.reset();
-    };
+  });
+
+  onDestroy(() => {
+    reads++;
+    fetches.reset();
   });
 
   /** Reads both sides again; the previews and the offer follow only when one changed. */

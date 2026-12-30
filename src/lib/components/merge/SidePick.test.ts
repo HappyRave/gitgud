@@ -152,6 +152,27 @@ describe("SidePick", () => {
     expect(onpick).toHaveBeenCalledWith("theirs");
   });
 
+  it("a status read during a side's download keeps it shown as downloading, then says why it failed", async () => {
+    let fail = () => {};
+    const calls = mockCommands({
+      conflict_sides: () => ({
+        key: "1",
+        yours: { size: 2048, lfs: false, hydrated: true },
+        theirs: { size: 3072, lfs: true, oid: "bb".repeat(32), hydrated: false },
+      }),
+      lfs_fetch_object: () => new Promise((_, reject) => (fail = () => reject("offline"))),
+    });
+    const view = mountLive(SidePick, { repoId: 4, path: "Data/save.bin", revision: 1, yoursLabel: "main", theirsLabel: "feature/ui", onpick: vi.fn() });
+    await fireEvent.click(await screen.findByRole("button", { name: /Fetch LFS object/ }));
+    expect(await screen.findByRole("button", { name: /Fetching/ })).toBeDisabled();
+    view.props.revision = 2;
+    await waitFor(() => expect(calls.filter((c) => c.cmd === "conflict_sides")).toHaveLength(2));
+    expect(screen.getByRole("button", { name: /Fetching/ })).toBeDisabled();
+    fail();
+    expect(await screen.findByText(/offline/)).toBeInTheDocument();
+    view.destroy();
+  });
+
   const pickOf = (path: string, theirs: { size: number; lfs: boolean; hydrated: boolean } | null = { size: 3072, lfs: false, hydrated: true }) => {
     mockCommands({ conflict_sides: () => ({ key: "1", yours: { size: 2048, lfs: false, hydrated: true }, theirs }) });
     const onpick = vi.fn();

@@ -128,8 +128,18 @@
   let jumping = false;
   let jumpTimer: ReturnType<typeof setTimeout> | undefined;
 
+  /** Ends the jump once nothing has scrolled for a moment, should `scrollend` never come. */
+  function jumpOn() {
+    clearTimeout(jumpTimer);
+    jumpTimer = setTimeout(() => (jumping = false), reducedMotion() ? 50 : 600);
+  }
+
   function followScroll() {
-    if (jumping || !content) {
+    if (jumping) {
+      jumpOn();
+      return;
+    }
+    if (!content) {
       return;
     }
     const shown = [...content.querySelectorAll<HTMLElement>(".sec:not([hidden])")];
@@ -149,12 +159,8 @@
     }
     activeSection = id;
     jumping = true;
-    clearTimeout(jumpTimer);
     document.getElementById(id)?.scrollIntoView?.({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" });
-    jumpTimer = setTimeout(() => {
-      jumping = false;
-      jumpTimer = undefined;
-    }, reducedMotion() ? 50 : 600);
+    jumpOn();
   }
 
   function onkeydown(event: KeyboardEvent) {

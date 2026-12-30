@@ -19,7 +19,9 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 const MAX_CONCURRENT_TOOLS: usize = 16;
+/// How long a read may go on once the input closed; a tool that writes always finishes.
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
+const WRITING_TOOLS: [&str; 4] = ["propose", "withdraw", "locks_lock", "locks_unlock"];
 const PROTOCOL_V1: &str = "2024-11-05";
 const PROTOCOL_V2: &str = "2025-06-18";
 
@@ -72,10 +74,18 @@ impl Ctx {
     }
 }
 
+/// How many tools run, and how many of them write.
+#[derive(Default)]
+struct Running {
+    all: usize,
+    writing: usize,
+}
+
 struct WorkerGuard {
-    active: Arc<(Mutex<usize>, Condvar)>,
+    active: Arc<(Mutex<Running>, Condvar)>,
     in_flight: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
     key: Option<String>,
+    writes: bool,
 }
 
 impl Drop for WorkerGuard {
@@ -83,11 +93,10 @@ impl Drop for WorkerGuard {
         if let Some(key) = self.key.take() {
             lock(&self.in_flight).remove(&key);
         }
-        let mut count = lock(&self.active.0);
-        *count = count.saturating_sub(1);
-        if *count == 0 {
-            self.active.1.notify_all();
-        }
+        let mut running = lock(&self.active.0);
+        running.all -= 1;
+        running.writing -= usize::from(self.writes);
+        self.active.1.notify_all();
     }
 }
 
@@ -117,7 +126,7 @@ pub fn serve_stdio(repo_root: &Path) -> Result<(), String> {
     };
     let in_flight: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>> =
         Arc::new(Mutex::new(HashMap::new()));
-    let active_workers = Arc::new((Mutex::new(0usize), Condvar::new()));
+    let active_workers = Arc::new((Mutex::new(Running::default()), Condvar::new()));
     let shutdown = Arc::new(AtomicBool::new(false));
 
     for line in io::stdin().lock().split(b'\n') {
@@ -153,17 +162,21 @@ pub fn serve_stdio(repo_root: &Path) -> Result<(), String> {
             let Some(ref req_id) = req.id else {
                 continue;
             };
+            let writes = req.params["name"]
+                .as_str()
+                .is_some_and(|name| WRITING_TOOLS.contains(&name));
             {
-                let mut count = lock(&active_workers.0);
-                if *count >= MAX_CONCURRENT_TOOLS {
-                    drop(count);
+                let mut running = lock(&active_workers.0);
+                if running.all >= MAX_CONCURRENT_TOOLS {
+                    drop(running);
                     send(
                         &out,
                         &rpc_error(req_id.clone(), -32000, "Too many concurrent tool calls"),
                     )?;
                     continue;
                 }
-                *count += 1;
+                running.all += 1;
+                running.writing += usize::from(writes);
             }
             let cancel = Arc::new(AtomicBool::new(false));
             let key = Some({
@@ -175,6 +188,7 @@ pub fn serve_stdio(repo_root: &Path) -> Result<(), String> {
                 active: active_workers.clone(),
                 in_flight: in_flight.clone(),
                 key,
+                writes,
             };
             let (ctx, out, shutdown) = (ctx.clone(), out.clone(), shutdown.clone());
             std::thread::spawn(move || {
@@ -195,12 +209,9 @@ pub fn serve_stdio(repo_root: &Path) -> Result<(), String> {
     for flag in lock(&in_flight).values() {
         flag.store(true, Ordering::Release);
     }
-    let remaining = lock(&active_workers.0);
-    if *remaining > 0 {
-        let _ = active_workers
-            .1
-            .wait_timeout_while(remaining, SHUTDOWN_GRACE, |c| *c > 0);
-    }
+    let (running, changed) = &*active_workers;
+    drop(changed.wait_timeout_while(lock(running), SHUTDOWN_GRACE, |r| r.all > 0));
+    drop(changed.wait_while(lock(running), |r| r.writing > 0));
     Ok(())
 }
 

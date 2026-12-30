@@ -1,5 +1,5 @@
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use super::lfs_usage::oplog_only_lfs_bytes;
 use super::pending::{PENDING, load_pending};
@@ -8,7 +8,7 @@ use crate::cli::GitCli;
 use crate::clock::now_secs;
 use crate::paths::folder_key;
 use crate::repo::{Error, Repo, read_err};
-use crate::snapshot::Snapshots;
+use crate::snapshot::{Snapshots, pinned_trees, snapshot_ref_for_dir};
 
 /// Entries are kept for at least this long...
 pub const KEEP_SECONDS: i64 = 30 * 24 * 60 * 60;
@@ -154,11 +154,35 @@ pub(super) fn kept_snapshot_trees(entries: &[Entry]) -> Vec<String> {
 
 pub(super) fn kept_for_sync(repo: &Repo, entries: &[Entry]) -> Result<Vec<String>, Error> {
     let gix_repo = repo.gix();
-    if folder_key(gix_repo.common_dir()) == folder_key(gix_repo.git_dir()) {
-        all_kept_snapshot_trees(repo, entries)
-    } else {
-        Ok(kept_snapshot_trees(entries))
+    let common_dir = gix_repo.common_dir();
+    let mut kept = kept_snapshot_trees(entries);
+    if folder_key(common_dir) == folder_key(gix_repo.git_dir()) {
+        // A linked worktree's own ref may lack some: an older gitgud pinned them to the shared one.
+        for dir in other_linked_git_dirs(repo)? {
+            let trees = snapshot_trees_in_log(&dir)?;
+            if !trees.is_empty() {
+                let own = pinned_trees(&gix_repo, &snapshot_ref_for_dir(common_dir, &dir))?;
+                kept.extend(trees.into_iter().filter(|tree| !own.contains(tree)));
+            }
+        }
     }
+    Ok(kept)
+}
+
+/// The git folders of the linked worktrees, `repo`'s own left out.
+fn other_linked_git_dirs(repo: &Repo) -> Result<Vec<PathBuf>, Error> {
+    let own = folder_key(repo.gix().git_dir());
+    let worktrees = repo.gix().common_dir().join("worktrees");
+    let mut dirs = Vec::new();
+    if worktrees.is_dir() {
+        for entry in std::fs::read_dir(&worktrees).map_err(read_err)? {
+            let dir = entry.map_err(read_err)?.path();
+            if dir.is_dir() && folder_key(&dir) != own {
+                dirs.push(dir);
+            }
+        }
+    }
+    Ok(dirs)
 }
 
 pub(super) fn all_kept_snapshot_trees(
@@ -166,29 +190,13 @@ pub(super) fn all_kept_snapshot_trees(
     entries: &[Entry],
 ) -> Result<Vec<String>, Error> {
     let gix_repo = repo.gix();
-    let current_git_dir = folder_key(gix_repo.git_dir());
     let mut all_kept = kept_snapshot_trees(entries);
     let common_dir = gix_repo.common_dir();
-    if folder_key(common_dir) != current_git_dir {
+    if folder_key(common_dir) != folder_key(gix_repo.git_dir()) {
         all_kept.extend(snapshot_trees_in_log(common_dir)?);
     }
-    let worktrees_dir = common_dir.join("worktrees");
-    if worktrees_dir.is_dir() {
-        for entry in std::fs::read_dir(&worktrees_dir).map_err(read_err)? {
-            let entry = entry.map_err(read_err)?;
-            let dir = entry.path();
-            if dir.is_dir() && folder_key(&dir) != current_git_dir {
-                let wt_ref = crate::snapshot::snapshot_ref_for_dir(common_dir, &dir);
-                if gix_repo
-                    .try_find_reference(wt_ref.as_str())
-                    .map_err(read_err)?
-                    .is_some()
-                {
-                    continue;
-                }
-                all_kept.extend(snapshot_trees_in_log(&dir)?);
-            }
-        }
+    for dir in other_linked_git_dirs(repo)? {
+        all_kept.extend(snapshot_trees_in_log(&dir)?);
     }
     Ok(all_kept)
 }

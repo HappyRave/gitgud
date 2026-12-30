@@ -136,7 +136,7 @@ impl Session {
     /// # Errors
     /// See [`Repo::stash_index`] and [`Repo::stash_drop`].
     pub fn stash_drop(&self, id: u32, stash: &str) -> Result<Opened, Error> {
-        self.write_with(id, "Drop stash", |open, git| {
+        self.write_refs_with(id, "Drop stash", |open, git| {
             let repo = &open.repo;
             let index = repo.stash_index(stash)?;
             let action = format!("Drop stash@{{{index}}}");

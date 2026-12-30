@@ -22,6 +22,14 @@ export class DrawnBlocks {
     this.drawn = new Set([0, 1]);
   }
 
+  /** Forgets the blocks past the end of a list that is now `count` blocks long. */
+  trim(count: number) {
+    const kept = [...this.drawn].filter((b) => b < Math.max(count, 2));
+    if (kept.length < this.drawn.size) {
+      this.drawn = new Set(kept);
+    }
+  }
+
   draw(block: number) {
     if (block >= 0 && !this.drawn.has(block)) {
       this.drawn = new Set([...this.drawn, block]);
