@@ -24,9 +24,9 @@ pub enum Version {
     Index,
     /// The file on disk, as is.
     Worktree,
-    /// Stage 2 of a conflicted path.
+    /// Stage 2 of a conflicted path; the index for any other.
     Yours,
-    /// Stage 3 of a conflicted path.
+    /// Stage 3 of a conflicted path; the index for any other.
     Theirs,
     /// A property merge's result before it's saved, the rest from the index.
     Draft,
@@ -201,7 +201,11 @@ impl Repo {
                 }
             }
             Version::Yours | Version::Theirs => {
-                let [_, yours, theirs] = self.stages(path)?;
+                let [_, yours, theirs] = match self.stages(path) {
+                    // It isn't conflicted: both sides have what the merge made of it.
+                    Err(Error::Refused(_)) => return self.versioned_file(path, &Version::Index),
+                    stages => stages?,
+                };
                 let picked = if matches!(version, Version::Yours) {
                     yours
                 } else {
@@ -293,6 +297,41 @@ fn has_negation_ignores(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_side_of_a_merge_has_the_files_that_merged_cleanly() {
+        let repo = crate::testing::TestRepo::init();
+        repo.write("both.txt", "base\n")
+            .write("gone.txt", "base\n")
+            .write("same.txt", "same\n")
+            .commit_all("base");
+        repo.git(&["checkout", "-q", "-b", "side"]);
+        repo.write("both.txt", "theirs\n")
+            .write("new.txt", "new\n")
+            .remove("gone.txt")
+            .commit_all("theirs");
+        repo.git(&["checkout", "-q", "main"]);
+        repo.write("both.txt", "yours\n")
+            .write("gone.txt", "yours\n")
+            .commit_all("yours");
+        assert!(!repo.git_ok(&["merge", "-q", "side"]), "it conflicts");
+        let r = crate::repo::open(repo.path()).unwrap();
+        let read = |path: &str, v: Version| match r.file_at(path, &v) {
+            Ok(bytes) => Some(String::from_utf8(bytes).unwrap()),
+            Err(Error::NotInVersion(_)) => None,
+            Err(e) => panic!("{path}: {e}"),
+        };
+        for (path, yours, theirs) in [
+            ("both.txt", Some("yours\n"), Some("theirs\n")),
+            ("gone.txt", Some("yours\n"), None),
+            ("same.txt", Some("same\n"), Some("same\n")),
+            ("new.txt", Some("new\n"), Some("new\n")),
+            ("none.txt", None, None),
+        ] {
+            assert_eq!(read(path, Version::Yours).as_deref(), yours, "{path}");
+            assert_eq!(read(path, Version::Theirs).as_deref(), theirs, "{path}");
+        }
+    }
 
     #[test]
     fn file_at_rejects_empty_path_and_escaping_symlinks() {

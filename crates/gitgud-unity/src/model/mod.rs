@@ -925,6 +925,55 @@ mod tests {
     }
 
     #[test]
+    fn both_sides_of_a_conflicted_prefab_draw_the_meshes_that_merged_cleanly() {
+        let mesh = "5555eeee000000000000000000000000";
+        let mat = "3333cccc000000000000000000000000";
+        let prefab = |name: &str| {
+            format!(
+                "%YAML 1.1\n--- !u!1 &1\nGameObject:\n  m_Name: {name}\n  m_Component:\n  - component: {{fileID: 2}}\n  - component: {{fileID: 3}}\n--- !u!4 &2\nTransform:\n  m_GameObject: {{fileID: 1}}\n  m_Father: {{fileID: 0}}\n--- !u!33 &3\nMeshFilter:\n  m_GameObject: {{fileID: 1}}\n  m_Mesh: {{fileID: 4300000, guid: {mesh}, type: 3}}\n"
+            )
+        };
+        let repo = TestRepo::init();
+        repo.write("Assets/boat.fbx", "fbx")
+            .write(
+                "Assets/boat.fbx.meta",
+                &format!(
+                    "guid: {mesh}\nexternalObjects:\n  second: {{fileID: 2100000, guid: {mat}, type: 2}}\n"
+                ),
+            )
+            .write("Assets/hull.mat", "--- !u!21 &2100000\nMaterial:\n")
+            .write("Assets/hull.mat.meta", &format!("guid: {mat}\n"))
+            .write("Assets/Boat.prefab", &prefab("Boat"))
+            .commit_all("base");
+        repo.git(&["checkout", "-q", "-b", "side"]);
+        repo.write("Assets/Boat.prefab", &prefab("Theirs"))
+            .commit_all("theirs");
+        repo.git(&["checkout", "-q", "main"]);
+        repo.write("Assets/Boat.prefab", &prefab("Yours"))
+            .commit_all("yours");
+        assert!(!repo.git_ok(&["merge", "-q", "side"]), "it conflicts");
+        let r = crate::repo::open(repo.path()).unwrap();
+        let git = GitCli::new(&crate::git::locate().unwrap());
+        for v in [Version::Yours, Version::Theirs] {
+            let info = model_info(&r, None, "Assets/Boat.prefab", &v).unwrap();
+            assert_eq!(
+                info.models.keys().collect::<Vec<_>>(),
+                ["Assets/boat.fbx"],
+                "{v:?}"
+            );
+            assert_eq!(
+                model_bytes(&r, None, "Assets/boat.fbx", &v, 0).unwrap(),
+                b"fbx"
+            );
+            assert_eq!(
+                material_users(&r, &git, "Assets/hull.mat", &v).unwrap(),
+                ["Assets/boat.fbx"],
+                "{v:?}"
+            );
+        }
+    }
+
+    #[test]
     fn finds_the_prefabs_and_models_that_use_a_material() {
         let guid = "3333cccc000000000000000000000000";
         let uses = format!("m_Materials:\n  - {{fileID: 2100000, guid: {guid}, type: 2}}\n");

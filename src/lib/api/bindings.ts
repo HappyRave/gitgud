@@ -2224,9 +2224,9 @@ export type Version =
 ({ parent: string }) & { commit?: never } | "head" | "index" | 
 /**  The file on disk, as is. */
 "worktree" | 
-/**  Stage 2 of a conflicted path. */
+/**  Stage 2 of a conflicted path; the index for any other. */
 "yours" | 
-/**  Stage 3 of a conflicted path. */
+/**  Stage 3 of a conflicted path; the index for any other. */
 "theirs" | 
 /**  A property merge's result before it's saved, the rest from the index. */
 "draft";
