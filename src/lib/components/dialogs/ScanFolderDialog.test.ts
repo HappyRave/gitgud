@@ -29,7 +29,7 @@ describe("ScanFolderDialog", () => {
     render(ScanFolderDialog, { scan: RESCAN, rescanOf: "VEX / Games", onadd, oncancel: () => {} });
 
     expect(screen.getByRole("dialog", { name: "Rescan VEX / Games" })).toBeInTheDocument();
-    const gone = screen.getByRole("list", { name: "Gone from disk" });
+    const gone = screen.getByRole("list", { name: "Missing on disk" });
     expect(within(gone).getAllByRole("checkbox").every((c) => (c as HTMLInputElement).checked)).toBe(true);
 
     await fireEvent.click(within(gone).getByRole("checkbox", { name: "Remove parked" }));
@@ -45,7 +45,7 @@ describe("ScanFolderDialog", () => {
       onadd,
       oncancel: () => {},
     });
-    expect(screen.getByText("Nothing new on disk here.")).toBeInTheDocument();
+    expect(screen.getByText("No new repositories found.")).toBeInTheDocument();
     await fireEvent.click(screen.getByRole("button", { name: "Remove 2 repos" }));
     expect(onadd).toHaveBeenCalledWith([], ["r-1", "r-2"]);
   });
@@ -53,7 +53,7 @@ describe("ScanFolderDialog", () => {
   it("a plain scan has no gone list", () => {
     render(ScanFolderDialog, { scan: { ...RESCAN, gone: [] }, onadd: () => {}, oncancel: () => {} });
     expect(screen.getByRole("dialog", { name: "Add repositories · scan C:/Work/Games" })).toBeInTheDocument();
-    expect(screen.queryByRole("list", { name: "Gone from disk" })).toBeNull();
+    expect(screen.queryByRole("list", { name: "Missing on disk" })).toBeNull();
     expect(screen.getByRole("button", { name: "Add 1 repo" })).toBeEnabled();
   });
 });

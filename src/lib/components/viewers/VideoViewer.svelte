@@ -227,8 +227,8 @@
     <PreviewCard
       {repoId}
       {path}
-      title="{unplayable} can't play here"
-      lines={["gitgud's webview plays H.264, VP8 and VP9; HEVC and AV1 depend on this machine, ProRes never plays."]}
+      title="{unplayable} not supported"
+      lines={["Supported: H.264, VP8, VP9. HEVC and AV1 depend on installed codecs. ProRes is not supported."]}
       sides={[...(before ? [before] : []), after]}
     />
   {:else}

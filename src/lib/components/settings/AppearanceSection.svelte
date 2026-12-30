@@ -23,7 +23,7 @@
       <option value="dark">Dark</option>
     </select>
   </label>
-  <label title="Ctrl+= and Ctrl+- step through these, Ctrl+0 goes back to 100 %">
+  <label title="Ctrl+= larger, Ctrl+- smaller, Ctrl+0 reset">
     <span>Text size</span>
     <select value={prefs.textSize} onchange={(e) => setTextSize(Number(e.currentTarget.value))}>
       {#each TEXT_SIZES as s (s)}<option value={s}>{s} %</option>{/each}

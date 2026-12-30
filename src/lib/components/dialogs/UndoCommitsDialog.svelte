@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import type { Reversion } from "$lib/api";
+  import { plural } from "$lib/text";
   import Dialog from "$lib/components/chrome/Dialog.svelte";
 
   let {
@@ -27,8 +28,8 @@
   });
 </script>
 
-<Dialog title="This commit undoes {reversions.length === 1 ? 'an earlier commit' : `${reversions.length} earlier commits`}" width={520} {oncancel}>
-  <p class="flag">It takes back what was done to {files === 1 ? "this file" : `these ${files} files`} in:</p>
+<Dialog title="Commit reverts {plural(reversions.length, 'earlier commit')}" width={520} {oncancel}>
+  <p class="flag">The staged content of {plural(files, "file")} reverts changes from:</p>
   <ul class="commits">
     {#each reversions as r (r.commit)}
       <li>
@@ -40,7 +41,6 @@
     {/each}
   </ul>
   {#snippet footer()}
-    <span class="ab">Unless you mean to, cancel and check {files === 1 ? "this file" : "these files"}</span>
     <span class="sp"></span>
     <button bind:this={cancelButton} onclick={oncancel}><span class="run">Cancel <span class="k">Esc</span></span></button>
     <button class="pri bad" disabled={busy} onclick={onconfirm}>{amend ? "Amend anyway" : "Commit anyway"}</button>

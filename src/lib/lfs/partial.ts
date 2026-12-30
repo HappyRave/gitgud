@@ -5,18 +5,18 @@ import { byName } from "$lib/tree";
 /** R18's five colours, in the order they stack in a gauge. */
 export const PARTS: Part[] = ["scenes", "always", "kept", "shapes", "cloud"];
 export const PART_LABEL: Record<Part, string> = {
-  scenes: "Your scenes",
-  always: "Always needed",
+  scenes: "Followed scenes",
+  always: "Required by Unity",
   kept: "Kept",
-  shapes: "Shapes of every model",
-  cloud: "In the cloud",
+  shapes: "Model meshes",
+  cloud: "Not downloaded",
 };
 export const PART_ABOUT: Record<Part, string> = {
-  scenes: "What the scenes you work on use: Build Settings, scenes you added, scenes you edited.",
-  always: "What Unity loads anyway: code, DLLs, Resources, Editor, everything outside Assets/.",
-  kept: "Packs, folders and files you chose to have whole, and what you changed yourself.",
-  shapes: "Every model's mesh, so every prop shows in Unity.",
-  cloud: "Not downloaded; comes down when a scene you work on uses it.",
+  scenes: "Files used by build scenes, added scenes and edited scenes.",
+  always: "Files Unity always loads: code, DLLs, Resources, Editor, everything outside Assets/.",
+  kept: "Packs, folders and files kept in full, and locally modified files.",
+  shapes: "Meshes of all models.",
+  cloud: "Downloaded when a followed scene requires it.",
 };
 export const LEVELS: Level[] = ["lean", "auto", "all"];
 export const LEVEL_LABEL: Record<Level, string> = { lean: "Lean", auto: "Auto", all: "All" };
@@ -119,10 +119,10 @@ export function donut(plan: LfsPlan, cloudColor: string): string {
   return `conic-gradient(${stops.join(", ")})`;
 }
 
-/** Names joined as people write them: "A", "A and B", "A, B and 2 more". */
+/** Names joined, the first two at most: "A", "A, B", "A, B and 2 more". */
 export function names(list: string[]): string {
   if (list.length <= 2) {
-    return list.join(" and ");
+    return list.join(", ");
   }
   return `${list[0]}, ${list[1]} and ${list.length - 2} more`;
 }
@@ -131,21 +131,19 @@ export function names(list: string[]): string {
 export function why(pack: Pack, fmt: (bytes: number) => string): string {
   const out: string[] = [];
   if (pack.usedBy.length) {
-    const users = pack.usedBy.map(shortScene);
-    out.push(`${names(users)} ${users.length === 1 ? "uses" : "use"} ${fmt(pack.parts.scenes.bytes)} of it`);
+    out.push(`${fmt(pack.parts.scenes.bytes)} used by ${names(pack.usedBy.map(shortScene))}`);
   }
   if (pack.parts.always.bytes) {
-    out.push(`Unity loads ${fmt(pack.parts.always.bytes)} anyway`);
+    out.push(`${fmt(pack.parts.always.bytes)} required by Unity`);
   }
   if (pack.level === "all") {
-    out.push("kept whole");
+    out.push("kept in full");
   }
   if (!out.length) {
-    const nothing = pack.sandbox ? "Nothing you follow uses it" : "Nothing uses it yet";
-    return pack.parts.shapes.bytes ? `${nothing} · its shapes are ${fmt(pack.parts.shapes.bytes)}` : nothing;
+    out.push(pack.sandbox ? "not used by followed scenes" : "not used");
   }
   if (pack.parts.shapes.bytes) {
-    out.push(`shapes ${fmt(pack.parts.shapes.bytes)}`);
+    out.push(`meshes ${fmt(pack.parts.shapes.bytes)}`);
   }
   const line = out.join(" · ");
   return line[0].toUpperCase() + line.slice(1);
@@ -164,14 +162,14 @@ export function levelHint(pack: Pack, fmt: (bytes: number) => string): string {
     }
     return cloud ? `+${fmt(cloud)} for All` : "";
   }
-  return pack.freeable.bytes ? "" : "kept whole";
+  return pack.freeable.bytes ? "" : "kept in full";
 }
 
 export type Filter = "all" | "partly" | "cloud" | "kept" | "new";
 export const FILTER_LABEL: Record<Filter, string> = {
   all: "All",
   partly: "Partly here",
-  cloud: "In the cloud",
+  cloud: "Not downloaded",
   kept: "Kept",
   new: "New",
 };

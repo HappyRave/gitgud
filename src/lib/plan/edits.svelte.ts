@@ -129,7 +129,7 @@ export class HistoryEdits {
         summary: describe(run.rows),
         pushed: plan.pushed,
       };
-      s.notice = `Rebased ${plan.branch} · Ctrl+Z undoes it`;
+      s.notice = `Rebased ${plan.branch} · Ctrl+Z to undo`;
     }
   }
 
@@ -162,7 +162,7 @@ export class HistoryEdits {
       const branch = this.#hooks.currentBranch();
       const ok = await this.#session.write(
         (id) => quickEdit(id, row.id, edit),
-        `${done} · Ctrl+Z undoes it`,
+        `${done} · Ctrl+Z to undo`,
         edit === "fixup" ? `Folding "${row.subject}" into its parent…` : `Dropping "${row.subject}"…`,
       );
       if (ok && !this.#session.rebasing) {
@@ -197,7 +197,7 @@ export class HistoryEdits {
         return;
       }
       const branch = this.#hooks.currentBranch();
-      if (await s.write((id) => rewordTip(id, target, subject), "Reworded · Ctrl+Z undoes it", "Rewording…")) {
+      if (await s.write((id) => rewordTip(id, target, subject), "Reworded · Ctrl+Z to undo", "Rewording…")) {
         this.#quickDone(branch, 1, 1, `Reworded "${detail.subject}" → "${subject}"`);
       }
     } catch (err) {

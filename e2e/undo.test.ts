@@ -162,19 +162,19 @@ test("resetting forward warns, then the stale files are flagged with the commit 
 
   const reset = await openReset();
   await reset.getByRole("radio", { name: /Mixed/ }).check();
-  await reset.getByText(/would undo that commit/).waitFor();
+  await reset.getByText(/committing them would revert 1 commit/).waitFor();
   await reset.getByRole("button", { name: "Reset (mixed)" }).click();
   await page.getByRole("status").filter({ hasText: "Reset (mixed) to" }).waitFor({ timeout: 10_000 });
   await page.keyboard.press("Control+1");
   await page.getByRole("button", { name: "Stage all (Changes)" }).click({ timeout: 10_000 });
-  const notice = page.getByRole("status", { name: "Going back to an older version" });
-  await notice.filter({ hasText: 'a.txt undoes' }).filter({ hasText: "teammate tweak" }).waitFor({ timeout: 10_000 });
+  const notice = page.getByRole("status", { name: "Reverts earlier commit" });
+  await notice.filter({ hasText: 'a.txt reverts' }).filter({ hasText: "teammate tweak" }).waitFor({ timeout: 10_000 });
   await page.screenshot({ path: join(import.meta.dirname, "out", "older-version.png") });
 
   const message = page.getByRole("textbox", { name: "Commit message" });
   await message.fill("my work");
   await page.getByRole("button", { name: "Commit 1 file" }).click();
-  const held = page.getByRole("dialog", { name: "This commit undoes an earlier commit" });
+  const held = page.getByRole("dialog", { name: "Commit reverts 1 earlier commit" });
   await held.filter({ hasText: "teammate tweak" }).filter({ hasText: "a.txt" }).waitFor({ timeout: 10_000 });
   await page.screenshot({ path: join(import.meta.dirname, "out", "undoes-commit.png") });
   await held.getByRole("button", { name: /Cancel/ }).click();

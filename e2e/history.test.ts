@@ -54,7 +54,7 @@ test("plan: fixup applied on open, reword, dashed preview over faded commits, St
   const { page, commits } = await open(t, repo);
 
   await planFrom(page, "Add camera rgiht");
-  await page.getByText("Planning a history edit of feature · nothing changes until Start", { exact: false }).waitFor();
+  await page.getByText("Editing history of feature · not applied", { exact: false }).waitFor();
   await row(page, "fixup! Engine").getByText('auto from "fixup!"', { exact: false }).waitFor();
   await page.getByText("Result: 3 commits → 2").waitFor(WAIT);
 
@@ -161,7 +161,7 @@ test("plan: a predicted conflict onto another branch; Show the conflict, Keep th
   await banner.getByText("step 1 of 2", { exact: false }).waitFor(WAIT);
   await page.getByText("Conflict 1 of 1").waitFor(WAIT);
 
-  await banner.getByRole("button", { name: "Abort, back to before" }).click();
+  await banner.getByRole("button", { name: "Abort rebase" }).click();
   await status(page, "Rebase aborted");
   assert.equal(repo.git("rev-parse", "feature").trim(), before);
 });
@@ -195,7 +195,7 @@ test("plan: an Edit step stops with the banner; staging and Continue amend the c
   await planFrom(page, "Add camera rgiht");
   await row(page, "Add camera rgiht").click();
   await page.keyboard.press("e");
-  await row(page, "Add camera rgiht").getByText("stops here so you can change the commit").waitFor();
+  await row(page, "Add camera rgiht").getByText("rebase pauses here").waitFor();
   await page.getByText("no conflicts predicted").waitFor(WAIT);
   await page.keyboard.press("Control+Enter");
 

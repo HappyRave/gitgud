@@ -52,7 +52,7 @@ describe("SshSection", () => {
     });
     render(SshSection, { activeRepoId: 1, onerror: (m: string | null) => m && expect.fail(m) });
 
-    expect(await screen.findByText(/Offers no key/)).toBeInTheDocument();
+    expect(await screen.findByText(/No matching key/)).toBeInTheDocument();
     await fireEvent.click(screen.getByRole("button", { name: "Test" }));
     expect(await screen.findByText(/Permission denied/)).toBeInTheDocument();
 
@@ -103,7 +103,7 @@ describe("SshSection", () => {
     expect(name.value).toBe("");
     expect(comment.value).toBe("");
     await fireEvent.click(screen.getByRole("button", { name: "Generate ed25519 key" }));
-    expect(await screen.findByText("Paste the public key in your host's settings:", { exact: false })).toBeInTheDocument();
+    expect(await screen.findByText("Add the public key to the host:", { exact: false })).toBeInTheDocument();
     expect(calls.find((c) => c.cmd === "ssh_generate")?.args).toEqual({ name: "id_ed25519", comment: "max@studio" });
     await waitFor(() => expect(name.placeholder).toBe("id_ed25519_2"));
   });

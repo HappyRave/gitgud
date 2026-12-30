@@ -232,7 +232,7 @@
 {/snippet}
 
 {#snippet keepPicture(which: "before" | "after")}
-  {@render keep(which === "before" ? "yours" : "theirs", which === "before" ? "1" : "2", "Keep this one")}
+  {@render keep(which === "before" ? "yours" : "theirs", which === "before" ? "1" : "2", "Keep this version")}
 {/snippet}
 
 <section class="pick" aria-label="Pick a side for {path}">
@@ -256,29 +256,27 @@
       {#if offerError}
         <span class="ferr" role="alert">{offerError}</span>
       {:else if !offer}
-        <span class="muted">Reading both versions to see if they can be merged by property…</span>
+        <span class="muted">Checking merge by property…</span>
       {:else if offer.kind === "ready"}
-        <b>Both versions are Unity text YAML: they can be merged property by property.</b>
+        <b>Unity YAML: merge by property available</b>
         <span class="counts">
           <span class="chip yours">{offer.yours} only {yoursLabel}</span>
           <span class="chip theirs">{offer.theirs} only {theirsLabel}</span>
-          <span class="chip clash">{plural(offer.clashes, "clash", "clashes")}</span>
+          <span class="chip clash">{plural(offer.clashes, "conflict")}</span>
           {#if offer.objects > 0}<span class="chip">{plural(offer.objects, "object")} added or deleted</span>{/if}
         </span>
         <span class="acts">
           <button type="button" class="pri" disabled={busy} onclick={onmergebyproperty}>
             <span class="run">Merge by property… <span class="k">M</span></span>
           </button>
-          <span class="muted">Opens the review. Nothing is written until you save.</span>
         </span>
       {:else if offer.kind === "needsFetch"}
         {@const total = offer.missing.reduce((n, m) => n + m.size, 0)}
-        <b>Merge by property needs {offer.missing.map((m) => (m.side === "base" ? "the common version" : m.side === "yours" ? yoursLabel : theirsLabel)).join(" and ")}, not downloaded from LFS yet.</b>
+        <b>Merge by property requires {offer.missing.map((m) => (m.side === "base" ? "the common version" : m.side === "yours" ? yoursLabel : theirsLabel)).join(" and ")} (LFS, not downloaded).</b>
         <span class="acts">
           <button type="button" class="pri" disabled={busy || fetchingOffer} onclick={() => offer?.kind === "needsFetch" && fetchForMerge(offer.missing)}>
             {fetchingOffer ? "Fetching…" : `Fetch ${offer.missing.length === 1 ? "it" : "them"} (${formatBytes(total)})`}
           </button>
-          <span class="muted">Then gitgud counts the changes.</span>
         </span>
       {:else}
         <span class="muted">Can't merge by property: {offer.reason}.</span>
@@ -315,7 +313,7 @@
               <b class="cut" title={card.label}>{card.label}</b>
               {@render about(card.info, card.side, card.delta)}
               <span class="sp"></span>
-              {@render keep(card.side, card.key, "Keep this one")}
+              {@render keep(card.side, card.key, "Keep this version")}
             </div>
           {/each}
         </div>
@@ -338,15 +336,15 @@
           <div class="cd {card.side}">
             <b>{card.label}</b>
             {@render about(card.info, card.side, card.delta)}
-            {@render keep(card.side, card.key, card.info ? "Keep this one" : "Keep it deleted")}
+            {@render keep(card.side, card.key, card.info ? "Keep this version" : "Keep deletion")}
           </div>
         {/each}
       </div>
     {/if}
     <p class="ab pad">
       {deletion
-        ? "One branch deleted the file while the other changed it: keep the changed file or the deletion."
-        : "Binary files can't be merged line by line. The side you keep is staged; Ctrl+Z undoes the pick."}
+        ? "Modified on one side, deleted on the other. Select which to keep."
+        : "Binary file: select one version. The selected version is staged."}
     </p>
   {/if}
 </section>

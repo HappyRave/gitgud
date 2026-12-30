@@ -1,0 +1,505 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gitgud wording audit</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+:root {
+  --bg: #f4f5f8; --panel: #fff; --line: #dde1e8; --fg: #18202c; --muted: #5a6577; --accent: #c2410c; --link: #0067a3;
+  --pick: #efe6ff; --pick-ink: #5b2fa6; --open: #fff1d6; --open-ink: #7d5200; --hi: #fde4df; --hi-ink: #a32f17; --ok: #14713d;
+  --display: "Space Grotesk", "Segoe UI", system-ui, sans-serif; --body: "Inter", "Segoe UI", system-ui, sans-serif; --mono: "JetBrains Mono", Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) { :root {
+  --bg: #10141b; --panel: #171d26; --line: #2b3440; --fg: #e4e8ef; --muted: #9aa4b4; --accent: #ff8a5c; --link: #6cc0f0;
+  --pick: #2c2141; --pick-ink: #cdb4ff; --open: #3a2d12; --open-ink: #f5c86a; --hi: #3d1f18; --hi-ink: #ff9d80; --ok: #7bd6a0; color-scheme: dark; } }
+* { box-sizing: border-box; }
+html { scroll-padding-top: 110px; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 14.5px/1.5 var(--body); }
+.wrap { max-width: 1520px; margin: 0 auto; padding: 32px max(20px, 2vw) 110px; }
+h1, h2, h3 { font-family: var(--display); letter-spacing: -.01em; text-wrap: balance; margin: 0; }
+h1 { font-size: clamp(28px, 4vw, 40px); line-height: 1.1; }
+h2 { font-size: 26px; }
+h3 { font-size: 16px; }
+p { margin: 0; max-width: 80ch; }
+a { color: var(--link); }
+code { font: .9em var(--mono); }
+.top { display: grid; gap: 12px; }
+.top p, .lead { color: var(--muted); }
+.top b { color: var(--fg); }
+.bar { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 10px 0; margin-top: 18px; background: var(--bg); border-bottom: 1px solid var(--line); }
+.bar a, .bar button { font: 500 12.5px var(--body); color: var(--fg); text-decoration: none; border: 1px solid var(--line); background: var(--panel); border-radius: 999px; padding: 4px 11px; cursor: pointer; }
+.bar a:hover, .bar button:hover { border-color: var(--fg); }
+.bar button[aria-pressed="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+.bar .sp { flex: 1; }
+.part { display: grid; gap: 12px; padding-top: 44px; }
+.f { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 16px 22px; align-items: start; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+.f.flat { display: block; }
+.f.wide { grid-template-columns: minmax(0, 1fr); }
+.f.wide .im { max-width: 1000px; }
+.shots { display: grid; gap: 8px; min-width: 0; }
+.none { font-size: 13px; color: var(--muted); border: 1px dashed var(--line); border-radius: 6px; padding: 12px; }
+.im { display: block; width: fit-content; max-width: 100%; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; cursor: zoom-in; line-height: 0; }
+.im img { max-width: 100%; height: auto; }
+.side { display: grid; gap: 10px; min-width: 0; }
+.side > header { display: flex; flex-wrap: wrap; gap: 4px 9px; align-items: baseline; }
+.id { font: 700 13px var(--mono); color: var(--accent); }
+.tag { font: 600 11px var(--mono); padding: 2px 7px; border-radius: 4px; white-space: nowrap; }
+.k-T { background: var(--hi); color: var(--hi-ink); }
+.k-V { background: var(--open); color: var(--open-ink); }
+.where { font: 12px var(--mono); color: var(--muted); overflow-wrap: anywhere; }
+.pairs { display: grid; gap: 8px; margin: 0; }
+.pair { display: grid; grid-template-columns: 66px minmax(0, 1fr); gap: 1px 10px; border-left: 2px solid var(--line); padding-left: 10px; }
+.pair dt { font-size: 12px; color: var(--muted); padding-top: 2px; }
+.pair dd { margin: 0; overflow-wrap: anywhere; white-space: pre-line; }
+.pair .now { color: var(--muted); }
+.pair .new { font-weight: 600; }
+.pair .gone { font-weight: 400; font-style: italic; color: var(--ok); }
+.note { font-size: 13px; background: var(--pick); color: var(--pick-ink); border-radius: 6px; padding: 6px 10px; max-width: none; }
+ol.q, ul.q { margin: 0; padding-left: 22px; display: grid; gap: 6px; max-width: 90ch; }
+dialog { padding: 0; border: 0; background: none; max-width: 98vw; max-height: 98vh; overflow: auto; }
+dialog::backdrop { background: rgb(0 0 0 / .72); }
+dialog img { display: block; cursor: zoom-out; max-width: 96vw; height: auto; }
+:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+[hidden] { display: none !important; }
+@media (max-width: 860px) { .f { grid-template-columns: minmax(0, 1fr); } .bar { position: static; } }
+</style>
+<div class="wrap">
+  <header class="top">
+    <h1>gitgud wording audit</h1>
+    <p>Every string of the app's interface was read on <code>dev</code>, 30 December 2026. <b id="total"></b> need work: they reassure, coach, chat, or say twice what the button already says.</p>
+    <p><b>Decided and applied (Max, 30 December 2026: “Apply all”), with Claude's picks on the two questions.</b> The pictures show the app before.</p>
+    <p>Pictures come from the browser mock, so the repositories and names in them are fake. The orange frame marks the text; tooltips are redrawn, because a screenshot can't catch them. Click a picture to enlarge it.</p>
+  </header>
+  <nav class="bar" aria-label="Sections and filters">
+    <span id="links" style="display: contents"></span>
+    <span class="sp"></span>
+    <button data-k="T" aria-pressed="false">Tone only</button>
+    <button data-k="V" aria-pressed="false">Verbose only</button>
+  </nav>
+  <section class="part" id="rules"><h2>The style behind the new texts</h2>
+    <article class="f flat"><ul class="q">
+      <li>State the fact, then the consequence. Once.</li>
+      <li>No reassurance (“nothing is moved or changed”, “clearing is safe”), no coaching (“while your part is small”).</li>
+      <li>No “you”, “your scenes”, “both of you”, and no acting gitgud (“gitgud keeps”, “gitgud won't”).</li>
+      <li>Don't repeat a button, a hint or a title next to the text.</li>
+      <li>Standard git and Unity terms: ahead, behind, diverged, upstream, merge base, reverts, meshes.</li>
+      <li>Empty states are “No X”, not “Nothing yet” and a lesson.</li>
+    </ul></article></section>
+  <div id="list"></div>
+  <section class="part" id="open"><h2>Questions</h2>
+    <article class="f flat"><ol class="q">
+      <li><b>“Clash” or “conflict”</b> in the property merge table? Decided: “conflict”, the word used everywhere else in git and in gitgud. “Clash” came from decided designs (U22, M2).</li>
+      <li><b>“Ctrl+Z to undo” in notices:</b> keep it, shortened, or drop it? Decided: keep it, since undo is what sets gitgud apart, and it's the only place it shows up at the right moment.</li>
+    </ol></article></section>
+  <section class="part" id="scope"><h2>What's not here</h2>
+    <article class="f flat"><p>The website, release notes, CLI and MCP messages aren't covered. The backend's own errors were read and are mostly terse already; the two that aren't are in the list. Loading, busy and button labels not listed are fine as they are.</p></article></section>
+</div>
+<dialog id="zoom"><img alt=""></dialog>
+<script>
+const $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)];
+// [kind, title, source, pictures, [[now, proposed or "" to remove], ...], note]
+const PARTS = [
+["working", "Working copy", [
+  ["TV", "Undo notices", "every notice with an undo hint, in lib/repo/actions, lib/plan/edits, lib/merge/conflicts; CleanPanel.svelte:75", ["toast"], [
+    ["Added to .gitignore · Ctrl+Z undoes it", "Added to .gitignore · Ctrl+Z to undo"],
+    ["Merge aborted · Ctrl+Z brings it back", "Merge aborted · Ctrl+Z to undo"],
+    ["Stashed your changes and switched to X · Ctrl+Z undoes both", "Changes stashed, switched to X · Ctrl+Z to undo both"]]],
+  ["TV", "Clean working copy, no commits", "CleanPanel.svelte:39", ["clean-unborn"], [
+    ["No commits yet", "No commits"],
+    ["Add files to its folder and they show up here, ready for the first commit.", "Files added to the repository folder appear here."]]],
+  ["TV", "Clean working copy, ahead", "CleanPanel.svelte:49", ["clean-ahead"], [["master has 1 commit origin doesn't have yet.", "master is 1 commit ahead of origin/master."]]],
+  ["TV", "Clean working copy, behind", "CleanPanel.svelte:52", ["clean-behind"], [["origin/master has 2 commits you don't have yet.", "master is 2 commits behind origin/master."]]],
+  ["TV", "Clean working copy, diverged", "CleanPanel.svelte:46", ["clean-both"], [["master has 1 commit origin doesn't have, and origin has 2 you don't.", "master and origin/master have diverged: 1 ahead, 2 behind."]]],
+  ["T", "Clean working copy, never pushed", "CleanPanel.svelte:54", ["clean-local"], [["master is only on this PC so far.", "master has no upstream branch."]]],
+  ["TV", "Commit box", "CommitBox.svelte:382, 400, 120", ["commit-box"], [
+    ["Summary · what changed and why", "Summary"],
+    ["Details, if there's more to say", "Description (optional)"],
+    ["Write a summary to commit 1 file", "Summary required · 1 file staged"]]],
+  ["T", "Commit box, nothing staged", "CommitBox.svelte:118", ["commit-empty"], [["Stage files to commit them", "No staged files"]]],
+  ["T", "Summary length", "CommitBox.svelte:388", ["commit-count"], [["Hosts cut a summary after 72 characters", "Over 72 characters: truncated by most Git hosts"]]],
+  ["T", "Message suggestions, tooltip", "CommitBox.svelte:413, 420", [], [["Replaces what you typed with: …", "Replaces the current message with: …"]]],
+  ["T", "Staged files that revert a commit", "notices.ts:56–61", ["reversions"], [["Older version  Engine.cs undoes Lea's \"Tune foam shader falloff\"", "Reverts earlier commit  Engine.cs reverts \"Tune foam shader falloff\" (Lea)"]]],
+  ["V", "Commit, then pull", "notices.ts:69", ["pulls-after"], [["Pulls after this commit to merge 2 files with origin/main.", "Will pull origin/main after this commit (2 files)."]]],
+  ["T", "Unlocked LFS file", "notices.ts:76", ["lockable"], [["This LFS asset isn't locked yet.", "LFS file not locked."]]],
+  ["T", "Files also changed on the remote", "radar.ts:75", ["lane-overlap"], [["2 of your files also changed on origin/main", "2 modified files also changed on origin/main"]]],
+  ["T", "No file selected", "WorkingCopy.svelte:416", ["nofile"], [["Pick a file to see its diff.", ""]], "The pane's title already says “No file selected”."],
+  ["TV", "Line endings, file", "StatusList.svelte:371, RevisionFiles.svelte:65", ["eol-file"], [["Only line endings changed (CR / LF): nothing you would see", "Only line endings changed (CR/LF)"]]],
+  ["V", "Line endings, folder", "FolderRow.svelte:25", ["eol-folder"], [["Every file here only changed line endings", "Line-ending changes only"]]],
+  ["V", ".meta tooltips", "StatusList.svelte:362, FolderRow.svelte:22", [], [
+    ["Boat.prefab.meta changed too; it stages with its asset", ".meta also changed; staged with the asset"],
+    ["The folder's .meta changed too", "Folder .meta also changed"]]],
+  ["V", "Discard all, confirmation", "StatusList.svelte:250", ["discard-all"], [["Click again to discard every change in this list (Ctrl+Z undoes it)", "Click again to discard all changes in this list"]]],
+  ["V", "View modes", "ChangesBar.svelte:28–29", ["view-tick"], [
+    ["One list: ticked files are staged", "Single list with staging checkboxes"],
+    ["Changed files in their folders", "Folder tree"]]],
+  ["T", "Expand the diff", "DiffBar.svelte:47", ["expand-diff"], [["Read it over the file lists (double-click a file)", "Expand over the file lists (double-click a file)"]]],
+]],
+["radar", "Overlap radar", [
+  ["TV", "Conflict notice", "radar.ts:61–65, OverlapHeadsUp.svelte:47–48", ["headsup"], [
+    ["JG changed it and you're editing it. Git can't merge it line by line: commit and pull now, while your part is small.", "Changed by JG; also modified in the working copy. Can't be merged as text: commit, then pull."],
+    ["JG changed it and so does a commit you haven't pushed. Git can't merge it line by line: pull now, before more piles on.", "Changed by JG; also changed in an unpushed commit. Can't be merged as text: pull to resolve."],
+    ["See their change", "Show commit"],
+    ["Not now", "Dismiss"]]],
+  ["TV", "Conflict notice, main branch", "radar.ts:61, OverlapHeadsUp.svelte:37", ["headsup-trunk"], [
+    ["JG changed it on origin/main and so does a commit of yours. Git can't merge it line by line: merge origin/main in now, while your part is small.", "Changed by JG on origin/main; also changed in a local commit. Can't be merged as text: merge origin/main."],
+    ["and 1 more file that won't merge", "+1 more file that can't be merged"]]],
+  ["TV", "File mark, conflict certain", "OverlapMark.svelte:10", ["mark-wont"], [["Git can't merge it line by line: pull before you go further.", "Can't be merged as text."]]],
+  ["TV", "File mark, conflict likely or not", "OverlapMark.svelte:11–12", ["mark-may"], [
+    ["Both sides changed the same lines: pulling now keeps the conflict small.", "Same lines changed on both sides: conflict expected."],
+    ["The changes are in different places: git will merge them.", "Different lines changed: merges automatically."]]],
+  ["T", "Status strip", "StatusStrip.svelte:75", ["strip-radar"], [["Overlap radar: files you changed that also changed on the remote", "Overlap radar: modified files also changed on the remote"]]],
+  ["TV", "Settings › Overlap radar", "RadarSection.svelte:54–63", ["set-radar"], [
+    ["Windows notification when a file you're changing won't merge with the remote, while gitgud is in the background", "Notify in the background when a modified file conflicts with the remote"],
+    ["Also check the main branch's last week in boat", "Also check the last 7 days of the main branch (this repository)"],
+    ["Your upstream is always checked. Saved in this repository's local git config.", "The upstream is always checked. Stored in the repository's local git config."]]],
+]],
+["dialogs", "Dialogs", [
+  ["TV", "Commit that reverts earlier commits", "UndoCommitsDialog.svelte:30–43", ["dlg-undo-commits"], [
+    ["This commit undoes an earlier commit", "Commit reverts 1 earlier commit"],
+    ["It takes back what was done to this file in:", "The staged content of 1 file reverts changes from:"],
+    ["Unless you mean to, cancel and check this file", ""]]],
+  ["TV", "Restore an action's files", "RepoDialogs.svelte:133", ["dlg-restore"], [
+    ["2 files would go back to before it, but the commits it brought in stay. The files then show as changes that undo those commits, and committing them takes out your teammates' work. To take back all of it, use Undo or Restore whole repo.", "Restores 2 files to their state before this action. The commits it brought in stay in history, so the files will show as changes that revert them. To revert the whole action, use Undo or Restore whole repo."]]],
+  ["TV", "Delete a remote tag", "RepoDialogs.svelte:98", ["dlg-tag"], [["Deletes v0.4.2 on origin for everyone, at once. Ctrl+Z can't bring it back; your local tag stays.", "Deletes v0.4.2 from origin. The local tag is kept. This can't be undone."]]],
+  ["V", "Delete a remote branch", "RepoDialogs.svelte:75", ["dlg-remote-branch"], [["Deletes master on origin. This removes the branch from the remote immediately and cannot be undone with Ctrl+Z.", "Deletes master from origin. This can't be undone."]]],
+  ["TV", "Force-delete a branch", "RepoDialogs.svelte:86", ["dlg-force-delete"], [["hotfix/buoyancy has commits that aren't merged into your current branch. Force-deleting removes the branch pointer (undoable with Ctrl+Z).", "hotfix/buoyancy has commits not merged into the current branch."]], "The dialog's footer already says it's undoable."],
+  ["TV", "Force unlock", "RepoDialogs.svelte:110", ["dlg-unlock"], [
+    ["Break Jean Paul's lock?", "Force unlock file?"],
+    ["Jean Paul has Terrain.psd locked and may be working on it. Once the lock is broken, someone else can push the file over their changes.", "Terrain.psd is locked by Jean Paul. After a force unlock, other users can lock and push this file."]]],
+  ["V", "Unity is open", "RepoDialogs.svelte:169–172", ["dlg-unity-open"], [
+    ["Temp/UnityLockfile is present and Check out feature/stack updates files inside Assets/. Modifying Assets while Unity is running can trigger broken asset reloads or lock errors.", "Check out feature/stack modifies files in Assets/ while Unity has the project open. This can cause failed imports or file-lock errors."],
+    ["Proceed anyway", "Continue"]]],
+  ["TV", "Reset, the modes", "ResetDialog.svelte:54–79", ["dlg-reset"], [
+    ["Move branch here and update the files, as a pull does; uncommitted changes stay.", "Moves the branch and updates files. Keeps uncommitted changes."],
+    ["Move branch here; keep all changes staged in the index.", "Moves the branch. Keeps changes staged."],
+    ["Move branch here; keep changes unstaged in the working copy.", "Moves the branch. Keeps changes unstaged."],
+    ["Move branch here and discard staged and working-copy changes (Ctrl+Z restores them).", "Moves the branch. Discards staged and unstaged changes."],
+    ["3493748 has 3 commits that master doesn't. Your files stay as they are now, so committing them would undo those commits.", "Files are not updated: committing them would revert 3 commits."]]],
+  ["V", "Hard reset with changes", "ResetDialog.svelte:83", ["dlg-reset-hard"], [["You have uncommitted changes — Hard reset discards tracked edits (undoable with Ctrl+Z).", "Uncommitted changes to tracked files will be discarded."]]],
+  ["TV", "Merge, conflicts predicted", "MergeDialog.svelte:58–64", ["dlg-merge"], [
+    ["2 files will conflict; you resolve them before the merge is committed.", "2 conflicts to resolve:"],
+    ["You have uncommitted changes. git stops if the merge would overwrite them.", "Uncommitted changes present. Git aborts if they would be overwritten."]]],
+  ["V", "Merge, no conflicts", "MergeDialog.svelte:55", ["dlg-merge-clean"], [["No conflicts expected: the merge commits right away.", "No conflicts expected. The merge will be committed."]]],
+  ["V", "Cherry-pick", "CherryPickDialog.svelte:55–58", ["dlg-pick"], [
+    ["No conflicts expected: commits onto master right away.", "No conflicts expected."],
+    ["2 files will conflict; you resolve them before finishing.", "2 conflicts to resolve:"]]],
+  ["TV", "Rebase", "RebaseDialog.svelte:56–70", ["dlg-rebase"], [
+    ["Step 1 (4592a21 \"WIP engine thrust tweak\") will conflict; the rebase stops there for you to resolve.", "Conflict expected at step 1 (4592a21 \"WIP engine thrust tweak\")."],
+    ["You have uncommitted changes. git stops if the rebase would overwrite them.", "Uncommitted changes present. Git aborts if they would be overwritten."],
+    ["No commits of its own: feature/stack moves forward to master.", "Fast-forwards feature/stack to master."]]],
+  ["V", "Rebase, nothing to do", "RebaseDialog.svelte:54", ["dlg-rebase-none"], [["master already contains everything on feature/stack: nothing to do.", "master is up to date with feature/stack."]]],
+  ["TV", "Pull, diverged", "PullStrategyDialog.svelte:33–47", ["dlg-pull"], [
+    ["You have 1 local commit and origin/master has 3 commits. Choose how to combine them:", "1 local commit, 3 commits on origin/master."],
+    ["Replays your 1 commit cleanly above origin/master; no merge commit.", "Reapplies 1 commit on top of origin/master."],
+    ["Creates a merge commit joining both histories as they happened.", "Creates a merge commit."]]],
+  ["TV", "Push, force needed", "PushDialog.svelte:149, 180", ["dlg-push"], [
+    ["origin/master has 3 commits not on master. Force-pushing with lease replaces them on the remote.", "Force push replaces 3 commits on origin/master."],
+    ["Force-push safely (--force-with-lease)", "Force push (--force-with-lease)"]]],
+  ["V", "Push, nothing to push", "PushDialog.svelte:155", ["dlg-push-none"], [["Nothing new to push (origin/master is up to date).", "origin/master is up to date."]]],
+  ["TV", "Clone", "CloneDialog.svelte:155–187", ["dlg-clone"], [
+    ["Clone into the chosen folder itself, not a subfolder named after the repo", "Clone directly into the selected folder (no subfolder)"],
+    ["LFS: download only what the build's scenes use (change it later from Ctrl+K › LFS downloads)", "Partial LFS: only files used by build scenes"],
+    ["Shows progress, and you can cancel", ""]]],
+  ["T", "Clone, running", "CloneDialog.svelte:182", ["dlg-clone-run"], [["Closing this keeps it cloning", "Continues in background if closed"]]],
+  ["TV", "Scan a folder", "ScanFolderDialog.svelte:68–129", ["dlg-scan"], [
+    ["2 of these are already in gitgud and stay where they are.", "2 already in the Library (unchanged)."],
+    ["Gone from disk", "Missing on disk"],
+    ["Removing only takes them out of gitgud (Ctrl+Z brings them back); nothing on disk changes.", "Removes from the Library only. Files on disk are unchanged."],
+    ["Folders are suggested from the disk layout; change any before adding.", "Library folders based on disk location; editable."],
+    ["Nothing new on disk here.", "No new repositories found."]]],
+  ["TV", "Ignore a file", "IgnoreDialog.svelte:43", ["dlg-ignore"], [["Goes into the repository's .gitignore, so it counts for everyone once committed.", "Added to the repository's .gitignore."]]],
+  ["T", "Update available", "UpdateDialog.svelte:35, 84", ["dlg-update"], [
+    ["gitgud 9.9.9 is out", "gitgud 9.9.9 available"],
+    ["You have 0.9.1.", "Installed: 0.9.1."],
+    ["This is a portable copy: download the new one from the release page.", "Portable copy: download the update from the release page."]]],
+  ["TV", "Downgrade", "UpdateDialog.svelte:35, 68–80", ["dlg-downgrade"], [
+    ["Go back to 0.9.1?", "Downgrade to 0.9.1?"],
+    ["gitgud installs 0.9.1 and restarts. Your repos, Library and settings stay as they are.", "Installs 0.9.1 and restarts gitgud. Repositories, Library and settings are kept."],
+    ["What you'd lose until the next release:", "Removed by this downgrade:"],
+    ["Not undoable with Ctrl+Z. Switch back to Dev any time to get this build again.", "To reinstall this build, switch to the Dev channel."]]],
+]],
+["merge", "Merge and rebase", [
+  ["TV", "Merge by property, offered", "SidePick.svelte:259–272, 235", ["merge-offer"], [
+    ["Both versions are Unity text YAML: they can be merged property by property.", "Unity YAML: merge by property available"],
+    ["Opens the review. Nothing is written until you save.", ""],
+    ["Keep this one", "Keep this version"],
+    ["Reading both versions to see if they can be merged by property…", "Checking merge by property…"]]],
+  ["TV", "Merge by property, base missing", "SidePick.svelte:276–281", ["merge-fetch"], [
+    ["Merge by property needs the common version, not downloaded from LFS yet.", "Merge by property requires the common version (LFS, not downloaded)."],
+    ["Then gitgud counts the changes.", ""]]],
+  ["TV", "Binary conflict", "SidePick.svelte:349", ["merge-binary"], [["Binary files can't be merged line by line. The side you keep is staged; Ctrl+Z undoes the pick.", "Binary file: select one version. The selected version is staged."]]],
+  ["TV", "Deleted on one side", "SidePick.svelte:341–348", ["merge-deleted"], [
+    ["One branch deleted the file while the other changed it: keep the changed file or the deletion.", "Modified on one side, deleted on the other. Select which to keep."],
+    ["Keep it deleted", "Keep deletion"]]],
+  ["TV", "Conflict list footer", "ConflictList.svelte:63", ["merge-list"], [["Resolved files are staged as you go. Ctrl+Z undoes a pick.", "Resolved files are staged."]]],
+  ["V", "Resolved file", "ConflictView.svelte:329", ["merge-resolved"], [["Ctrl+Z undoes the last pick and brings its conflict back.", "Ctrl+Z reopens the conflict."]]],
+  ["V", "Smart Merge buttons, tooltips", "ConflictView.svelte:210, 218", ["merge-smart"], [
+    ["Unity's own merge tool (UnityYAMLMerge) merges this repo's Unity files again, now and in later merges. Written to .git/config and .git/info/attributes only; .gitattributes stays as it is.", "Registers UnityYAMLMerge as the merge driver for this repository (.git/config, .git/info/attributes) and re-merges the conflicted Unity files."],
+    ["Merge every Unity file still in conflict again with Unity's own tool (UnityYAMLMerge)", "Re-merge conflicted Unity files with UnityYAMLMerge"]]],
+  ["T", "Order of added items", "UnityMergeTable.svelte:236", ["merge-order"], [["Both of you added items here. Both are kept; which comes first?", "Items added on both sides. Select the order."]]],
+  ["T", "Identical changes", "UnityMergeTable.svelte:302", ["merge-same"], [["Both sides made the same changes: save to take them.", "Identical changes on both sides."]]],
+  ["V", "Property table footer", "UnityMergeTable.svelte:267, 364", ["merge-table-done"], [
+    ["Saving writes the file and stages it; git stores it in LFS again. Ctrl+Z undoes it.", "Saving stages the file."],
+    ["every clash picked", "all resolved"]]],
+  ["V", "Text merge footer", "TextMerge.svelte:338", ["merge-text"], [["0 of 2 picked · saving stages the file · Ctrl+Z undoes it", "0 of 2 resolved"]]],
+  ["V", "Text merge, no conflicts left", "TextMerge.svelte:254", ["merge-text-clean"], [["No conflicting hunks: git merged the text, save to mark it resolved", "No conflicts remaining. Save to mark as resolved."]]],
+  ["TV", "Merge ready to commit", "MergeSummary.svelte:46, 54", ["merge-summary"], [
+    ["git merged every file on its own; nothing was left to resolve.", "All files merged automatically."],
+    ["Message prefilled; what was picked per file goes into the body.", "The message lists the resolution of each file."]]],
+  ["T", "Abort", "MergeBanner.svelte:43, RebaseBanner.svelte:33, 48", ["merge-banner"], [
+    ["Abort, back to before", "Abort merge"],
+    ["Abort, back to before (rebase)", "Abort rebase"]]],
+  ["TV", "Rebase stopped to edit", "RebaseBanner.svelte:26, 47", ["rebase-edit"], [
+    ["change files and stage them; Continue amends the commit", "Stage changes, then Continue to amend"],
+    ["Drop this commit and go on", "Skip this commit"]]],
+  ["TV", "Rebase step resolved", "RepoConflictPane.svelte:35–36, 45", ["rebase-step"], [
+    ["Every file of \"WIP engine thrust tweak\" is resolved", "All conflicts in \"WIP engine thrust tweak\" resolved"],
+    ["Continue commits it and applies the next 2 commits.", "Continue applies the remaining 2 commits."]]],
+]],
+["history", "History, compare and jobs", [
+  ["TV", "Editing history, banner", "RepoBanners.svelte:30–32", ["plan-banner"], [
+    ["Planning a history edit of feature/stack · nothing changes until Start", "Editing history of feature/stack · not applied"],
+    ["Ctrl+Z after Start undoes the whole rebase", ""]], "“Nothing changes until Start” came with the decided R2-A, though not discussed separately. This verdict changes it."],
+  ["T", "Editing history, a row", "PlanEditor.svelte:283–287", ["plan-edit"], [
+    ["stops here so you can change the commit", "rebase pauses here"],
+    ["folds into 6bb2f7d, its own message is dropped", "fixup into 6bb2f7d · message discarded"]]],
+  ["TV", "Editing history, messages", "PlanEditor.svelte:189, 200, 345, 365, 415", ["plan-note"], [
+    ["The oldest commit has nothing older to fold into.", "The oldest commit can't be squashed or fixed up."],
+    ["That would leave a fold at the bottom with nothing to fold into.", "A squash or fixup needs an older commit."],
+    ["feature/stack is on origin/feature/stack: after this you'll need to force-push (with lease).", "Already pushed to origin/feature/stack: requires a force push."],
+    ["Squash keeps both messages: edit them into one.", "Combined message of both commits."]]],
+  ["T", "History edited", "PlanDone.svelte:38", ["plan-done"], [["origin/feature/stack still has the old 3 commits. Push replaces them.", "origin/feature/stack has the previous 3 commits. Force push required."]]],
+  ["TV", "Op log", "OpLogPanel.svelte:66, 80", ["oplog"], [
+    ["Op log · every action, discards included", "Op log"],
+    ["Nothing yet. Every stage, commit and discard lands here, and Ctrl+Z undoes it.", "No actions recorded."]]],
+  ["T", "Undo refused", "oplog/drift.rs:413, oplog/half_done.rs:44", ["drift"], [
+    ["You did this on master, and dev is checked out now.", "Recorded on master; dev is currently checked out."],
+    ["Close it there, then look at your changes before you commit", "Close that program, then review the changes before committing."]]],
+  ["T", "Detached HEAD", "RepoToolbar.svelte:77", ["detached"], [["Commits made here belong to no branch", "Detached HEAD: new commits are not on any branch"]]],
+  ["T", "Push, remote ahead", "RepoToolbar.svelte:124", ["push-tip"], [["pull first: the remote has commits you don't", "pull required: remote is ahead"]]],
+  ["T", "Branch picker", "BranchPicker.svelte:113–116", ["branch-picker"], [
+    ["Showing 200 of 303: type to narrow it down.", "200 of 303 shown. Type to filter."],
+    ["No other branch to switch to.", "No other branches"]]],
+  ["T", "Delete a proposal", "InboxSection.svelte:154", ["inbox"], [["Click again to delete it for good", "Click again to delete permanently"]]],
+  ["TV", "Jobs, empty", "JobsDrawer.svelte:168, 68", ["jobs-empty"], [
+    ["Nothing yet. Fetches, pulls, pushes, LFS downloads and every write show here.", "No jobs."],
+    ["gitgud no longer has this job's details.", "Job details no longer available."]]],
+  ["T", "Compare, messages", "CompareView.svelte:242, 271, 275, 352, 357", ["compare"], [
+    ["What B brings", "Changes in B"],
+    ["conflict/theirs brings nothing: it's fully merged into master.", "conflict/theirs is fully merged into master."],
+    ["Pick a file to see it on both sides.", "No file selected."],
+    ["These two have no commit in common. Showing the snapshot difference.", "No common ancestor. Showing direct difference."],
+    ["where they split", "merge base"]], "“What B brings” is in the wording of the decided R12 (26 November 2026). This verdict reverses it."],
+  ["TV", "Compare, tooltips", "CompareView.svelte:242–243, 337", ["compare-tip"], [
+    ["B against where A and B split: what merging B would bring", "Changes on B since the merge base (A...B)"],
+    ["The two snapshots against each other, changes on both sides included", "Direct difference between A and B (A..B)"],
+    ["Make the working copy's Engine.cs what it is in B, staged (Ctrl+Z undoes it)", "Replace Engine.cs in the working copy with the version from B (staged)"]]],
+]],
+["lfs", "LFS downloads", [
+  ["TV", "Partial download, summary", "LfsSummary.svelte:35–36", ["lfs-partial"], [["6 GB stays in the cloud · it comes down by itself when a scene you work on uses it", "6 GB not downloaded · fetched automatically when a followed scene requires it"]]],
+  ["TV", "Full download, summary", "LfsSummary.svelte:41–61", ["lfs-full"], [
+    ["6 GB here isn't used by your scenes", "6 GB not used by followed scenes"],
+    ["Keep your scenes, Unity's must-haves and every model's shape; leave the rest in the cloud until a scene needs it.", "Partial download keeps followed scenes, files Unity always loads, and all model meshes."],
+    ["Keep only what I use · free 6 GB", "Switch to partial download · free 6 GB"]]],
+  ["TV", "Legend", "partial.ts:7–19, LfsSummary.svelte:28", ["lfs-legend"], [
+    ["Your scenes", "Followed scenes"],
+    ["Always needed", "Required by Unity"],
+    ["Shapes of every model", "Model meshes"],
+    ["In the cloud", "Not downloaded"],
+    ["Not used by your scenes", "Not used by followed scenes"],
+    ["What none of the scenes you work on use.", "Not used by any followed scene."],
+    ["on this PC", "local"],
+    ["What the scenes you work on use: Build Settings, scenes you added, scenes you edited.", "Files used by build scenes, added scenes and edited scenes."],
+    ["What Unity loads anyway: code, DLLs, Resources, Editor, everything outside Assets/.", "Files Unity always loads: code, DLLs, Resources, Editor, everything outside Assets/."],
+    ["Packs, folders and files you chose to have whole, and what you changed yourself.", "Packs, folders and files kept in full, and locally modified files."],
+    ["Every model's mesh, so every prop shows in Unity.", "Meshes of all models."],
+    ["Not downloaded; comes down when a scene you work on uses it.", "Downloaded when a followed scene requires it."]]],
+  ["T", "Files missing", "LfsSummary.svelte:56", ["lfs-todo"], [["Your scenes use 205 MB that isn't here yet.", "205 MB required by followed scenes is not downloaded."]]],
+  ["T", "Scenes", "LfsScenesBar.svelte:37, 52", ["lfs-scenes"], [
+    ["Your scenes · switch one off to stop following it", "Followed scenes"],
+    ["Open in Unity: Sam_TestRoom · follow? +205 MB", "Open in Unity: Sam_TestRoom · Follow (+205 MB)"]]],
+  ["T", "Pack cards", "partial.ts:135–149", ["lfs-cards"], [
+    ["Network and Offline use 1.2 GB of it", "1.2 GB used by Network, Offline"],
+    ["Unity loads 120 MB anyway", "120 MB required by Unity"],
+    ["Kept whole", "Kept in full"],
+    ["Nothing you follow uses it", "Not used by followed scenes"],
+    ["Nothing uses it yet · its shapes are 40 MB", "Not used · meshes 40 MB"]]],
+  ["TV", "Notice, large download", "LfsHeadsUp.svelte:31–32", ["lfs-headsup-size"], [
+    ["Your scenes now use 1.2 GB that isn't downloaded", "Followed scenes require 1.2 GB not downloaded"],
+    ["340 files, more than gitgud downloads without asking.", "340 files. Exceeds the automatic download limit (500 MB)."],
+    ["Show them", "Details"]]],
+  ["TV", "Notice, scene open in Unity", "LfsHeadsUp.svelte:39–40", ["lfs-headsup-open"], [
+    ["You opened Sam_TestRoom in Unity", "Sam_TestRoom is open in Unity"],
+    ["It uses 205 MB that isn't downloaded (3 files). Following it keeps it complete on every pull.", "205 MB of its LFS files is not downloaded (3 files). Follow the scene to download them, now and on each pull."]]],
+  ["TV", "Details", "LfsDownloadsDialog.svelte:154–173", ["lfs-details"], [
+    ["92 LFS files · 35 on this PC · 57 in the cloud. Saved as lfs.fetchinclude in .git/gitgud/lfs-include.config, included from .git/config: Sourcetree and the terminal follow it.", "92 LFS files · 35 local · 57 remote only. Filter: lfs.fetchinclude in .git/gitgud/lfs-include.config (applies to all git clients)."],
+    ["Download everything and stop choosing", "Disable partial download and fetch all"],
+    ["Unity has boat open: close it to free space. Downloads still work.", "Close Unity to free space."],
+    ["Sizes in GB = GiB.", "1 GB = 1024³ bytes"]]],
+  ["T", "Progress and notifications", "downloads.svelte.ts:214–226, follow.svelte.ts:9–12", [], [
+    ["Downloading what your scenes use…", "Downloading files for followed scenes…"],
+    ["Keeping only what you use…", "Removing unused files…"],
+    ["Downloaded 205 MB of LFS files for your scenes", "Downloaded 205 MB of LFS files for followed scenes"],
+    ["1.2 GB waits for your OK", "1.2 GB awaiting confirmation"]]],
+]],
+["library", "Library", [
+  ["TV", "Repositories found", "EmptyLibrary.svelte:56–83", ["lib-found"], [
+    ["Found 5 repositories on this PC", "5 repositories found"],
+    ["In Documents\\Projects, Documents\\GitHub and Sourcetree. Nothing is moved or changed.", "In Documents\\Projects, Documents\\GitHub and Sourcetree."],
+    ["Untick all", "Select none"]]],
+  ["T", "Empty Library", "EmptyLibrary.svelte:87–94", ["lib-empty"], [
+    ["No repositories yet", "No repositories"],
+    ["Add one you have, scan a folder for them, or clone one.", "Open, scan for, or clone a repository."],
+    ["Looking for the ones already on this PC…", "Searching for local repositories…"]]],
+  ["TV", "Library file damaged", "errors.ts:16–17, EmptyLibrary.svelte:87–90", ["lib-damaged"], [
+    ["Its file is damaged, so no repository is listed. gitgud won't change it: repair or remove it, then restart.", "library.json is damaged and was left unchanged. Repair or delete it, then restart gitgud."],
+    ["Nothing to list", "Library unavailable"],
+    ["The Library's file can't be read. You can still open a repository.", "The Library file can't be read. Repositories can still be opened."]]],
+  ["V", "Footer", "LibraryView.svelte:400", ["lib-footer"], [["6 repositories · status local only, refreshed for visible rows", "6 repositories"]]],
+  ["V", "Filter", "LibraryView.svelte:296", ["lib-filter"], [["Filter 1 repo · name, path, branch, host · or start typing", "Filter by name, path, branch or host"]]],
+  ["T", "Host login refused", "RemoteRepoList.svelte:77", ["lib-login"], [["max's saved login was refused", "Saved credentials for max were rejected"]]],
+]],
+["settings", "Settings", [
+  ["TV", "Updates, channels", "UpdatesSection.svelte:28–29, 158", ["set-updates"], [
+    ["what most people run", "Stable releases"],
+    ["test builds, newest first, may break", "Pre-release builds, may be unstable"],
+    ["Both channels keep your repos, Library and settings. Leaving Dev never loses work.", "Repositories, Library and settings are shared by both channels."]]],
+  ["TV", "Updates, ahead of Release", "UpdatesSection.svelte:94–107", ["set-updates-ahead"], [
+    ["You're ahead of Release. This build stays until a release passes it: you'll get the next release when it ships.", "Installed version is newer than Release. It will be replaced by the next release."],
+    ["You're ahead of Release. You'll be told when a release newer than 0.9.2 ships.", "Installed version is newer than Release. A notice appears when a newer release is available."],
+    ["Go back to 0.9.1 now…", "Downgrade to 0.9.1…"],
+    ["You're on Release; the next check tries again.", "Channel: Release. Retried at the next check."]]],
+  ["TV", "Caches", "CachesSection.svelte:80", ["set-caches"], [["What gitgud keeps to go faster. Clearing is safe: each rebuilds when next needed.", "Caches are rebuilt on demand."]]],
+  ["TV", "Commit messages", "SettingsModal.svelte:294", ["set-commit"], [["In the commit box, Up on the first line steps back through messages you committed in gitgud, Down steps forward to what you were typing.", "Up on the first line of the commit box recalls previous messages; Down returns to the draft."]]],
+  ["TV", "Background fetch", "SettingsModal.svelte:305–307", ["set-fetch"], [
+    ["Also download the LFS files your branch's upstream brings, so pulling doesn't wait for them", "Prefetch LFS files for incoming upstream commits"],
+    ["Runs in the open tab every 2 minutes, after the fetch. A pull downloads whatever is still missing either way.", "Runs after each background fetch (every 2 minutes) in the active tab."]]],
+  ["V", "Previews", "PreviewsSection.svelte:19, 30", ["set-previews"], [
+    ["Objects in the scene or prefab file itself (nested prefabs not counted). Bigger ones open on a card with “Open in 3D”; 0 asks every time.", "Object count, excluding nested prefabs. Larger files require “Open in 3D”. 0: always ask."],
+    ["Bigger textures are shrunk before they reach the 3D view: faster to load and lighter on the GPU.", "Larger textures are downscaled to reduce load time and GPU memory."]]],
+  ["TV", "SSH", "SshSection.svelte:136, 164, 254", ["set-ssh"], [
+    ["Offers no key from C:/Users/max/.ssh: ssh only tries default names like id_ed25519", "No matching key in C:/Users/max/.ssh (ssh tries default names only, e.g. id_ed25519)"],
+    ["Not reachable: keys with a passphrase can't be used by gitgud", "Not reachable: passphrase-protected keys are unavailable"],
+    ["New keys have no passphrase, so gitgud can use them without an agent.", "Generated without a passphrase (no agent required)."]]],
+  ["T", "SSH, unknown host", "SshSection.svelte:174", ["set-ssh-host"], [["Is this ssh.bitbucket.org? Compare with the fingerprints your host publishes:", "Verify the host key of ssh.bitbucket.org against its published fingerprints:"]]],
+  ["T", "SSH, new key", "SshSection.svelte:237", ["set-ssh-new"], [["Paste the public key in your host's settings:", "Add the public key to the host:"]]],
+  ["T", "Git", "GitSettings.svelte:36, 238–243", ["set-git"], [
+    ["Look for a newer git", "Check for updates"],
+    ["Look for git again", "Detect again"],
+    ["Test the remote's login", "Test remote access"],
+    ["System git when it is new enough, else the embedded one", "System git if supported, otherwise embedded"]]],
+  ["V", "Git, configuration", "GitSettings.svelte:319", ["set-git-config"], [["Both read your global ~/.gitconfig and each repo's own config. Only their system-level files differ; the embedded one includes Git for Windows' when it is installed.", "Global and repository configuration are shared. Only system-level configuration differs."]]],
+  ["T", "Git, installer running", "GitSettings.svelte:122, 136", ["set-git-install"], [
+    ["The Git for Windows installer is running. When it's done, look for git again.", "Git for Windows installer running. Select Detect again when it completes."],
+    ["winget is installing Git for Windows in its own window. When it's done, look for git again.", "winget is installing Git for Windows. Select Detect again when it completes."]]],
+  ["V", "Remotes", "RemotesSection.svelte:80", ["set-remotes"], [["Where this repository fetches from and pushes to. Changes go to its .git/config.", "Stored in .git/config."]]],
+  ["V", "Text size", "AppearanceSection.svelte:26", ["set-text"], [["Ctrl+= and Ctrl+- step through these, Ctrl+0 goes back to 100 %", "Ctrl+= larger, Ctrl+- smaller, Ctrl+0 reset"]]],
+  ["T", "Shortcut sheet", "keymap.ts:83", ["keymap"], [["Text back to 100 %", "Reset text size"]]],
+]],
+["errors", "Errors", [
+  ["TV", "Push refused, remote ahead", "errors.ts:22", ["err-remoteAhead"], [["The remote branch moved ahead since your last fetch. Pull to bring in those commits before pushing.", "The remote branch has commits not in the local branch. Pull before pushing."]]],
+  ["TV", "Push rejected", "errors.ts:28", ["err-pushRejected"], [["The remote branch doesn't match what you last fetched. Fetch updates first or use Push… with lease.", "The remote branch changed since the last fetch. Fetch, or force push with lease."]]],
+  ["V", "Index locked", "errors.ts:44", ["err-indexLocked"], [["A running Git tool (or an interrupted crash) left `.git/index.lock` behind. Wait for it to finish, or remove that stale lock file if nothing is running.", "`.git/index.lock` exists. Wait for the running Git process to finish, or delete the file if none is running."]]],
+  ["V", "Ref locked", "errors.ts:49", ["err-refLocked"], [["A local or remote branch name conflicts with another folder-prefixed branch or stale lock. Fetching with prune usually cleans it up.", "The branch name conflicts with another branch or a stale lock. Fetch with prune to remove stale references."]]],
+  ["TV", "Edits in the way", "errors.ts:55", ["err-editsInTheWay"], [["Switching or merging would overwrite files you modified locally. Stash them safely first (undoable later).", "Local changes to these files would be overwritten. Commit or stash them first."]]],
+  ["T", "Untracked files in the way", "errors.ts:61", ["err-newFiles"], [["New files on disk share paths with the target branch. Stash (with untracked files) or move them aside first.", "Untracked files share paths with the target branch. Stash or move them first."]]],
+  ["T", "Not a repository", "errors.ts:73", ["err-notARepo"], [["That folder has no `.git` history or moved away. Check the path or locate it in the Library.", "No `.git` folder at this path. Check the path or locate the repository in the Library."]]],
+  ["TV", "Push from a detached HEAD", "errors.ts:77", ["err-detached"], [["You're viewing a commit rather than a branch. Create a branch first so new work isn't left unattached.", "HEAD is not on a branch. Create a branch before pushing."]]],
+  ["TV", "Branch not fully merged", "errors.ts:99", ["err-notFullyMerged"], [["Deleting it normally refuses so work isn't lost; force delete if you genuinely meant to drop it.", "Git refuses to delete a branch with unmerged commits. Use Force delete to remove it."]]],
+  ["TV", "File gone", "errors.ts:103–104", ["err-fileGone"], [
+    ["That file isn't there any more", "File not found"],
+    ["It was moved, renamed or deleted since the list was read. The list now shows what's on disk: try again from there.", "It was moved, renamed or deleted. The list has been refreshed."]]],
+  ["T", "Unknown revision", "errors.ts:108", ["err-unknownRevision"], [["That reference no longer exists or was mistyped. Fetching brings the latest list.", "The reference doesn't exist. Fetch to update the list."]]],
+  ["V", "LFS transfer", "errors.ts:118", ["err-lfs"], [["Git LFS couldn't download or smudge a large asset. Check network/auth and that git-lfs is installed.", "Download or smudge failed. Check the network, credentials and git-lfs installation."]]],
+  ["V", "Submodule changed", "errors.ts:113", ["err-submodule"], [["A nested submodule folder is dirty. Commit, stash, or discard changes inside it before switching.", "Commit, stash or discard the submodule's changes before switching."]]],
+  ["TV", "Folder ownership", "errors.ts:133", ["err-ownership"], [["Git blocked access because the folder owner differs from your Windows account. Mark it as safe in global git config if you trust it.", "The folder belongs to another Windows account. Add it to safe.directory to allow access."]]],
+  ["T", "Can't switch branch", "branching.svelte.ts:56–57", ["err-switch"], [
+    ["Can't switch to hotfix/buoyancy yet", "Can't switch to hotfix/buoyancy"],
+    ["your edits to Engine.cs would be overwritten", "Uncommitted changes to Engine.cs would be overwritten"],
+    ["it has its own notes.txt, which would replace yours", "Untracked file notes.txt exists in the target branch and would be overwritten"]]],
+  ["TV", "A pane crashed", "PaneGuard.svelte:9, CrashPage.svelte:19–20, +page.svelte:261, 271", ["crash-pane"], [
+    ["Something in it broke. The rest of gitgud still works, and Ctrl+Z still undoes.", "This pane failed to render. Other panes are unaffected."],
+    ["Something in it broke. Your open tabs still work. (the Library)", "The Library failed to render. Open tabs are unaffected."],
+    ["Something in its tab broke. Nothing in the repository changed, and your other tabs still work.", "This tab failed to render. The repository was not modified; other tabs are unaffected."],
+    ["gitgud hit a problem", "Unexpected error"],
+    ["Nothing in your repository changed. Reloading brings your tabs back.", "The repository was not modified. Reload to restore the open tabs."],
+    ["Open it again", "Reload"]]],
+]],
+["viewers", "Viewers", [
+  ["TV", "Scene too large to open by itself", "FilePreview.svelte:183", ["view-heavy"], [["2,140 objects. 3D opens by itself up to 2,000 (Settings › Previews), so this one opens on request.", "2,140 objects, above the 2,000-object limit (Settings › Previews)."]]],
+  ["V", "Binary Unity asset", "FilePreview.svelte:175", ["view-binary"], [["Asset Serialization isn't Force Text for this file, so its contents can't be read or compared. Settings › Unity Setup checks the project's serialization.", "Binary-serialized asset: contents can't be read. Set Asset Serialization to Force Text (Settings › Unity Setup)."]]],
+  ["TV", "Large model, 3D notes", "ModelViewer.svelte:226–229, 457", ["view-big"], [
+    ["Large model: 1,036,800 triangles, so orbiting may be slow. Wire is off-limits above this size.", "Large model (1,036,800 triangles): reduced performance, wireframe disabled."],
+    ["3 gitignored files come from your disk copy, the same in both versions", "3 ignored files read from disk for both versions"],
+    ["Fade everything that didn't change", "Dim unchanged objects"]]],
+  ["TV", "Video that can't play", "VideoViewer.svelte:230–231", ["view-video"], [
+    ["ProRes 422 can't play here", "ProRes 422 not supported"],
+    ["gitgud's webview plays H.264, VP8 and VP9; HEVC and AV1 depend on this machine, ProRes never plays.", "Supported: H.264, VP8, VP9. HEVC and AV1 depend on installed codecs. ProRes is not supported."]]],
+  ["TV", "Material, base map", "MaterialViewer.svelte:51, 119", ["view-material"], [
+    ["Which texture of Lit is shown as the colour; remembered for every material using it", "Texture displayed as base map (saved per shader)"],
+    ["Couldn't look for what uses this material: …", "Couldn't search for usages: …"]]],
+  ["T", "Animation clip, tooltips", "CurveViewer.svelte:65, 132", [], [
+    ["Couldn't look for what plays this clip: …", "Couldn't search for usages: …"],
+    ["No prefab's Animator plays this clip", "No Animator uses this clip"]]],
+]],
+["strip", "Status strip and menus", [
+  ["T", "Composition", "AppStatsBar.svelte:172, 296", ["stats-made"], [["What this repo is made of", "Repository composition"]]],
+  ["T", "Network", "AppStatsBar.svelte:233", ["stats-net"], [["What gitgud downloads and uploads", "Network traffic"]]],
+  ["V", "CPU", "AppStatsBar.svelte:198", ["stats-cpu"], [["gitgud's CPU, as a share of the whole machine", "CPU usage (% of all cores)"]]],
+  ["TV", "Composition card", "CompositionCard.svelte:12–13, 32, 81, 104", ["stats-card"], [
+    ["docs, packages and generated files left out", "excludes docs, packages and generated files"],
+    ["Ignored folders and git's own data. Walks the disk, so big folders take a while.", "Ignored folders and .git. Large folders may take time."],
+    ["Programming and markup languages, as GitHub counts them", "Languages (GitHub Linguist rules)"],
+    ["Every file by weight", "Files by size"],
+    ["12 files of this partial clone not downloaded, so not counted", "12 files not downloaded, excluded"]]],
+  ["T", "Vitals panel", "VitalsPanel.svelte:68, 179–181", ["stats-vitals"], [
+    ["Moved today in this repo", "Transferred today (this repository)"],
+    ["Most of it: LFS files", "Mostly LFS files"],
+    ["hover to read back", ""]]],
+  ["V", "Vitals panel, caches", "VitalsPanel.svelte:237", ["stats-cache"], [["Rebuilt when needed. Not touched: LFS objects and git's commit-graph.", "Rebuilt on demand. Excludes LFS objects and the commit-graph."]]],
+  ["V", "Stash menu", "refs/menus.ts:145", ["menu-stash"], [["Apply, and keep it", "Apply"]]],
+  ["T", "Proposal menu", "rowMenus.ts:49, 66", ["menu-proposal"], [
+    ["Ask for changes…", "Request changes…"],
+    ["Propose its changes", "Create proposal"]]],
+]],
+];
+
+const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+const KIND = { T: "Tone", V: "Verbose" };
+// Pictures too wide to read in half a card.
+const WIDE = new Set([...PARTS.find(([id]) => id === "errors")[2].flatMap((e) => e[3]), "compare", "plan-banner", "merge-banner", "rebase-edit", "lfs-details", "lfs-full", "lfs-legend", "lfs-partial", "lfs-scenes", "lfs-todo"]);
+WIDE.delete("crash-pane");
+let n = 0, texts = 0;
+const card = ([kind, title, where, shots, pairs, note]) => {
+  const id = `W${++n}`;
+  texts += pairs.length;
+  return `<article class="f${shots.some((s) => WIDE.has(s)) ? " wide" : ""}" id="${id}" data-kind="${kind}"><div class="shots">`
+    + (shots.map((s) => `<a class="im" href="wording/${s}.webp"><img src="wording/${s}.webp" loading="lazy" alt="${esc(title)}, in the app today"></a>`).join("") || `<p class="none">No picture: this one wasn't captured.</p>`)
+    + `</div><div class="side"><header><span class="id">${id}</span><h3>${esc(title)}</h3>${[...kind].map((k) => `<span class="tag k-${k}">${KIND[k]}</span>`).join("")}</header>`
+    + `<dl class="pairs">${pairs.map(([now, next]) => `<div class="pair"><dt>Before</dt><dd class="now">${esc(now)}</dd><dt>After</dt><dd class="new${next ? "" : " gone"}">${next ? esc(next) : "Removed"}</dd></div>`).join("")}</dl>`
+    + (note ? `<p class="note">${esc(note)}</p>` : "") + `<p class="where">${esc(where)}</p></div></article>`;
+};
+$("#list").innerHTML = PARTS.map(([id, name, items]) => `<section class="part" id="${id}"><h2>${name}</h2>${items.map(card).join("")}</section>`).join("");
+$("#links").innerHTML = PARTS.map(([id, name, items]) => `<a href="#${id}">${name} ${items.length}</a>`).join("") + `<a href="#open">Questions</a>`;
+$("#total").textContent = `${texts} texts, in ${n} entries,`;
+if (location.hash.length > 1) document.getElementById(location.hash.slice(1))?.scrollIntoView();
+
+document.addEventListener("click", (ev) => {
+  const a = ev.target.closest(".im");
+  if (a && !ev.ctrlKey && !ev.shiftKey) {
+    ev.preventDefault();
+    const i = $("#zoom img");
+    i.src = a.href; i.alt = a.querySelector("img").alt;
+    $("#zoom").showModal();
+  }
+});
+$("#zoom").addEventListener("click", () => $("#zoom").close());
+for (const b of $$("[data-k]")) b.addEventListener("click", () => {
+  const on = b.getAttribute("aria-pressed") !== "true";
+  for (const o of $$("[data-k]")) o.setAttribute("aria-pressed", on && o === b);
+  for (const f of $$(".f[id]")) f.hidden = on && !f.dataset.kind.includes(b.dataset.k);
+});
+</script>
+</html>

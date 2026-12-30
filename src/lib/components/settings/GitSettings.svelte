@@ -33,7 +33,7 @@
 
   type Mode = GitChoice["mode"];
   const MODES: { mode: Mode; label: string; title: string }[] = [
-    { mode: "auto", label: "Auto", title: "System git when it is new enough, else the embedded one" },
+    { mode: "auto", label: "Auto", title: "System git if supported, otherwise embedded" },
     { mode: "system", label: "System", title: "The git on PATH" },
     { mode: "embedded", label: "Embedded", title: "The MinGit shipped with gitgud" },
     { mode: "custom", label: "Custom…", title: "Pick any git.exe" },
@@ -119,7 +119,7 @@
       const res = await gitUpdateSystem();
       updateMsg =
         res.kind === "installerStarted"
-          ? "The Git for Windows installer is running. When it's done, look for git again."
+          ? "Git for Windows installer running. Select Detect again when it completes."
           : res.message || "System git is up to date.";
     } catch (err) {
       error = String(err);
@@ -133,7 +133,7 @@
     updateMsg = null;
     try {
       await gitInstallSystem();
-      updateMsg = "winget is installing Git for Windows in its own window. When it's done, look for git again.";
+      updateMsg = "winget is installing Git for Windows. Select Detect again when it completes.";
     } catch (err) {
       error = String(err);
     }
@@ -235,12 +235,12 @@
 {#snippet tools()}
   <div class="tools">
     <button type="button" disabled={gitRelease.checking} onclick={() => checkLatestGit(true)}
-      >{gitRelease.checking ? "Looking…" : "Look for a newer git"}</button
+      >{gitRelease.checking ? "Checking…" : "Check for updates"}</button
     >
-    <button type="button" disabled={!inv} onclick={load}>Look for git again</button>
+    <button type="button" disabled={!inv} onclick={load}>Detect again</button>
     {#if activeRepoId != null}
       <button type="button" disabled={!inv || checkingRemote} onclick={checkRemote}
-        >{checkingRemote ? "Reaching the remote…" : "Test the remote's login"}</button
+        >{checkingRemote ? "Reaching the remote…" : "Test remote access"}</button
       >
     {/if}
     {#if latest}<span class="muted" title="Git for Windows {latest.version}">newest: {latest.version.replace(/\.windows\.\d+$/, "")}</span>{/if}
@@ -315,10 +315,7 @@
       {:else if !config}
         <p class="muted">Reading…</p>
       {:else}
-        <p class="hint">
-          Both read your global <span class="mono">~/.gitconfig</span> and each repo's own config. Only their system-level
-          files differ; the embedded one includes Git for Windows' when it is installed.
-        </p>
+        <p class="hint">Global and repository configuration are shared. Only system-level configuration differs.</p>
         <label class="chk"><input type="checkbox" bind:checked={showAllConfig} /> Show all keys</label>
         {#if shownConfig.length > 0}
           <table>

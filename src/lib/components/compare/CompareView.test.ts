@@ -114,7 +114,7 @@ describe("CompareView", () => {
     const { calls } = setup({
       compare: ({ mode }) => (merged && mode === "brings" ? comparison({ files: [], onlyB: { count: 0, commits: [] } }) : comparison({ mode })),
     });
-    expect(await screen.findByText("Feature brings nothing: it's fully merged into main.")).toBeInTheDocument();
+    expect(await screen.findByText("Feature is fully merged into main.")).toBeInTheDocument();
     expect(screen.getByText("Nothing: Feature has no commits main lacks.")).toBeInTheDocument();
 
     await fireEvent.click(screen.getByRole("button", { name: "Show the snapshot difference" }));
@@ -144,7 +144,7 @@ describe("CompareView", () => {
 
     const tree = await screen.findByRole("list", { name: "Changed files" });
     expect(within(tree).getAllByRole("button")).toHaveLength(1);
-    expect(screen.getByText("Pick a file to see it on both sides.")).toBeInTheDocument();
+    expect(screen.getByText("No file selected.")).toBeInTheDocument();
 
     await fireEvent.click(within(tree).getByRole("button", { name: /Assets/ }));
     expect(within(tree).getAllByRole("button")).toHaveLength(3);

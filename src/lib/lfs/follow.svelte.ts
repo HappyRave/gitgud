@@ -6,10 +6,10 @@ import { stem } from "./partial";
 export function followedNotice(f: Followed): string | null {
   const out: string[] = [];
   if (f.downloaded.files) {
-    out.push(`Downloaded ${formatBytes(f.downloaded.bytes)} of LFS files for your scenes`);
+    out.push(`Downloaded ${formatBytes(f.downloaded.bytes)} of LFS files for followed scenes`);
   }
   if (f.waiting.files) {
-    out.push(`${formatBytes(f.waiting.bytes)} waits for your OK`);
+    out.push(`${formatBytes(f.waiting.bytes)} awaiting confirmation`);
   }
   if (f.newPacks.length) {
     const n = f.newPacks.length;
@@ -31,14 +31,14 @@ export class LfsFollow {
   take(news: NewsOf<"follow">, root: string) {
     if (news.ask) {
       this.waiting = news.toDownload;
-      this.#notify(root, `Your scenes now use ${formatBytes(news.toDownload.bytes)} that isn't downloaded`);
+      this.#notify(root, `Followed scenes require ${formatBytes(news.toDownload.bytes)} not downloaded`);
     } else if (!news.toDownload.files) {
       this.waiting = null;
     }
     const open = new Set(news.offers.map((o) => o.path));
     this.offers = [...this.offers.filter((o) => open.has(o.path)), ...news.fresh];
     if (news.fresh.length) {
-      this.#notify(root, `You opened ${stem(news.fresh[0].path)} in Unity: ${formatBytes(news.fresh[0].alone.bytes)} isn't downloaded`);
+      this.#notify(root, `${stem(news.fresh[0].path)} is open in Unity: ${formatBytes(news.fresh[0].alone.bytes)} not downloaded`);
     }
   }
 

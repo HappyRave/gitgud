@@ -151,11 +151,11 @@
       {#if details}
         <div class="details">
           <p class="mu">
-            {plan.total.files.toLocaleString()} LFS files · {plan.onDisk.files.toLocaleString()} on this PC · {plan.parts.cloud.files.toLocaleString()} in the cloud.
-            Saved as <code>lfs.fetchinclude</code> in .git/gitgud/lfs-include.config, included from .git/config: Sourcetree and the terminal follow it.
+            {plan.total.files.toLocaleString()} LFS files · {plan.onDisk.files.toLocaleString()} local · {plan.parts.cloud.files.toLocaleString()} remote only.
+            Filter: <code>lfs.fetchinclude</code> in .git/gitgud/lfs-include.config (applies to all git clients).
           </p>
           {#if partial}
-            <button type="button" class="sm" disabled={!!working} onclick={() => lfs.downloadAll()}>Download everything and stop choosing</button>
+            <button type="button" class="sm" disabled={!!working} onclick={() => lfs.downloadAll()}>Disable partial download and fetch all</button>
           {/if}
         </div>
       {/if}
@@ -167,10 +167,10 @@
       <span class="free">
         <b>Free {formatBytes(plan.freeable.bytes)}</b>
         <span class="mu">· {giveBack.slice(0, 3).map((g) => `${g.name} ${formatBytes(g.bytes)}`).join(", ")}{giveBack.length > 3 ? ", …" : ""}</span>
-        {#if plan.unityOpen}<span class="warn">Unity has {repoName} open: close it to free space. Downloads still work.</span>{/if}
+        {#if plan.unityOpen}<span class="warn">Close Unity to free space.</span>{/if}
       </span>
     {:else}
-      <span class="mu foot">Sizes in GB = GiB.</span>
+      <span class="mu foot">1 GB = 1024³ bytes</span>
     {/if}
     <span class="sp"></span>
     <button type="button" class="sm ghost" aria-expanded={details} onclick={() => (details = !details)}>Details</button>

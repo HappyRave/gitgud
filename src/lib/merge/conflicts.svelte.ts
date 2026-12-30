@@ -79,14 +79,14 @@ export class Conflicts {
   commit = () => {
     const message = this.draft;
     if (this.left === 0 && this.unconfirmed === 0 && message.trim()) {
-      this.#session.write((id) => mergeCommit(id, message), "Merge committed · Ctrl+Z undoes it", "Committing merge…");
+      this.#session.write((id) => mergeCommit(id, message), "Merge committed · Ctrl+Z to undo", "Committing merge…");
     }
   };
 
-  abortMerge = () => this.#session.write((id) => mergeAbort(id), "Merge aborted · Ctrl+Z brings it back", "Aborting merge…");
+  abortMerge = () => this.#session.write((id) => mergeAbort(id), "Merge aborted · Ctrl+Z to undo", "Aborting merge…");
 
   stepRebase = async (step: RebaseStep) => {
-    const done = { continue: "Rebase finished", skip: "Rebase finished", abort: "Rebase aborted · Ctrl+Z brings it back" }[step];
+    const done = { continue: "Rebase finished", skip: "Rebase finished", abort: "Rebase aborted · Ctrl+Z to undo" }[step];
     const label = { continue: "Continuing rebase…", skip: "Skipping commit…", abort: "Aborting rebase…" }[step];
     if ((await this.#session.write((id) => rebaseStep(id, step), undefined, label)) && !this.#session.rebasing) {
       this.#session.notice = done;
@@ -95,7 +95,7 @@ export class Conflicts {
 
   stepSequencer = async (step: SequencerStep) => {
     const verb = this.#session.sequencer?.kind === "revert" ? "Revert" : "Cherry-pick";
-    const done = step === "continue" ? `${verb} finished · Ctrl+Z undoes it` : `${verb} aborted · Ctrl+Z brings it back`;
+    const done = step === "continue" ? `${verb} finished · Ctrl+Z to undo` : `${verb} aborted · Ctrl+Z to undo`;
     const label = step === "continue" ? `Continuing ${verb.toLowerCase()}…` : `Aborting ${verb.toLowerCase()}…`;
     if ((await this.#session.write((id) => sequencerStep(id, step), undefined, label)) && !this.#session.sequencer) {
       this.#session.notice = done;

@@ -119,7 +119,7 @@ describe("AppStatsBar", () => {
     expect(within(pop).getByText("79 % of 1 GB")).toBeInTheDocument();
     expect(within(pop).getByText("812 MB")).toBeInTheDocument();
     expect(within(pop).getByTitle(/2,048 \.meta files/)).toBeInTheDocument();
-    expect(within(pop).getByText(/Not touched: LFS objects/)).toBeInTheDocument();
+    expect(within(pop).getByText(/Excludes LFS objects/)).toBeInTheDocument();
 
     await fireEvent.click(within(pop).getByRole("button", { name: "Clear 826 MB" }));
     expect(await within(pop).findByText("Freed 826 MB")).toBeInTheDocument();
@@ -162,7 +162,7 @@ describe("AppStatsBar", () => {
     expect(screen.getByRole("button", { name: "50 MB today" })).toBeInTheDocument();
     await fireEvent.click(await screen.findByRole("button", { name: "2.7 GB" }));
     const pop = screen.getByRole("dialog");
-    expect(within(pop).getByText("Moved today in every repo")).toBeInTheDocument();
+    expect(within(pop).getByText("Transferred today (all repositories)")).toBeInTheDocument();
     expect(within(pop).getByText("gitgud's updates")).toBeInTheDocument();
     const caches = within(within(pop).getByRole("region", { name: "Caches" }));
     expect(caches.getByText("8 repos · 2.7 GB")).toBeInTheDocument();
@@ -210,7 +210,7 @@ describe("AppStatsBar", () => {
     render(AppStatsBar, { repos: BOAT, repoId: 1, head: "1" });
     await vi.advanceTimersByTimeAsync(2000);
     await fireEvent.click(screen.getByRole("button", { name: "C# 71%" }));
-    expect(screen.getByRole("dialog", { name: "What boat is made of" })).toHaveTextContent("ShaderLab");
+    expect(screen.getByRole("dialog", { name: "Composition of boat" })).toHaveTextContent("ShaderLab");
   });
 });
 
@@ -275,7 +275,7 @@ describe("the Vitals panel", () => {
     const pop = await openPanel(samples);
     const lane = pop.getByRole("slider", { name: "Read back" });
     const under = () => [...lane.parentElement!.querySelectorAll(".when > span")].map((s) => s.textContent);
-    expect(under()).toEqual(["15 min ago", "hover to read back", "now"]);
+    expect(under()).toEqual(["15 min ago", "", "now"]);
     expect(pop.getByText("4.0 %")).toBeInTheDocument();
 
     await fireEvent.keyDown(lane, { key: "ArrowLeft" });
@@ -283,7 +283,7 @@ describe("the Vitals panel", () => {
     expect(pop.getByText("90 %")).toBeInTheDocument();
 
     await fireEvent.keyDown(lane, { key: "End" });
-    expect(under()).toEqual(["15 min ago", "hover to read back", "now"]);
+    expect(under()).toEqual(["15 min ago", "", "now"]);
   });
 
   it("follows the pointer over the charts, and lets go when it leaves", async () => {
@@ -318,8 +318,8 @@ describe("the Vitals panel", () => {
       ],
     );
     const value = (label: string) => pop.getByText(label).nextElementSibling;
-    expect(value("Moved today in this repo")).toHaveTextContent("300 MB 20 MB");
-    expect(value("Most of it: LFS files")).toHaveTextContent("250 MB");
+    expect(value("Transferred today (this repository)")).toHaveTextContent("300 MB 20 MB");
+    expect(value("Mostly LFS files")).toHaveTextContent("250 MB");
     expect(value("Last 30 days")).toHaveTextContent("2.0 GB 50 MB");
   });
 });

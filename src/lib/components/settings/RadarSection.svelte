@@ -5,11 +5,9 @@
 
   let {
     activeRepoId,
-    activeRepoName,
     onerror,
   }: {
     activeRepoId: number | null;
-    activeRepoName: string | null;
     onerror: (message: string | null) => void;
   } = $props();
 
@@ -51,16 +49,16 @@
 <div class="prefs">
   <label class="chk">
     <input type="checkbox" checked={prefs.overlapNotify} onchange={(e) => setOverlapNotify(e.currentTarget.checked)} />
-    <span>Windows notification when a file you're changing won't merge with the remote, while gitgud is in the background</span>
+    <span>Notify in the background when a modified file conflicts with the remote</span>
   </label>
   {#if activeRepoId != null && loadError}
     <p class="err" role="alert">{loadError}</p>
   {:else if activeRepoId != null && mainCheck != null}
     <label class="chk">
       <input type="checkbox" checked={mainCheck} onchange={(e) => setMainCheck(e.currentTarget)} />
-      <span>Also check the main branch's last week in {activeRepoName ?? "this repository"}</span>
+      <span>Also check the last 7 days of the main branch (this repository)</span>
     </label>
-    <p class="hint">Your upstream is always checked. Saved in this repository's local git config.</p>
+    <p class="hint">The upstream is always checked. Stored in the repository's local git config.</p>
   {:else if activeRepoId != null}
     <div class="chk" aria-busy="true"><input type="checkbox" disabled aria-hidden="true" /><span class="skel" style:width="320px"></span></div>
     <p class="hint"><span class="skel" style:width="380px"></span></p>

@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { predictCherryPick, predictRevert } from "$lib/api";
   import { getRepoProgress } from "$lib/repo/activity";
+  import { plural } from "$lib/text";
   import Dialog from "$lib/components/chrome/Dialog.svelte";
   import Icon from "$lib/components/chrome/Icon.svelte";
   import PathList from "$lib/components/chrome/PathList.svelte";
@@ -52,11 +53,9 @@
   {:else if conflicts === null}
     <p class="ab">Checking for conflicts…</p>
   {:else if conflicts.length === 0}
-    <p class="ok"><Icon name="check" /> No conflicts expected: commits onto {branch} right away.</p>
+    <p class="ok"><Icon name="check" /> No conflicts expected.</p>
   {:else}
-    <p class="flag">
-      {conflicts.length} {conflicts.length === 1 ? "file" : "files"} will conflict; you resolve them before finishing.
-    </p>
+    <p class="flag">{plural(conflicts.length, "conflict")} to resolve:</p>
     <PathList paths={conflicts} />
   {/if}
   {#snippet actions()}

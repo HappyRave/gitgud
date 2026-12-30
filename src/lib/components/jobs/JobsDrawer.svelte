@@ -65,7 +65,7 @@
         const d = await jobCenter.detail(id);
         if (!stale) {
           detail = d;
-          detailError = d ? null : "gitgud no longer has this job's details.";
+          detailError = d ? null : "Job details no longer available.";
         }
       } catch (err) {
         if (!stale) {
@@ -165,7 +165,7 @@
         {#each jobCenter.jobs as j (j.id)}
           <JobRow job={j} selected={j.id === jobCenter.selected} {now} onselect={() => (jobCenter.selected = j.id)} />
         {:else}
-          <p class="empty">Nothing yet. Fetches, pulls, pushes, LFS downloads and every write show here.</p>
+          <p class="empty">No jobs.</p>
         {/each}
       </div>
     </div>

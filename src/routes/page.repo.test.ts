@@ -15,7 +15,7 @@ describe("start page: opening a repo", () => {
     app();
     render(Page);
 
-    expect(await screen.findByText("No repositories yet")).toBeInTheDocument();
+    expect(await screen.findByText("No repositories")).toBeInTheDocument();
   });
 
   it("opens the launch path: history in the centre, changes beside it", async () => {
@@ -83,7 +83,7 @@ describe("start page: opening a repo", () => {
 
     await fireEvent.click(screen.getByRole("button", { name: "Open repository…" }));
 
-    expect(await screen.findByText("No repositories yet")).toBeInTheDocument();
+    expect(await screen.findByText("No repositories")).toBeInTheDocument();
     expect(calls.some((c) => c.cmd === "open_repo")).toBe(false);
   });
 
@@ -541,7 +541,7 @@ describe("start page: op log panel", () => {
       return screen.findByRole("dialog", { name: "Restore only the files of “Pull origin/main”?" });
     };
     const dialog = await ask();
-    expect(dialog).toHaveTextContent("2 files would go back to before it, but the commits it brought in stay.");
+    expect(dialog).toHaveTextContent("Restores 2 files to their state before this action. The commits it brought in stay in history");
     await fireEvent.click(within(dialog).getByRole("button", { name: /Cancel/ }));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(restored()).toEqual([]);

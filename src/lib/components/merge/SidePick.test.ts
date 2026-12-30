@@ -33,7 +33,7 @@ describe("SidePick merge by property offer (R9)", () => {
     const open = show();
     expect(await screen.findByText("3 only main")).toBeInTheDocument();
     expect(screen.getByText("1 only lighting")).toBeInTheDocument();
-    expect(screen.getByText("2 clashes")).toBeInTheDocument();
+    expect(screen.getByText("2 conflicts")).toBeInTheDocument();
     expect(screen.getByText("1 object added or deleted")).toBeInTheDocument();
     await fireEvent.keyDown(window, { key: "m" });
     expect(open).toHaveBeenCalledTimes(1);
@@ -55,7 +55,7 @@ describe("SidePick merge by property offer (R9)", () => {
       },
     });
     const open = show();
-    expect(await screen.findByText(/needs lighting, not downloaded from LFS yet/)).toBeInTheDocument();
+    expect(await screen.findByText(/requires lighting \(LFS, not downloaded\)/)).toBeInTheDocument();
     await fireEvent.keyDown(window, { key: "m" });
     expect(open).not.toHaveBeenCalled();
     await fireEvent.click(screen.getByRole("button", { name: /^Fetch it \(/ }));
@@ -182,7 +182,7 @@ describe("SidePick", () => {
 
   it("picks a picture from its own caption, whatever the compare mode", async () => {
     const onpick = pickOf("Art/Hero.png");
-    const keep = await screen.findAllByRole("button", { name: /Keep this one/ });
+    const keep = await screen.findAllByRole("button", { name: /Keep this version/ });
     expect(keep.map((b) => b.closest("figure")?.querySelector(".caption")?.textContent)).toEqual([
       expect.stringContaining("main"),
       expect.stringContaining("feature/ui"),
@@ -194,7 +194,7 @@ describe("SidePick", () => {
 
   it("keeps two cards for a file without a preview", async () => {
     const onpick = pickOf("Data/save.bin");
-    const keep = await screen.findAllByRole("button", { name: /Keep this one/ });
+    const keep = await screen.findAllByRole("button", { name: /Keep this version/ });
     expect(keep.map((b) => !!b.closest(".cards"))).toEqual([true, true]);
     expect(screen.getByText("3.0 KB")).toBeInTheDocument();
     await fireEvent.click(keep[0]);
@@ -204,8 +204,8 @@ describe("SidePick", () => {
   it("offers the deletion on a card when one side deleted a picture", async () => {
     const onpick = pickOf("Art/Hero.png", null);
     expect(await screen.findByText("Deleted on this side")).toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: /Keep this one/ })).toHaveLength(1);
-    await fireEvent.click(screen.getByRole("button", { name: /Keep it deleted/ }));
+    expect(screen.getAllByRole("button", { name: /Keep this version/ })).toHaveLength(1);
+    await fireEvent.click(screen.getByRole("button", { name: /Keep deletion/ }));
     expect(onpick).toHaveBeenLastCalledWith("theirs");
   });
 
@@ -223,7 +223,7 @@ describe("SidePick", () => {
     Object.defineProperty(document, "fonts", { configurable: true, value: { add: vi.fn(), delete: vi.fn() } });
     const onpick = vi.fn();
     render(SidePick, { repoId: 4, path: "UI/Harbour.ttf", revision: 1, yoursLabel: "main", theirsLabel: "feature/ui", lock: null, onpick });
-    const keep = await screen.findAllByRole("button", { name: /Keep this one/ });
+    const keep = await screen.findAllByRole("button", { name: /Keep this version/ });
     expect(keep.map((b) => b.closest(".head")?.textContent)).toEqual([expect.stringContaining("2.0 KB"), expect.stringContaining("3.0 KB")]);
     expect(document.querySelector(".cards")).toBeNull();
     await fireEvent.click(keep[1]);

@@ -6,7 +6,7 @@
     what,
     class: className = "",
     of = null,
-    text = "Something in it broke. The rest of gitgud still works, and Ctrl+Z still undoes.",
+    text = "This pane failed to render. Other panes are unaffected.",
     onclose,
     children,
   }: {
@@ -52,7 +52,7 @@
           {text}
           where={what.replace(/^The (.)/, (_, c: string) => c.toUpperCase())}
           {error}
-          reload={onclose ? "Open it again" : "Reload this pane"}
+          reload={onclose ? "Reload" : "Reload this pane"}
           onreload={again}
           onclose={onclose &&
             (() => {

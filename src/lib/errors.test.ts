@@ -13,7 +13,7 @@ describe("explainError", () => {
   });
 
   it("tells a file that is gone from a commit git doesn't know: fetching only helps the second", () => {
-    expect(explain("fileGone").title).toContain("file");
+    expect(explain("fileGone").title).toBe("File not found");
     expect(explain("fileGone").fix).toBeUndefined();
     expect(explain("unknownRevision").fix?.id).toBe("fetch");
   });

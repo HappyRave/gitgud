@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { MergeState } from "$lib/api";
   import { repoTab } from "$lib/repo/context";
+  import { plural } from "$lib/text";
   import ConflictView from "$lib/components/merge/ConflictView.svelte";
   import OpLogPanel from "$lib/components/history/OpLogPanel.svelte";
 
@@ -32,8 +33,8 @@
     <section class="pane" aria-label="Step resolved">
       <div class="ph">Step {rebasing.step} of {rebasing.total} resolved</div>
       <div class="empty">
-        <b>Every file of "{rebasing.subject}" is resolved</b>
-        <span>Continue commits it and applies the next {rebasing.total - rebasing.step || "no"} commit{rebasing.total - rebasing.step === 1 ? "" : "s"}.</span>
+        <b>All conflicts in "{rebasing.subject}" resolved</b>
+        <span>{rebasing.total > rebasing.step ? `Continue applies the remaining ${plural(rebasing.total - rebasing.step, "commit")}.` : "Continue finishes the rebase."}</span>
         <span><button class="pri" disabled={busy} onclick={() => conflicts.stepRebase("continue")}>Continue rebase</button></span>
       </div>
     </section>
@@ -42,7 +43,7 @@
     <section class="pane" aria-label="Conflicts resolved">
       <div class="ph">{sequencer.shortId} resolved</div>
       <div class="empty">
-        <b>Every file of "{sequencer.subject}" is resolved</b>
+        <b>All conflicts in "{sequencer.subject}" resolved</b>
         <span>Continue commits the {verb}.</span>
         <span><button class="pri" disabled={busy} onclick={() => conflicts.stepSequencer("continue")}>Continue {verb}</button></span>
       </div>

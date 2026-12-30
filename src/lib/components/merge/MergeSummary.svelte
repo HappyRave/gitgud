@@ -43,7 +43,7 @@
       </ul>
     </div>
   {:else}
-    <p class="ab pad">git merged every file on its own; nothing was left to resolve.</p>
+    <p class="ab pad">All files merged automatically.</p>
   {/if}
   <div class="cbox">
     <textarea aria-label="Merge commit message" rows="6" bind:value={message} onkeydown={onKeydown}></textarea>
@@ -51,7 +51,7 @@
       {#if unconfirmedCount > 0}
         <span class="warn">Confirm {unconfirmedCount} Smart Merge verification item(s) before committing.</span>
       {:else}
-        <span class="ab">Message prefilled; what was picked per file goes into the body.</span>
+        <span class="ab">The message lists the resolution of each file.</span>
       {/if}
       <span class="sp"></span>
       <button class="pri" disabled={!canFinish} onclick={oncommit}

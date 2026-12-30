@@ -25,8 +25,8 @@
 
   const LABELS: Record<ChangesView, { label: string; icon: IconName; title: string }> = {
     list: { label: "List", icon: "list", title: "Every changed file, by path" },
-    tree: { label: "Tree", icon: "tree", title: "Changed files in their folders" },
-    ticks: { label: "Ticks", icon: "ticks", title: "One list: ticked files are staged" },
+    tree: { label: "Tree", icon: "tree", title: "Folder tree" },
+    ticks: { label: "Ticks", icon: "ticks", title: "Single list with staging checkboxes" },
   };
 
   let input = $state<HTMLInputElement | null>(null);

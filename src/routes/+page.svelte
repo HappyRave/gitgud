@@ -258,7 +258,7 @@
       </div>
     {/if}
     <div class="view" class:off={!libShown} hidden={!libShown}>
-      <PaneGuard what="The Library" text="Something in it broke. Your open tabs still work.">
+      <PaneGuard what="The Library" text="The Library failed to render. Open tabs are unaffected.">
         <LibraryView active={libShown} suspended={appModalOpen} {library} {git} />
       </PaneGuard>
     </div>
@@ -268,7 +268,7 @@
       {@const isTabActive = !whatsNew.shown && tabs.isActive(tab.path)}
       {#if isTabActive || tabs.mounted.has(tabKey)}
         <div class="view" class:off={!isTabActive} hidden={!isTabActive}>
-          <PaneGuard what="This repository" text="Something in its tab broke. Nothing in the repository changed, and your other tabs still work.">
+          <PaneGuard what="This repository" text="This tab failed to render. The repository was not modified; other tabs are unaffected.">
             <RepoView
               bind:this={repoViews[tabKey]}
               path={tab.path}

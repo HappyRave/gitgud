@@ -66,7 +66,7 @@ describe("ConflictView", () => {
     const pick = await screen.findByRole("region", { name: "Pick a side for t.png" });
 
     expect(await within(pick).findByText("Deleted on this side")).toBeInTheDocument();
-    expect(within(pick).getByRole("button", { name: /Keep it deleted/ })).toBeInTheDocument();
+    expect(within(pick).getByRole("button", { name: /Keep deletion/ })).toBeInTheDocument();
   });
 
   it("after a pick, moves to the next open file", async () => {

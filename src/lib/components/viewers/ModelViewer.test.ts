@@ -233,7 +233,7 @@ describe("ModelViewer", () => {
     render(ModelViewer, { repoId: 1, path: "Scenes/Mirror.unity", before: HEAD, after: DISK });
     await screen.findByText("On disk");
     await fireEvent.click(screen.getByRole("button", { name: /warnings?$/ }));
-    expect(screen.getByText("1,240 gitignored files come from your disk copy, the same in both versions")).toBeInTheDocument();
+    expect(screen.getByText("1,240 ignored files read from disk for both versions")).toBeInTheDocument();
   });
 
   it("shows an added file alone, with compare and Changes off", async () => {

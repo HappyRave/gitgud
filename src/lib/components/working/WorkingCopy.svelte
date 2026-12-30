@@ -413,7 +413,6 @@
       {:else}
         <div class="no-file">
           <span class="dh-empty">No file selected</span>
-          <p class="ab">Pick a file to see its diff.</p>
         </div>
       {/if}
     </div>
@@ -489,9 +488,6 @@
     border-bottom: 1px solid var(--line);
     color: var(--muted);
     font-size: 11.5px;
-  }
-  .no-file p {
-    margin: auto;
   }
   .keys {
     flex: 1;

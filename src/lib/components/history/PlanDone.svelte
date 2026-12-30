@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import type { PlanResult } from "$lib/plan/plan";
+  import { plural } from "$lib/text";
   import { clock } from "$lib/time";
   import Icon from "$lib/components/chrome/Icon.svelte";
 
@@ -35,7 +36,7 @@
       {/if}
       {#if done.summary}<span>{done.summary}</span>{/if}
       {#if done.pushed}
-        <div class="flag">{done.pushed} still has the old {done.before} commit{done.before === 1 ? "" : "s"}. Push replaces them.</div>
+        <div class="flag">{done.pushed} has the previous {plural(done.before, "commit")}. Force push required.</div>
       {/if}
       <div class="btns">
         {#if done.pushed && onforcepush}

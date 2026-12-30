@@ -56,7 +56,7 @@ export function createProposalActions(
     const refused = await confirmable(
       session,
       (id) => proposalApprove(id, proposalId, selectedPaths, message, true, undoCommits),
-      "Proposal approved and committed · Ctrl+Z undoes it",
+      "Proposal approved and committed · Ctrl+Z to undo",
       "Committing proposal…",
     );
     if (refused?.kind === "undoesCommits" && id !== null && session.current(id)) {
@@ -75,7 +75,7 @@ export function createProposalActions(
     const id = session.id;
     const ok = await write(
       (repoId) => proposalApprove(repoId, proposal.id, selectedPaths, message, false),
-      "Proposal approved and staged · Ctrl+Z undoes it",
+      "Proposal approved and staged · Ctrl+Z to undo",
       "Staging proposal…",
     );
     if (!ok || id === null || !session.current(id)) {

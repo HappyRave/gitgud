@@ -23,14 +23,13 @@
   <div class="banner" role="region" aria-label="Rebase in progress">
     <span class="ic"><Icon name="rebase" /></span>
     <span class="what">
-      Stopped at step {rebase.step} of {rebase.total} to edit <b>{rebase.subject}</b> · change files and stage them; Continue amends the
-      commit
+      Stopped at step {rebase.step} of {rebase.total} to edit <b>{rebase.subject}</b> · Stage changes, then Continue to amend
     </span>
     <span class="sp"></span>
     <button class="pri" disabled={busy} title="Amend the commit with what is staged, then apply the next commits" onclick={oncontinue}
       >Continue</button
     >
-    <button class="bad" disabled={busy} title="Undoable with Ctrl+Z" onclick={onabort}>Abort, back to before</button>
+    <button class="bad" disabled={busy} title="Undoable with Ctrl+Z" onclick={onabort}>Abort rebase</button>
   </div>
 {:else}
 <div class="banner" class:done={left === 0} role="region" aria-label="Rebase in progress">
@@ -44,7 +43,7 @@
   <button class:pri={left === 0} disabled={left > 0 || busy} title={left ? "Resolve every file first" : "Apply the next commits"} onclick={oncontinue}
     >Continue</button
   >
-  <button disabled={busy} title="Drop this commit and go on" onclick={onskip}>Skip commit</button>
-  <button class="bad" disabled={busy} title="Undoable with Ctrl+Z" onclick={onabort}>Abort, back to before</button>
+  <button disabled={busy} title="Skip this commit" onclick={onskip}>Skip commit</button>
+  <button class="bad" disabled={busy} title="Undoable with Ctrl+Z" onclick={onabort}>Abort rebase</button>
 </div>
 {/if}

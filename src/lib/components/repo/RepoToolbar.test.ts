@@ -101,7 +101,7 @@ describe("RepoToolbar sync buttons", () => {
     expect(pull).toHaveClass("pri");
     expect(push).toHaveClass("outline");
     expect(push).not.toHaveClass("pri");
-    expect(push.title).toContain("pull first");
+    expect(push.title).toContain("pull required");
   });
 
   it("offers a lit Publish for a branch with no upstream", () => {

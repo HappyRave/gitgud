@@ -41,7 +41,7 @@ pub(super) fn unchecked(
         None => format!("\"{action}\" ran, but some files may still be at the old version"),
     };
     Error::Refused(format!(
-        "{start}: {why}. Close it there, then look at your changes before you commit"
+        "{start}: {why}. Close that program, then review the changes before committing"
     ))
 }
 

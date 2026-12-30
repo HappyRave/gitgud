@@ -115,9 +115,9 @@
     amend
       ? `Amending last commit${staged > 0 ? ` + ${staged} file${staged === 1 ? "" : "s"}` : ""}`
       : staged === 0
-        ? "Stage files to commit them"
+        ? "No staged files"
         : message.trim() === ""
-          ? `Write a summary to commit ${staged} file${staged === 1 ? "" : "s"}`
+          ? `Summary required · ${staged} file${staged === 1 ? "" : "s"} staged`
           : `${staged} file${staged === 1 ? "" : "s"} staged${branch ? ` · on ${branch}` : ""}`,
   );
   const buttonLabel = $derived(
@@ -379,13 +379,13 @@
           onkeydown={onKey}
           oninput={onSummary}
           onfocus={() => (typing = true)}
-          placeholder="Summary · what changed and why"
+          placeholder="Summary"
           aria-label="Commit message"
           rows="1"
         ></textarea>
       </div>
       {#if parts.summary}
-        <span class="count" class:over={parts.summary.length > SUMMARY_MAX} title="Hosts cut a summary after {SUMMARY_MAX} characters"
+        <span class="count" class:over={parts.summary.length > SUMMARY_MAX} title="Over {SUMMARY_MAX} characters: truncated by most Git hosts"
           >{parts.summary.length} / {SUMMARY_MAX}</span
         >
       {/if}
@@ -397,7 +397,7 @@
       onkeydown={onKey}
       oninput={() => (historyAt = -1)}
       onfocus={() => (typing = true)}
-      placeholder="Details, if there's more to say"
+      placeholder="Description (optional)"
       aria-label="Commit details"
     ></textarea>
   </div>
@@ -410,14 +410,14 @@
       {@const offer = offered}
       <button
         type="button"
-        title={`Replaces what you typed with:\n\n${offer.text}`}
+        title={`Replaces the current message with:\n\n${offer.text}`}
         onclick={() => {
           useProposed(offer);
           box?.focus();
         }}><Icon name="sparkle" /> <span>Use the proposal's</span></button
       >
     {:else if readyDraft !== null}
-      <button type="button" title={`Replaces what you typed with:\n\n${readyDraft}`} onclick={() => useDraft(readyDraft!)}
+      <button type="button" title={`Replaces the current message with:\n\n${readyDraft}`} onclick={() => useDraft(readyDraft!)}
         ><Icon name="sparkle" /> <span>Use draft</span></button
       >
     {:else if ondraft}

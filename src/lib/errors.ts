@@ -14,18 +14,18 @@ export interface ExplainedError {
 const EXPLAINED: Partial<Record<FailureKind, ExplainedError>> = {
   libraryDamaged: {
     title: "Your Library can't be read",
-    explanation: "Its file is damaged, so no repository is listed. gitgud won't change it: repair or remove it, then restart.",
+    explanation: "library.json is damaged and was left unchanged. Repair or delete it, then restart gitgud.",
     fix: { id: "libraryFolder", label: "Open its folder" },
   },
   remoteAhead: {
     title: "Remote has newer commits",
-    explanation: "The remote branch moved ahead since your last fetch. Pull to bring in those commits before pushing.",
+    explanation: "The remote branch has commits not in the local branch. Pull before pushing.",
     concept: "Push rejected",
     fix: { id: "pull", label: "Pull now" },
   },
   pushRejected: {
     title: "Push rejected by remote",
-    explanation: "The remote branch doesn't match what you last fetched. Fetch updates first or use Push… with lease.",
+    explanation: "The remote branch changed since the last fetch. Fetch, or force push with lease.",
     concept: "Push rejected",
     fix: { id: "fetch", label: "Fetch remotes" },
   },
@@ -41,24 +41,24 @@ const EXPLAINED: Partial<Record<FailureKind, ExplainedError>> = {
   },
   indexLocked: {
     title: "Another Git process is holding the repository lock",
-    explanation: "A running Git tool (or an interrupted crash) left `.git/index.lock` behind. Wait for it to finish, or remove that stale lock file if nothing is running.",
+    explanation: "`.git/index.lock` exists. Wait for the running Git process to finish, or delete the file if none is running.",
     concept: "Lock file",
   },
   refLocked: {
     title: "Branch reference lock failed",
-    explanation: "A local or remote branch name conflicts with another folder-prefixed branch or stale lock. Fetching with prune usually cleans it up.",
+    explanation: "The branch name conflicts with another branch or a stale lock. Fetch with prune to remove stale references.",
     concept: "Ref lock",
     fix: { id: "fetchPrune", label: "Fetch & prune" },
   },
   editsInTheWay: {
     title: "Uncommitted edits block this switch or merge",
-    explanation: "Switching or merging would overwrite files you modified locally. Stash them safely first (undoable later).",
+    explanation: "Local changes to these files would be overwritten. Commit or stash them first.",
     concept: "Dirty working copy",
     fix: { id: "stash", label: "Stash changes…" },
   },
   newFilesInTheWay: {
     title: "Untracked files would be overwritten",
-    explanation: "New files on disk share paths with the target branch. Stash (with untracked files) or move them aside first.",
+    explanation: "Untracked files share paths with the target branch. Stash or move them first.",
     concept: "Untracked files",
     fix: { id: "stash", label: "Stash with untracked…" },
   },
@@ -70,11 +70,11 @@ const EXPLAINED: Partial<Record<FailureKind, ExplainedError>> = {
   },
   notARepo: {
     title: "Not a Git repository",
-    explanation: "That folder has no `.git` history or moved away. Check the path or locate it in the Library.",
+    explanation: "No `.git` folder at this path. Check the path or locate the repository in the Library.",
   },
   detached: {
     title: "Detached HEAD cannot push directly",
-    explanation: "You're viewing a commit rather than a branch. Create a branch first so new work isn't left unattached.",
+    explanation: "HEAD is not on a branch. Create a branch before pushing.",
     concept: "Detached HEAD",
   },
   conflicts: {
@@ -96,26 +96,26 @@ const EXPLAINED: Partial<Record<FailureKind, ExplainedError>> = {
   },
   notFullyMerged: {
     title: "Branch has unmerged commits",
-    explanation: "Deleting it normally refuses so work isn't lost; force delete if you genuinely meant to drop it.",
+    explanation: "Git refuses to delete a branch with unmerged commits. Use Force delete to remove it.",
     concept: "Unmerged branch",
   },
   fileGone: {
-    title: "That file isn't there any more",
-    explanation: "It was moved, renamed or deleted since the list was read. The list now shows what's on disk: try again from there.",
+    title: "File not found",
+    explanation: "It was moved, renamed or deleted. The list has been refreshed.",
   },
   unknownRevision: {
     title: "Branch or commit wasn't found",
-    explanation: "That reference no longer exists or was mistyped. Fetching brings the latest list.",
+    explanation: "The reference doesn't exist. Fetch to update the list.",
     fix: { id: "fetch", label: "Fetch remotes" },
   },
   submoduleChanged: {
     title: "Submodule has local changes",
-    explanation: "A nested submodule folder is dirty. Commit, stash, or discard changes inside it before switching.",
+    explanation: "Commit, stash or discard the submodule's changes before switching.",
     concept: "Submodule",
   },
   lfs: {
     title: "Git LFS transfer or pointer error",
-    explanation: "Git LFS couldn't download or smudge a large asset. Check network/auth and that git-lfs is installed.",
+    explanation: "Download or smudge failed. Check the network, credentials and git-lfs installation.",
     concept: "Git LFS",
     fix: { id: "settings", label: "Check diagnostics…" },
   },
@@ -130,7 +130,7 @@ const EXPLAINED: Partial<Record<FailureKind, ExplainedError>> = {
   },
   ownership: {
     title: "Repository folder ownership mismatch",
-    explanation: "Git blocked access because the folder owner differs from your Windows account. Mark it as safe in global git config if you trust it.",
+    explanation: "The folder belongs to another Windows account. Add it to safe.directory to allow access.",
     concept: "safe.directory",
   },
 };

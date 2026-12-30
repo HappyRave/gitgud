@@ -30,21 +30,20 @@
 
 <Dialog title="Branch diverged from {upstream}" width={480} hint="Undoable with Ctrl+Z" {oncancel} onsubmit={() => !busy && onpull(strategy, remember)}>
   <p class="desc">
-    You have <b>{ahead}</b> local {ahead === 1 ? "commit" : "commits"} and <b>{upstream}</b> has
-    <b>{behind}</b> {behind === 1 ? "commit" : "commits"}. Choose how to combine them:
+    <b>{ahead}</b> local {ahead === 1 ? "commit" : "commits"}, <b>{behind}</b> {behind === 1 ? "commit" : "commits"} on <b>{upstream}</b>.
   </p>
   <label class="opt" class:sel={strategy === "rebase"}>
     <input type="radio" name="pull-strategy" value="rebase" bind:group={strategy} />
     <div>
       <b>Rebase local commits on top</b>
-      <span class="ab">Replays your {ahead} {ahead === 1 ? "commit" : "commits"} cleanly above {upstream}; no merge commit.</span>
+      <span class="ab">Reapplies {ahead} {ahead === 1 ? "commit" : "commits"} on top of {upstream}.</span>
     </div>
   </label>
   <label class="opt" class:sel={strategy === "merge"}>
     <input type="radio" name="pull-strategy" value="merge" bind:group={strategy} />
     <div>
       <b>Merge {upstream} into current branch</b>
-      <span class="ab">Creates a merge commit joining both histories as they happened.</span>
+      <span class="ab">Creates a merge commit.</span>
     </div>
   </label>
   <label class="chk">

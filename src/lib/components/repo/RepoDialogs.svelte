@@ -72,7 +72,7 @@
     onconfirm={then("deleteBranch", on.deleteBranch)}
     oncancel={close}
   >
-    Deletes <b>{ask.branch}</b> on <b>{ask.remote}</b>. This removes the branch from the remote immediately and cannot be undone with Ctrl+Z.
+    Deletes <b>{ask.branch}</b> from <b>{ask.remote}</b>. This can't be undone.
   </ConfirmDialog>
 {:else if ask?.kind === "deleteBranch"}
   <ConfirmDialog
@@ -83,7 +83,7 @@
     onconfirm={then("deleteBranch", on.deleteBranch)}
     oncancel={close}
   >
-    <b>{ask.branch}</b> has commits that aren't merged into your current branch. Force-deleting removes the branch pointer (undoable with Ctrl+Z).
+    <b>{ask.branch}</b> has commits not merged into the current branch.
   </ConfirmDialog>
 {:else if ask?.kind === "deleteRemoteTag"}
   <ConfirmDialog
@@ -95,11 +95,11 @@
     onconfirm={then("deleteRemoteTag", on.deleteRemoteTag)}
     oncancel={close}
   >
-    Deletes <b>{ask.tag}</b> on <b>{ask.remote}</b> for everyone, at once. Ctrl+Z can't bring it back; your local tag stays.
+    Deletes <b>{ask.tag}</b> from <b>{ask.remote}</b>. The local tag is kept. This can't be undone.
   </ConfirmDialog>
 {:else if ask?.kind === "forceUnlock"}
   <ConfirmDialog
-    title="Break {ask.owner}'s lock?"
+    title="Force unlock file?"
     confirm="Force unlock"
     hint="Can't be undone"
     bad
@@ -107,7 +107,7 @@
     onconfirm={then("forceUnlock", on.forceUnlock)}
     oncancel={close}
   >
-    <b>{ask.owner}</b> has <code>{ask.path}</code> locked and may be working on it. Once the lock is broken, someone else can push the file over their changes.
+    <code>{ask.path}</code> is locked by <b>{ask.owner}</b>. After a force unlock, other users can lock and push this file.
   </ConfirmDialog>
 {:else if ask?.kind === "reset"}
   <ResetDialog
@@ -130,8 +130,8 @@
     onconfirm={then("restoreFiles", on.restoreFiles)}
     oncancel={close}
   >
-    {plural(ask.entry.paths.length, "file")} would go back to before it, but the commits it brought in stay. The files then show as changes that undo those commits,
-    and committing them takes out your teammates' work. To take back all of it, use Undo or Restore whole repo.
+    Restores {plural(ask.entry.paths.length, "file")} to {ask.entry.paths.length === 1 ? "its" : "their"} state before this action. The commits it brought in stay in history,
+    so the {ask.entry.paths.length === 1 ? "file will show as a change that reverts" : "files will show as changes that revert"} them. To revert the whole action, use Undo or Restore whole repo.
   </ConfirmDialog>
 {:else if ask?.kind === "sequencer"}
   <CherryPickDialog
@@ -166,11 +166,11 @@
 {:else if ask?.kind === "openAssets"}
   <Dialog title="Unity Editor is open" oncancel={close}>
     <p class="ab">
-      <code>Temp/UnityLockfile</code> is present and <b>{ask.label}</b> updates files inside
-      <code>Assets/</code>. Modifying Assets while Unity is running can trigger broken asset reloads or lock errors.
+      <b>{ask.label}</b> modifies files in <code>Assets/</code> while Unity has the project open. This can cause failed imports or file-lock
+      errors.
     </p>
     {#snippet actions()}
-      <button type="button" class="pri" onclick={then("openAssets", (a) => a.run())}>Proceed anyway</button>
+      <button type="button" class="pri" onclick={then("openAssets", (a) => a.run())}>Continue</button>
     {/snippet}
   </Dialog>
 {/if}

@@ -26,7 +26,7 @@ describe("UpdateDialog", () => {
     const calls = mockCommands({ update_install: () => new Promise(() => {}) });
     render(UpdateDialog, { offer: OFFER, onskip: () => {}, onlater: () => {} });
 
-    expect(screen.getByRole("heading", { name: "gitgud 0.2.0 is out" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "gitgud 0.2.0 available" })).toBeInTheDocument();
     expect(screen.getByText("New things.")).toBeInTheDocument();
     // Above Settings, where the manual check opens it.
     expect(screen.getByRole("dialog").parentElement!.style.zIndex).toBe("var(--z-over-modal)");

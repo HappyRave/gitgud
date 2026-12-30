@@ -126,17 +126,17 @@ describe("pack cards", () => {
     expect(packName(pack({ path: "Assets/DEBUG/DEV_Lucas", sandbox: true }))).toBe("DEBUG/DEV_Lucas");
     expect(stem("Assets/SCENES/Mission Z II 0 - Network.unity")).toBe("Mission Z II 0 - Network");
     expect(names(["A", "B", "C", "D"])).toBe("A, B and 2 more");
-    expect(names(["A", "B"])).toBe("A and B");
+    expect(names(["A", "B"])).toBe("A, B");
     expect(shortScene("Assets/SCENES/Mission Z II 0 - Network.unity")).toBe("Network");
     expect(shortScene("Assets/Test.unity")).toBe("Test");
   });
 
   it("says why a pack is here", () => {
     const used = pack({ usedBy: ["S/Network.unity", "S/Offline.unity"], parts: parts(1150, 0, 0, 400, 1290) });
-    expect(why(used, fmt)).toBe("Network and Offline use 1150 B of it · shapes 400 B");
-    expect(why(pack({ parts: parts(0, 0, 0, 791) }), fmt)).toBe("Nothing uses it yet · its shapes are 791 B");
-    expect(why(pack({ sandbox: true }), fmt)).toBe("Nothing you follow uses it");
-    expect(why(pack({ level: "all", parts: parts(0, 0, 50) }), fmt)).toBe("Kept whole");
+    expect(why(used, fmt)).toBe("1150 B used by Network, Offline · meshes 400 B");
+    expect(why(pack({ parts: parts(0, 0, 0, 791) }), fmt)).toBe("Not used · meshes 791 B");
+    expect(why(pack({ sandbox: true }), fmt)).toBe("Not used by followed scenes");
+    expect(why(pack({ level: "all", parts: parts(0, 0, 50) }), fmt)).toBe("Kept in full");
   });
 
   it("hints what the next level costs or frees", () => {
@@ -144,7 +144,7 @@ describe("pack cards", () => {
     expect(levelHint(lean, fmt)).toBe("+30 B for Auto");
     expect(levelHint(pack({ parts: parts(10, 0, 0, 20, 70) }), fmt)).toBe("+70 B for All");
     expect(levelHint(pack({ parts: parts(0, 0, 0, 90, 10) }), fmt)).toBe("Lean frees 90 B");
-    expect(levelHint(pack({ level: "all" }), fmt)).toBe("kept whole");
+    expect(levelHint(pack({ level: "all" }), fmt)).toBe("kept in full");
   });
 
   it("draws a gauge in the five colours, cloud empty, freeable striped", () => {

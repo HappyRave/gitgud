@@ -47,19 +47,19 @@ describe("words", () => {
   it("says what changed, when, and what to do", () => {
     expect(headline(lobby, NOW)).toBe("Playfield 1 - Lobby.unity changed on origin/PartyGame 40 min ago");
     expect(headline({ ...lobby, newest: NOW - 20 }, NOW)).toContain("just now");
-    expect(advice(lobby)).toMatch(/^JG changed it and you're editing it/);
-    expect(advice({ ...lobby, dirty: false })).toContain("a commit you haven't pushed");
+    expect(advice(lobby)).toBe("Changed by JG; also modified in the working copy. Can't be merged as text: commit, then pull.");
+    expect(advice({ ...lobby, dirty: false })).toContain("also changed in an unpushed commit");
     const onMain = { ...lobby, on: "origin/main", trunk: true };
     expect(advice(onMain)).toBe(
-      "JG changed it on origin/main and you're editing it. Git can't merge it line by line: merge origin/main in now, while your part is small.",
+      "Changed by JG on origin/main; also modified in the working copy. Can't be merged as text: merge origin/main.",
     );
-    expect(advice({ ...onMain, dirty: false })).toContain("so does a commit of yours");
+    expect(advice({ ...onMain, dirty: false })).toContain("also changed in a local commit");
   });
 
   it("counts for the strip, won't-merge first", () => {
-    expect(laneLine([lobby, code])).toBe("2 of your files also changed on origin/PartyGame");
+    expect(laneLine([lobby, code])).toBe("2 modified files also changed on origin/PartyGame");
     expect(laneLine([lobby, file("a", { on: "origin/main", trunk: true }), code])).toBe(
-      "2 of your files also changed on origin/PartyGame, 1 on origin/main",
+      "2 modified files also changed on origin/PartyGame, 1 on origin/main",
     );
     const wont = { what: "1 file won't merge", on: " with origin/PartyGame" };
     expect(stripLabel(radar)).toEqual({ parts: [wont], risk: "wontMerge" });

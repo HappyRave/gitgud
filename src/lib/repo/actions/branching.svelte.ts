@@ -53,8 +53,13 @@ export function createBranchingActions(
     const first = fileName(files[0]);
     const rest = files.length > 1 ? ` and ${plural(files.length - 1, "other file")}` : "";
     return {
-      title: `Can't switch to ${checkoutTarget(current.option).name} yet`,
-      text: kind === "newFilesInTheWay" ? `it has its own ${first}${rest}, which would replace yours` : `your edits to ${first}${rest} would be overwritten`,
+      title: `Can't switch to ${checkoutTarget(current.option).name}`,
+      text:
+        kind !== "newFilesInTheWay"
+          ? `Uncommitted changes to ${first}${rest} would be overwritten`
+          : files.length > 1
+            ? `Untracked ${first}${rest} exist in the target branch and would be overwritten`
+            : `Untracked file ${first} exists in the target branch and would be overwritten`,
       actions: [
         {
           label: "Commit first",
@@ -107,7 +112,7 @@ export function createBranchingActions(
 
   function stashAndSwitch(option: CheckoutOption) {
     const { name } = checkoutTarget(option);
-    void write((id) => stashAndCheckout(id, option), `Stashed your changes and switched to ${name} · Ctrl+Z undoes both`, `Checking out ${name}…`);
+    void write((id) => stashAndCheckout(id, option), `Changes stashed, switched to ${name} · Ctrl+Z to undo both`, `Checking out ${name}…`);
   }
 
   function runCheckout(option: CheckoutOption) {
@@ -115,13 +120,13 @@ export function createBranchingActions(
       deps.nav.ask = { kind: "branch", mode: "checkoutRemote", remoteBranch: option.remote };
       return;
     }
-    switchTo(option, (id) => checkoutOption(id, option), `Checked out ${checkoutTarget(option).name} · Ctrl+Z undoes it`);
+    switchTo(option, (id) => checkoutOption(id, option), `Checked out ${checkoutTarget(option).name} · Ctrl+Z to undo`);
   }
 
   const stashWrite = (kind: "apply" | "pop" | "drop", { id: stash, index }: StashRef) => {
     const run = { apply: stashApply, pop: stashPop, drop: stashDrop }[kind];
     const [doing, done] = { apply: ["Applying", "Applied"], pop: ["Popping", "Popped"], drop: ["Dropping", "Dropped"] }[kind];
-    return write((id) => run(id, stash), `${done} stash@{${index}} · Ctrl+Z undoes it`, `${doing} stash@{${index}}…`);
+    return write((id) => run(id, stash), `${done} stash@{${index}} · Ctrl+Z to undo`, `${doing} stash@{${index}}…`);
   };
 
   return {
@@ -135,7 +140,7 @@ export function createBranchingActions(
     fastForwardTo: (commit: string, shortId: string) => {
       const label = `Fast-forward to ${shortId}`;
       void guardAssets(label, `HEAD..${commit}`, () =>
-        void write((id) => fastForward(id, commit), `Fast-forwarded to ${shortId} · Ctrl+Z undoes it`, `Fast-forwarding to ${shortId}…`),
+        void write((id) => fastForward(id, commit), `Fast-forwarded to ${shortId} · Ctrl+Z to undo`, `Fast-forwarding to ${shortId}…`),
       );
     },
     /** Switches to `local`, created to track `remote` (`origin/x`); asks for a name when there is a branch called so. */
@@ -192,22 +197,22 @@ export function createBranchingActions(
       const branch = session.branchName;
       void guardAssets(`Rebase ${branch} onto ${onto}`, `${onto}...HEAD`, async () => {
         if ((await write((id) => rebase(id, onto), undefined, `Rebasing ${branch} onto ${onto}…`)) && !session.rebasing) {
-          session.notice = `Rebased ${branch} onto ${onto} · Ctrl+Z undoes it`;
+          session.notice = `Rebased ${branch} onto ${onto} · Ctrl+Z to undo`;
         }
       });
     },
     submitBranch: (a: AskOf<"branch">, name: string, checkoutNew: boolean) => {
       if (a.mode === "create") {
-        void write((id) => createBranch(id, name, a.at ?? null, checkoutNew), `Created ${name} · Ctrl+Z undoes it`, `Creating ${name}…`);
+        void write((id) => createBranch(id, name, a.at ?? null, checkoutNew), `Created ${name} · Ctrl+Z to undo`, `Creating ${name}…`);
       } else if (a.mode === "rename" && a.currentName) {
         const from = a.currentName;
-        void write((id) => renameBranch(id, from, name), `Renamed ${from} to ${name} · Ctrl+Z undoes it`, `Renaming ${from}…`);
+        void write((id) => renameBranch(id, from, name), `Renamed ${from} to ${name} · Ctrl+Z to undo`, `Renaming ${from}…`);
       } else if (a.mode === "checkoutRemote" && a.remoteBranch) {
         const remoteBranch = a.remoteBranch;
         switchTo(
           { kind: "track", remote: remoteBranch, local: name, taken: false },
           (id) => checkoutRemote(id, remoteBranch, name),
-          `Checked out ${name} · Ctrl+Z undoes it`,
+          `Checked out ${name} · Ctrl+Z to undo`,
         );
       }
     },
@@ -231,7 +236,7 @@ export function createBranchingActions(
     runRestack: (topBranch: string, onto: string) => {
       return write(
         (id) => restack(id, topBranch, onto),
-        `Restacked ${topBranch} onto ${onto} · Ctrl+Z undoes it`,
+        `Restacked ${topBranch} onto ${onto} · Ctrl+Z to undo`,
         `Restacking ${topBranch} onto ${onto}…`,
       );
     },
@@ -244,7 +249,7 @@ export function createBranchingActions(
         deps.nav.ask = { kind: "deleteBranch", type: "remote", branch, remote };
         return;
       }
-      const ok = await write((id) => deleteBranch(id, branch, false), `Deleted ${branch} · Ctrl+Z undoes it`, `Deleting ${branch}…`);
+      const ok = await write((id) => deleteBranch(id, branch, false), `Deleted ${branch} · Ctrl+Z to undo`, `Deleting ${branch}…`);
       if (!ok && session.error?.kind === "notFullyMerged") {
         session.error = null;
         deps.nav.ask = { kind: "deleteBranch", type: "forceLocal", branch };
@@ -267,7 +272,7 @@ export function createBranchingActions(
           "Delete",
         );
       } else {
-        void write((id) => deleteBranch(id, a.branch, true), `Deleted ${a.branch} · Ctrl+Z undoes it`, `Deleting ${a.branch}…`);
+        void write((id) => deleteBranch(id, a.branch, true), `Deleted ${a.branch} · Ctrl+Z to undo`, `Deleting ${a.branch}…`);
       }
     },
     runSequencer: async (a: AskOf<"sequencer">) => {
@@ -279,7 +284,7 @@ export function createBranchingActions(
         `${pick ? "Cherry-picking" : "Reverting"} ${a.shortId}…`,
       );
       if (ok && !session.sequencer) {
-        session.notice = `${pick ? "Cherry-picked" : "Reverted"} ${a.shortId} · Ctrl+Z undoes it`;
+        session.notice = `${pick ? "Cherry-picked" : "Reverted"} ${a.shortId} · Ctrl+Z to undo`;
       }
     },
     openPrForBranch: async (branch: string) => {

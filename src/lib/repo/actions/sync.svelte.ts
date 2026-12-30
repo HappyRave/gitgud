@@ -30,9 +30,9 @@ import { confirmable } from "./confirmable";
 
 const PULLED_NOTICE = {
   upToDate: "Already up to date",
-  fastForwarded: "Pulled (fast-forward) · Ctrl+Z undoes it",
-  merged: "Pulled (merged) · Ctrl+Z undoes it",
-  rebased: "Pulled (rebased) · Ctrl+Z undoes it",
+  fastForwarded: "Pulled (fast-forward) · Ctrl+Z to undo",
+  merged: "Pulled (merged) · Ctrl+Z to undo",
+  rebased: "Pulled (rebased) · Ctrl+Z to undo",
   conflicts: "Pull stopped on conflicts",
 } as const;
 

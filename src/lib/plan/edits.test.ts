@@ -109,7 +109,7 @@ describe("HistoryEdits", () => {
       op: { kind: "quickEdit", commit: "d".repeat(40), action: "drop" },
     });
     expect(edits.done).toMatchObject({ branch: "main", before: 1, after: 0, pushed: "origin/main" });
-    expect(session.notice).toBe(`Dropped "subject ${"d".repeat(40)}" · Ctrl+Z undoes it`);
+    expect(session.notice).toBe(`Dropped "subject ${"d".repeat(40)}" · Ctrl+Z to undo`);
   });
 
   it("a quick edit that stops on a conflict says so, and offers no force-push yet", async () => {

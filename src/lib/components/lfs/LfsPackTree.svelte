@@ -59,7 +59,7 @@
           <Icon name={folders.has(n.path) ? "folderOpen" : "folder"} />
         </button>
       {:else}
-        <span class="ic" title={n.onDiskBytes ? "On this PC" : "In the cloud"}>{#if !n.onDiskBytes}<Icon name="cloud" />{/if}</span>
+        <span class="ic" title={n.onDiskBytes ? "Local" : "Not downloaded"}>{#if !n.onDiskBytes}<Icon name="cloud" />{/if}</span>
       {/if}
       <span class="cut" class:mono={!n.folder} title={n.path}>{n.name}{n.folder ? "/" : ""}</span>
       <LfsGauge parts={n.parts} total={n.bytes} thin />

@@ -301,7 +301,7 @@ describe("Sidebar", () => {
     expect(actions.stashPop).toHaveBeenCalledWith(stash);
 
     await fireEvent.contextMenu(row);
-    await fireEvent.click(screen.getByRole("menuitem", { name: "Apply, and keep it" }));
+    await fireEvent.click(screen.getByRole("menuitem", { name: "Apply" }));
     expect(actions.stashApply).toHaveBeenCalledWith(stash);
 
     await fireEvent.contextMenu(row);

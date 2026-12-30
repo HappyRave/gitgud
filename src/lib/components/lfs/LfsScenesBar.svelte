@@ -33,8 +33,8 @@
   }
 </script>
 
-<section class="scenes" aria-label="Your scenes">
-  <div class="hd">Your scenes<span class="r mu">switch one off to stop following it</span></div>
+<section class="scenes" aria-label="Followed scenes">
+  <div class="hd">Followed scenes</div>
   <div class="sc">
     {#each chips.chips as s (s.path)}
       <span class="scn" class:off={!s.on} title={s.path}>
@@ -49,7 +49,7 @@
     {/each}
     {#each chips.offers as s (s.path)}
       <button type="button" class="scn offer" title={s.path} onclick={() => onswitch(s, true)}>
-        Open in Unity: {stem(s.path)} · follow? <span class="s">+{formatBytes(s.alone.bytes)}</span>
+        Open in Unity: {stem(s.path)} · Follow <span class="s">(+{formatBytes(s.alone.bytes)})</span>
       </button>
     {/each}
     {#if adding === null}
@@ -68,9 +68,6 @@
 </section>
 
 <style>
-  .mu {
-    color: var(--muted);
-  }
   .scenes {
     border-top: 1px solid var(--line);
     padding-top: 8px;
@@ -83,12 +80,6 @@
     text-transform: uppercase;
     color: var(--muted);
     margin-bottom: 6px;
-  }
-  .hd .r {
-    margin-left: auto;
-    text-transform: none;
-    letter-spacing: 0;
-    font: 11.5px var(--body);
   }
   .sc {
     display: flex;

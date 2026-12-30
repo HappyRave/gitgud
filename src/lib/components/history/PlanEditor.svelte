@@ -186,7 +186,7 @@
 
   function act(index: number, action: PlanAction) {
     selected = index;
-    apply(setAction(rows, index, action), "The oldest commit has nothing older to fold into.");
+    apply(setAction(rows, index, action), "The oldest commit can't be squashed or fixed up.");
     if (action === "reword" || action === "squash") {
       tick().then(() => list?.querySelector<HTMLTextAreaElement>(".pr.sel textarea")?.focus());
     }
@@ -197,7 +197,7 @@
     if (next) {
       selected += by;
     }
-    apply(next, "That would leave a fold at the bottom with nothing to fold into.");
+    apply(next, "A squash or fixup needs an older commit.");
   }
 
   const canStart = $derived(!busy && !error && predicted && rows.length > 0);
@@ -280,11 +280,11 @@
       case "reword":
         return row.message !== null && row.message !== row.commit.message ? `→ "${row.message.split("\n")[0]}"` : "";
       case "fixup":
-        return `${row.commit.action === "fixup" ? 'auto from "fixup!": ' : ""}folds into ${intoId}, its own message is dropped`;
+        return `${row.commit.action === "fixup" ? 'auto from "fixup!": ' : ""}fixup into ${intoId} · message discarded`;
       case "squash":
         return `squashes into ${intoId}`;
       case "edit":
-        return "stops here so you can change the commit";
+        return "rebase pauses here";
       default:
         return "";
     }
@@ -342,7 +342,7 @@
           e.preventDefault();
           if (dragFrom !== null) {
             selected = i;
-            apply(move(rows, dragFrom, i), "That would leave a fold at the bottom with nothing to fold into.");
+            apply(move(rows, dragFrom, i), "A squash or fixup needs an older commit.");
             dragFrom = null;
           }
         }}
@@ -362,7 +362,7 @@
             value={row.message ?? ""}
             oninput={(e) => (rows = setMessage(rows, i, e.currentTarget.value))}
           ></textarea>
-          <span class="sub2">{row.action === "squash" ? "Squash keeps both messages: edit them into one." : "The new message."} Esc back to the list, Ctrl+<Icon name="kEnter" /> to start.</span>
+          <span class="sub2">{row.action === "squash" ? "Combined message of both commits." : "The new message."} Esc back to the list, Ctrl+<Icon name="kEnter" /> to start.</span>
         {:else if s}
           <span class="sub2" class:bad={predictionOf(row.commit.id)?.outcome.kind === "conflict"}>{s}</span>
         {/if}
@@ -412,7 +412,7 @@
       {/if}
     </div>
     {#if plan.pushed}
-      <div class="flag">{plan.branch} is on {plan.pushed}: after this you'll need to force-push (with lease).</div>
+      <div class="flag">Already pushed to {plan.pushed}: requires a force push.</div>
     {/if}
     {#if note}
       <div class="ab" role="status">{note}</div>

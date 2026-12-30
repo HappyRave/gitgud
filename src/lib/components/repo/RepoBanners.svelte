@@ -27,9 +27,7 @@
   />
 {:else if planning}
   <div class="banner plan" role="region" aria-label="Planning">
-    <Icon name="edit" /> Planning a history edit of <b>{planning.plan.branch}</b> · nothing changes until Start
-    <span class="sp"></span>
-    <span class="ab">Ctrl+Z after Start undoes the whole rebase</span>
+    <Icon name="edit" /> Editing history of <b>{planning.plan.branch}</b> · not applied
   </div>
 {:else if rebasing}
   <RebaseBanner

@@ -53,12 +53,13 @@ export function laneNotices(facts: LaneFacts, calls: LaneCalls): LaneNotice[] {
   if (reversions.length) {
     const [{ commit, author, subject }, ...others] = reversions;
     const paths = reversions.flatMap((r) => r.paths);
-    const files = paths.length === 1 ? `${fileName(paths[0])} undoes` : `${paths.length} staged files undo`;
+    const files = paths.length === 1 ? `${fileName(paths[0])} reverts` : `${paths.length} staged files revert`;
+    const title = others.length ? "Reverts earlier commits" : "Reverts earlier commit";
     out.push({
       id: "reversions",
-      label: "Going back to an older version",
-      strong: "Older version",
-      text: `${files} ${author}'s "${subject}"${others.length ? ` and ${plural(others.length, "more commit")}` : ""}`,
+      label: title,
+      strong: title,
+      text: `${files} "${subject}" (${author})${others.length ? ` and ${plural(others.length, "more commit")}` : ""}`,
       actions: [{ label: "Show", run: () => calls.showReversions(paths, commit) }],
     });
   }
@@ -66,14 +67,14 @@ export function laneNotices(facts: LaneFacts, calls: LaneCalls): LaneNotice[] {
   if (pullAfterCommit && pulled.length) {
     out.push({
       id: "pull",
-      strong: "Pulls after this commit",
-      text: `to merge ${pulled.length === 1 ? fileName(pulled[0].path) : `${pulled.length} files`} with ${pulled[0].on}.`,
+      strong: `Will pull ${pulled[0].on}`,
+      text: `after this commit (${plural(pulled.length, "file")}).`,
     });
   }
   if (lockable) {
     out.push({
       id: "lock",
-      text: "This LFS asset isn't locked yet.",
+      text: "LFS file not locked.",
       actions: [{ label: "Lock file", run: () => calls.lock(lockable), disabled: busy }],
     });
   }

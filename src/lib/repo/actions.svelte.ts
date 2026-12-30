@@ -58,18 +58,18 @@ export function createRepoActions(deps: RepoActionsDeps) {
     reset: (a, mode) =>
       mode === "fastForward"
         ? branching.fastForwardTo(a.id, a.shortId)
-        : write((id) => resetRepo(id, a.id, mode), `Reset (${mode}) to ${a.shortId} · Ctrl+Z undoes it`, `Resetting (${mode}) to ${a.shortId}…`),
+        : write((id) => resetRepo(id, a.id, mode), `Reset (${mode}) to ${a.shortId} · Ctrl+Z to undo`, `Resetting (${mode}) to ${a.shortId}…`),
     restoreFiles: (a) => sync.restoreFilesNow(a.entry),
     sequencer: (a) => branching.runSequencer(a),
     stash: ({ paths }, message, includeUntracked) =>
       paths
         ? write(
             (id) => stashFiles(id, message, paths),
-            `Stashed ${paths.length === 1 ? paths[0] : plural(paths.length, "file")} · Ctrl+Z undoes it`,
+            `Stashed ${paths.length === 1 ? paths[0] : plural(paths.length, "file")} · Ctrl+Z to undo`,
             "Stashing…",
           )
-        : write((id) => stashSave(id, message, includeUntracked), "Stashed changes · Ctrl+Z undoes it", "Stashing…"),
-    ignore: ({ path }, scope) => write((id) => ignorePath(id, path, scope), "Added to .gitignore · Ctrl+Z undoes it", "Updating .gitignore…"),
+        : write((id) => stashSave(id, message, includeUntracked), "Stashed changes · Ctrl+Z to undo", "Stashing…"),
+    ignore: ({ path }, scope) => write((id) => ignorePath(id, path, scope), "Added to .gitignore · Ctrl+Z to undo", "Updating .gitignore…"),
     tag: (a, name, message) => write((id) => createTag(id, name, a.target, message), `Created tag ${name}`, `Creating tag ${name}…`),
   };
 

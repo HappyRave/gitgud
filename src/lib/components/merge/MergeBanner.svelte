@@ -40,5 +40,5 @@
   </span>
   <span class="sp"></span>
   <button class:pri={done} disabled={!done || busy} title={done ? "Ctrl+Enter in the message" : "Resolve every file first"} onclick={oncommit}>Commit merge</button>
-  <button class="bad" disabled={busy} title="Undoable with Ctrl+Z" onclick={onabort}>Abort, back to before</button>
+  <button class="bad" disabled={busy} title="Undoable with Ctrl+Z" onclick={onabort}>Abort merge</button>
 </div>

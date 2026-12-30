@@ -6,7 +6,7 @@ Release and Dev channels: try test builds from Settings › Updates and come bac
 
 Dev builds come out whenever something is ready to try, often several a week. Pick **Dev** in Settings › Updates to get them; each card shows what that channel would give you before you switch. A dev build says so with an amber **dev** chip in the title bar; click it for the build's notes.
 
-Going back is safe: choosing Release keeps the build you have until a release passes it, and **Go back to …** installs the release right away if you'd rather not wait. Your repos, Library and settings stay as they are either way.
+Going back is safe: choosing Release keeps the build you have until a release passes it, and **Downgrade to …** installs the release right away if you'd rather not wait. Your repos, Library and settings stay as they are either way.
 
 ### What's new
 
@@ -44,7 +44,8 @@ The colour bar beside the stats shows your repo's languages. Click it for the fu
 - Small windows and large text fit: dialogs keep their buttons on screen, a commit's diff opens over its file list, and the smallest labels are bigger.
 - The jobs panel opens beside your changes instead of over them, so **Commit** stays in reach.
 - When **Commit** is greyed out, the line beside it says what's missing.
-- In a picture conflict, **Keep this one** sits on each picture.
+- In a picture conflict, **Keep this version** sits on each picture.
+- Messages, hints and dialogs across the app are shorter and use standard git terms.
 - The command palette no longer lists commands that only share scattered letters with what you type.
 - The undo history takes far less disk space, at most 500 MB per repository.
 - A commit that would undo someone's earlier commit, even just a few lines of it, is held until you confirm it, and names what it undoes. Approving a proposal asks too.

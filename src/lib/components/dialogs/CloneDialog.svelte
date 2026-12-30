@@ -152,7 +152,7 @@
           }
         }}
       />
-      <span>Clone into the chosen folder itself, not a subfolder named after the repo</span>
+      <span>Clone directly into the selected folder (no subfolder)</span>
     </label>
   </div>
 
@@ -168,7 +168,7 @@
 
   <label class="chk">
     <input type="checkbox" bind:checked={lfsPartial} disabled={cloning} />
-    <span>LFS: download only what the build's scenes use (change it later from Ctrl+K › LFS downloads)</span>
+    <span>Partial LFS: only files used by build scenes</span>
   </label>
 
   {#if cloning}
@@ -179,12 +179,11 @@
 
   {#snippet footer()}
     {#if cloning}
-      <span class="ab">Closing this keeps it cloning</span>
+      <span class="ab">Continues in background if closed</span>
       <span class="sp"></span>
       <button type="button" onclick={() => cloneTask.cancel().catch((err) => (cancelError = String(err)))}>Cancel clone</button>
       <button type="button" class="pri" onclick={oncancel}><span class="run">Hide <span class="k">Esc</span></span></button>
     {:else}
-      <span class="ab">Shows progress, and you can cancel</span>
       <span class="sp"></span>
       <button type="button" onclick={oncancel}><span class="run">Cancel <span class="k">Esc</span></span></button>
       <button type="submit" class="pri" disabled={!valid}><span class="run">Clone <span class="k"><Icon name="kEnter" /></span></span></button>

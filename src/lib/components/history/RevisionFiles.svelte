@@ -62,7 +62,7 @@
       <RowTag text="+meta" title="{row.item.meta.path} changed too" />
     {/if}
     {#if s?.eolOnly}
-      <RowTag text="line endings" title="Only line endings changed (CR / LF): nothing you would see" warn />
+      <RowTag text="line endings" title="Only line endings changed (CR/LF)" warn />
     {:else if s && !s.binary}
       <LineStat added={s.added} removed={s.removed} />
     {/if}

@@ -46,7 +46,7 @@ describe("following a partial repo's scenes (R17)", () => {
       const calls = mockCommands({ notify: () => null });
       const sam = scene("Assets/Sam.unity", 2048);
       new LfsFollow().take(news({ offers: [sam], fresh: [sam] }), "C:/work/repo");
-      expect(calls.map((c) => c.args)).toEqual([{ title: "gitgud · repo", body: "You opened Sam in Unity: 2.0 KB isn't downloaded" }]);
+      expect(calls.map((c) => c.args)).toEqual([{ title: "gitgud · repo", body: "Sam is open in Unity: 2.0 KB not downloaded" }]);
       focus.mockReturnValue(true);
       new LfsFollow().take(news({ offers: [sam], fresh: [sam] }), "C:/work/repo");
       expect(calls).toHaveLength(1);
@@ -59,9 +59,9 @@ describe("following a partial repo's scenes (R17)", () => {
     expect(followedNotice({ downloaded: share(0, 0), waiting: share(0, 0), newPacks: [], plan: null })).toBe(null);
     expect(
       followedNotice({ downloaded: share(2048, 3), waiting: share(0, 0), newPacks: ["Assets/EXTERNAL_PACKS/BitGem"], plan: null }),
-    ).toBe("Downloaded 2.0 KB of LFS files for your scenes · new pack BitGem");
+    ).toBe("Downloaded 2.0 KB of LFS files for followed scenes · new pack BitGem");
     expect(followedNotice({ downloaded: share(0, 0), waiting: share(1024, 2), newPacks: ["A", "B"], plan: null })).toMatch(
-      / waits for your OK · 2 new packs$/,
+      / awaiting confirmation · 2 new packs$/,
     );
   });
 });

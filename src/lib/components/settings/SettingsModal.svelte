@@ -291,7 +291,7 @@
                 <option value="repo">Messages sent in this repo</option>
               </select>
             </label>
-            <p class="hint">In the commit box, Up on the first line steps back through messages you committed in gitgud, Down steps forward to what you were typing.</p>
+            <p class="hint">Up on the first line of the commit box recalls previous messages; Down returns to the draft.</p>
           </div>
         </section>
         <section id="sec-previews" class="sec kit" hidden={out("sec-previews")}>
@@ -302,13 +302,13 @@
           <div class="prefs">
             <label class="chk">
               <input type="checkbox" checked={prefs.lfsPrefetch} onchange={(e) => setLfsPrefetch(e.currentTarget.checked)} />
-              <span>Also download the LFS files your branch's upstream brings, so pulling doesn't wait for them</span>
+              <span>Prefetch LFS files for incoming upstream commits</span>
             </label>
-            <p class="hint">Runs in the open tab every 2 minutes, after the fetch. A pull downloads whatever is still missing either way.</p>
+            <p class="hint">Runs after each background fetch (every 2 minutes) in the active tab.</p>
           </div>
         </section>
         <section id="sec-radar" class="sec kit" hidden={out("sec-radar")}>
-          {#key showing}<RadarSection {activeRepoId} {activeRepoName} onerror={report} />{/key}
+          {#key showing}<RadarSection {activeRepoId} onerror={report} />{/key}
         </section>
         <section id="sec-launch" class="sec kit" hidden={out("sec-launch")}>
           <LaunchSection />

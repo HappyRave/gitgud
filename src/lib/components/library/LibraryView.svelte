@@ -293,7 +293,7 @@
               type="text"
               bind:value={query}
               aria-label="Filter repositories"
-              placeholder="Filter {plural(repos.length, 'repo')} · name, path, branch, host · or start typing"
+              placeholder="Filter by name, path, branch or host"
             />
             {#if query}
               <button type="button" class="bare ab" aria-label="Clear filter" onclick={() => (query = "")}><Icon name="close" /></button>
@@ -396,9 +396,7 @@
     {:else if library.busy}
       <LoadingBar label={library.busy} />
     {:else}
-      <span>
-        {repos.length} {repos.length === 1 ? "repository" : "repositories"} · status local only, refreshed for visible rows
-      </span>
+      <span>{plural(repos.length, "repository", "repositories")}</span>
     {/if}
     <span class="sp"></span>
     {#if active}

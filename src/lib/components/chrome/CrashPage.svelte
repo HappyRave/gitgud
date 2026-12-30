@@ -16,8 +16,8 @@
   </header>
   <main>
     <CrashCard
-      title="gitgud hit a problem"
-      text="Nothing in your repository changed. Reloading brings your tabs back."
+      title="Unexpected error"
+      text="The repository was not modified. Reload to restore the open tabs."
       where="App"
       {error}
       reload="Reload gitgud"

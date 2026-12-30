@@ -74,7 +74,7 @@
         <span class="ab">· rebasing</span>
       </span>
     {:else if status.head.kind === "detached"}
-      <span class="pill warn" bind:this={branchPill} title="Commits made here belong to no branch">
+      <span class="pill warn" bind:this={branchPill} title="Detached HEAD: new commits are not on any branch">
         <Icon name="warning" /> Detached HEAD at {branchName}
         <button class="bare link" disabled={busy} onclick={nav.newBranchFromDetached}>Create branch…</button>
       </span>
@@ -121,7 +121,7 @@
       title={publish
         ? "Publish this branch: push it and set its upstream (Ctrl+Shift+P)"
         : pushLit === "outline"
-          ? "Push (Ctrl+Shift+P) · pull first: the remote has commits you don't"
+          ? "Push (Ctrl+Shift+P) · pull required: remote is ahead"
           : "Push (Ctrl+Shift+P)"}
       onclick={commands.runPush}
     >

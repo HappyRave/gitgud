@@ -134,7 +134,7 @@ describe("VideoViewer", () => {
     const [a] = (await screen.findAllByLabelText(/video$/)) as HTMLVideoElement[];
     Object.defineProperty(a, "error", { configurable: true, value: { code: 4 } });
     await fireEvent(a, new Event("error"));
-    expect(screen.getByText("ProRes can't play here")).toBeInTheDocument();
+    expect(screen.getByText("ProRes not supported")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Open On disk in default app" })).toBeInTheDocument();
   });
 

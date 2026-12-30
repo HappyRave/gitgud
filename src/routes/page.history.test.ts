@@ -113,7 +113,7 @@ describe("start page: merge", () => {
       }),
     );
     const pick = await screen.findByRole("region", { name: "Pick a side for t.png" });
-    expect(await within(pick).findAllByRole("button", { name: /Keep this one/ })).toHaveLength(2);
+    expect(await within(pick).findAllByRole("button", { name: /Keep this version/ })).toHaveLength(2);
     await fireEvent.keyDown(window, { key: "2" });
 
     await vi.waitFor(() =>
@@ -140,16 +140,16 @@ describe("start page: merge", () => {
     expect(await screen.findByText("first commit")).toBeInTheDocument();
   });
 
-  it("Abort ends the merge and says Ctrl+Z brings it back", async () => {
+  it("Abort ends the merge and says Ctrl+Z undoes it", async () => {
     const calls = merging();
     const banner = await startMerge();
 
-    await fireEvent.click(within(banner).getByRole("button", { name: "Abort, back to before" }));
+    await fireEvent.click(within(banner).getByRole("button", { name: "Abort merge" }));
 
     await vi.waitFor(() =>
       expect(calls.some((c) => c.cmd === "repo_merge_op" && (c.args as { op: { kind: string } }).op.kind === "mergeAbort")).toBe(true),
     );
-    expect(await screen.findByRole("status")).toHaveTextContent("Merge aborted · Ctrl+Z brings it back");
+    expect(await screen.findByRole("status")).toHaveTextContent("Merge aborted · Ctrl+Z to undo");
     expect(screen.queryByRole("region", { name: "Merge in progress" })).not.toBeInTheDocument();
   });
 
@@ -269,7 +269,7 @@ describe("start page: rebase", () => {
     await fireEvent.click(screen.getByRole("menuitem", { name: "Rebase feature onto it…" }));
     const dialog = await screen.findByRole("dialog");
     expect(await within(dialog).findByText(/Replays 2 commits of feature on top of 1 new commit from main/)).toBeInTheDocument();
-    expect(within(dialog).getByText(/Step 1 \(f1f1f1f "f1"\) will conflict/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Conflict expected at step 1 \(f1f1f1f "f1"\)/)).toBeInTheDocument();
     await fireEvent.click(within(dialog).getByRole("button", { name: /Rebase/ }));
     return screen.findByRole("region", { name: "Rebase in progress" });
   }
@@ -295,14 +295,14 @@ describe("start page: rebase", () => {
     expect(screen.queryByRole("region", { name: "Rebase in progress" })).not.toBeInTheDocument();
   });
 
-  it("Abort goes through rebase_step and says Ctrl+Z brings it back", async () => {
+  it("Abort goes through rebase_step and says Ctrl+Z undoes it", async () => {
     const calls = rebasing();
     const banner = await startRebase();
 
-    await fireEvent.click(within(banner).getByRole("button", { name: "Abort, back to before" }));
+    await fireEvent.click(within(banner).getByRole("button", { name: "Abort rebase" }));
 
     await vi.waitFor(() => expect(calls.find((c) => c.cmd === "repo_merge_op" && (c.args as { op: { kind: string } }).op.kind === "rebaseStep")?.args).toEqual({ id: 1, op: { kind: "rebaseStep", step: "abort" } }));
-    expect(await screen.findByRole("status")).toHaveTextContent("Rebase aborted · Ctrl+Z brings it back");
+    expect(await screen.findByRole("status")).toHaveTextContent("Rebase aborted · Ctrl+Z to undo");
   });
 
   it("a clean rebase says so", async () => {
@@ -315,7 +315,7 @@ describe("start page: rebase", () => {
     expect(await within(dialog).findByText(/No conflicts expected/)).toBeInTheDocument();
     await fireEvent.click(within(dialog).getByRole("button", { name: /Rebase/ }));
 
-    expect(await screen.findByRole("status")).toHaveTextContent("Rebased feature onto main · Ctrl+Z undoes it");
+    expect(await screen.findByRole("status")).toHaveTextContent("Rebased feature onto main · Ctrl+Z to undo");
   });
 
   it("a branch already on top has nothing to do", async () => {
@@ -326,7 +326,7 @@ describe("start page: rebase", () => {
     await fireEvent.click(screen.getByRole("menuitem", { name: "Rebase feature onto it…" }));
     const dialog = await screen.findByRole("dialog");
 
-    expect(await within(dialog).findByText(/already contains everything on main/)).toBeInTheDocument();
+    expect(await within(dialog).findByText(/is up to date with main/)).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: /Rebase/ })).toBeDisabled();
   });
 });
@@ -391,7 +391,7 @@ describe("start page: history edits", () => {
     await selectRow("Add b");
     await fireEvent.keyDown(commits(), { key: "E", shiftKey: true });
 
-    expect(await screen.findByRole("region", { name: "Planning" })).toHaveTextContent("Planning a history edit of main · nothing changes until Start");
+    expect(await screen.findByRole("region", { name: "Planning" })).toHaveTextContent("Editing history of main · not applied");
     expect(calls.find((c) => c.cmd === "history_plan")?.args).toEqual({ id: 1, from: OLDER.id });
     const plan = screen.getByRole("listbox", { name: "Plan" });
     await fireEvent.keyDown(plan, { key: "r" });
@@ -455,7 +455,7 @@ describe("start page: history edits", () => {
         op: { kind: "rewordTip", commit: TIP.id, subject: "Add c right" },
       }),
     );
-    expect(await screen.findByRole("status")).toHaveTextContent("Reworded · Ctrl+Z undoes it");
+    expect(await screen.findByRole("status")).toHaveTextContent("Reworded · Ctrl+Z to undo");
   });
 
   it("R on an older commit opens the plan with that row set to Reword", async () => {
@@ -479,7 +479,7 @@ describe("start page: history edits", () => {
         op: { kind: "quickEdit", commit: OLDER.id, action: "drop" },
       }),
     );
-    expect(await screen.findByRole("status")).toHaveTextContent('Dropped "Add b" · Ctrl+Z undoes it');
+    expect(await screen.findByRole("status")).toHaveTextContent('Dropped "Add b" · Ctrl+Z to undo');
   });
 
   it("the row menu offers the same edits", async () => {
@@ -568,7 +568,7 @@ describe("start page: pull, push, branches, reset and the sequencer", () => {
         { id: 1, strategy: "merge", remember: true },
       ]),
     );
-    expect(await screen.findByRole("status")).toHaveTextContent("Pulled (merged) · Ctrl+Z undoes it");
+    expect(await screen.findByRole("status")).toHaveTextContent("Pulled (merged) · Ctrl+Z to undo");
   });
 
   it("Push dialog publishes / pushes and PlanDone offers Force-push with lease and Open PR", async () => {
@@ -791,7 +791,7 @@ describe("start page: pull, push, branches, reset and the sequencer", () => {
 
     const banner = await screen.findByRole("region", { name: "Reverting in progress" });
     await fireEvent.click(within(banner).getByRole("button", { name: "Continue" }));
-    await vi.waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Revert finished · Ctrl+Z undoes it"));
+    await vi.waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Revert finished · Ctrl+Z to undo"));
     expect(calls.filter((c) => c.cmd === "repo_merge_op").at(-1)?.args).toEqual({ id: 1, op: { kind: "sequencerStep", step: "continue" } });
   });
 

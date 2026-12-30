@@ -34,7 +34,7 @@
   </div>
   <p>{advice(file)}</p>
   {#if files.length > 1}
-    <p class="more">and {files.length - 1} more {files.length === 2 ? "file" : "files"} that won't merge</p>
+    <p class="more">+{files.length - 1} more {files.length === 2 ? "file" : "files"} that can't be merged</p>
   {/if}
   <div class="acts">
     {#if file.trunk}
@@ -44,8 +44,8 @@
     {:else}
       <button class="pri" disabled={busy} onclick={onpull}>Pull now</button>
     {/if}
-    <button onclick={() => onsee(file)}>See their change</button>
-    <button class="sm" onclick={ondismiss}>Not now</button>
+    <button onclick={() => onsee(file)}>Show commit</button>
+    <button class="sm" onclick={ondismiss}>Dismiss</button>
   </div>
 </div>
 

@@ -34,7 +34,7 @@ describe("Settings › Updates on a dev build", () => {
     expect(await screen.findByText("0.9.1")).toBeInTheDocument();
     expect(screen.getByLabelText("Dev channel")).toHaveTextContent("in use");
     expect(screen.getByRole("button", { name: "Dev" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.queryByText(/ahead of Release/)).toBeNull();
+    expect(screen.queryByText(/newer than Release/)).toBeNull();
   });
 
   it("switches to Release at once, keeps this build, and offers going back as its own step", async () => {
@@ -52,10 +52,10 @@ describe("Settings › Updates on a dev build", () => {
     expect(localStorage.getItem("gitgud.update.channel")).toBe("release");
     expect(calls.find((c) => c.cmd === "update_check")?.args).toEqual({ manual: true, channel: "release", older: false });
     expect(updates.offer).toBeNull();
-    expect(await screen.findByText(/ahead of Release/)).toBeInTheDocument();
+    expect(await screen.findByText(/newer than Release/)).toBeInTheDocument();
     expect(screen.getByLabelText("Release channel")).toHaveTextContent("chosen");
 
-    await fireEvent.click(screen.getByRole("button", { name: "Go back to 0.9.1 now…" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Downgrade to 0.9.1…" }));
     await vi.waitFor(() => expect(updates.offer?.older).toBe(true));
     expect(calls.at(-1)?.args).toEqual({ manual: true, channel: "release", older: true });
   });
@@ -89,7 +89,7 @@ describe("Settings › Updates on a dev build", () => {
     expect(await screen.findByText("offline")).toBeInTheDocument();
     fail = false;
     await fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    expect(await screen.findByText(/ahead of Release/)).toBeInTheDocument();
+    expect(await screen.findByText(/newer than Release/)).toBeInTheDocument();
   });
 
   it("opens a channel's notes in the What's new tab and closes Settings", async () => {

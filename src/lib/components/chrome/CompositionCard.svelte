@@ -9,8 +9,8 @@
 
   type Mode = "code" | "files";
   const MODES = [
-    { value: "code", label: "Code", title: "Programming and markup languages, as GitHub counts them" },
-    { value: "files", label: "Files", title: "Every file by weight" },
+    { value: "code", label: "Code", title: "Languages (GitHub Linguist rules)" },
+    { value: "files", label: "Files", title: "Files by size" },
   ] as const;
   const FOLDERS_SHOWN = 4;
 
@@ -29,7 +29,7 @@
     const files = plural(sumFiles(shares), "file");
     if (mode === "code") {
       const languages = shares.length > slices.length ? ` · ${shares.length} languages` : "";
-      return `${files}${languages} · docs, packages and generated files left out`;
+      return `${files}${languages} · excludes docs, packages and generated files`;
     }
     const lfs = made.lfsFiles ? "LFS files at their real size" : "no LFS files";
     return `${files} · ${lfs}${hasCode ? "" : " · no code found"}`;
@@ -78,7 +78,7 @@
     <div class="bar job-sweep" role="progressbar" aria-label="Reading files…"></div>
   {/if}
   {#if made?.missing}
-    <p class="note">{plural(made.missing, "file")} of this partial clone not downloaded, so not counted</p>
+    <p class="note">{plural(made.missing, "file")} not downloaded, excluded</p>
   {/if}
   {#if composition.error}
     <p class="err" role="alert">
@@ -101,7 +101,7 @@
     {#if disk.measuring}
       <LoadingBar stacked label="Measuring…" />
     {:else if !disk.space && !disk.error}
-      <p class="note">Ignored folders and git's own data. Walks the disk, so big folders take a while.</p>
+      <p class="note">Ignored folders and .git. Large folders may take time.</p>
     {/if}
     {#if disk.error}
       <p class="err" role="alert">Couldn't measure: {disk.error}</p>

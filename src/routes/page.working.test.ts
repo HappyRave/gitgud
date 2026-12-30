@@ -167,7 +167,7 @@ describe("start page: working-copy diffs and hunks", () => {
     await tell(ask, 2);
     expect(screen.queryByRole("alert", { name: "LFS heads-up" })).not.toBeInTheDocument();
     await tell(ask);
-    expect(await screen.findByRole("alert", { name: "LFS heads-up" })).toHaveTextContent("12 files, more than gitgud downloads without asking");
+    expect(await screen.findByRole("alert", { name: "LFS heads-up" })).toHaveTextContent("12 files. Exceeds the automatic download limit (500 MB).");
   });
 });
 
@@ -347,7 +347,7 @@ describe("compare view (R12-B)", () => {
     expect(screen.queryByRole("listbox", { name: "Commits" })).not.toBeInTheDocument();
 
     await fireEvent.click(await within(view).findByRole("button", { name: "Take B's" }));
-    await vi.waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Took a.txt from main · Ctrl+Z undoes it"));
+    await vi.waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Took a.txt from main · Ctrl+Z to undo"));
     expect(calls.find((c) => c.cmd === "take_version")?.args).toEqual({ id: 1, rev: "b".repeat(40), path: "a.txt" });
 
     await fireEvent.keyDown(window, { key: "Escape" });
@@ -379,13 +379,13 @@ describe("overlap radar (R11-B)", () => {
     });
     render(Page);
     const line = await screen.findByRole("status", { name: "Also changed on the remote" });
-    expect(line).toHaveTextContent("1 of your files also changed on origin/main");
+    expect(line).toHaveTextContent("1 modified file also changed on origin/main");
     expect(screen.queryByText(/changed on origin\/Adventure/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Pull now" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Commit, then pull" })).not.toBeInTheDocument();
 
     const toast = await screen.findByRole("alert", { name: "Overlap heads-up" });
-    expect(toast).toHaveTextContent("merge origin/main in now");
+    expect(toast).toHaveTextContent("Can't be merged as text: merge origin/main.");
     await fireEvent.click(within(toast).getByRole("button", { name: "Merge origin/main…" }));
     expect(await screen.findByRole("dialog")).toBeInTheDocument();
     await vi.waitFor(() =>
@@ -411,7 +411,7 @@ describe("overlap radar (R11-B)", () => {
 
     const toast = await screen.findByRole("alert", { name: "Overlap heads-up" });
     expect(toast).toHaveTextContent("a.txt changed on origin/main 40 min ago");
-    expect(toast).toHaveTextContent("JG changed it and you're editing it");
+    expect(toast).toHaveTextContent("Changed by JG; also modified in the working copy");
     expect(screen.getByText(/won't merge/, { selector: ".mark" })).toBeInTheDocument();
     expect(screen.getByRole("status", { name: "Also changed on the remote" })).toBeInTheDocument();
 
@@ -421,7 +421,7 @@ describe("overlap radar (R11-B)", () => {
     expect(screen.queryByRole("alert", { name: "Overlap heads-up" })).not.toBeInTheDocument();
 
     expect(screen.getByRole("textbox", { name: "Commit message" })).toHaveFocus();
-    expect(screen.getByText("Pulls after this commit")).toBeInTheDocument();
+    expect(screen.getByText(/^after this commit \(/)).toBeInTheDocument();
     await fireEvent.input(screen.getByRole("textbox", { name: "Commit message" }), { target: { value: "MD - lobby" } });
     await fireEvent.click(screen.getByRole("button", { name: "Commit 1 file" }));
     await vi.waitFor(() => expect(calls.some((c) => c.cmd === "pull")).toBe(true));
@@ -451,7 +451,7 @@ describe("overlap radar (R11-B)", () => {
     await fireEvent.input(screen.getByRole("textbox", { name: "Commit message" }), { target: { value: "MD - lobby" } });
     await fireEvent.click(screen.getByRole("button", { name: "Commit 1 file" }));
 
-    const dialog = await screen.findByRole("dialog", { name: "This commit undoes an earlier commit" });
+    const dialog = await screen.findByRole("dialog", { name: "Commit reverts 1 earlier commit" });
     expect(screen.queryByText(/would undo ddddddd/)).toBeNull();
     expect(ran("pull")).toBe(0);
 
@@ -464,7 +464,7 @@ describe("overlap radar (R11-B)", () => {
     const calls = app({ launch_path: () => "C:/work/repo", news: [radar()] });
     render(Page);
     const toast = await screen.findByRole("alert", { name: "Overlap heads-up" });
-    await fireEvent.click(within(toast).getByRole("button", { name: "Not now" }));
+    await fireEvent.click(within(toast).getByRole("button", { name: "Dismiss" }));
 
     await tell(radar([{ ...SCENE, newestCommit: "d".repeat(40) }]));
     expect(await screen.findByRole("alert", { name: "Overlap heads-up" })).toBeInTheDocument();
@@ -486,7 +486,7 @@ describe("overlap radar (R11-B)", () => {
       await vi.waitFor(() => expect(calls.some((c) => c.cmd === "notify")).toBe(true));
       const args = calls.find((c) => c.cmd === "notify")!.args as { title: string; body: string };
       expect(args.title).toBe("gitgud · repo: a.txt changed on origin/main 40 min ago");
-      expect(args.body).toMatch(/^JG changed it/);
+      expect(args.body).toMatch(/^Changed by JG/);
     } finally {
       focus.mockRestore();
     }

@@ -44,7 +44,7 @@
   /** One button, a step further each time: over the lists, then the viewer over the whole window. */
   const grow = $derived(
     onexpand
-      ? { label: "Expand the diff", title: "Read it over the file lists (double-click a file)", run: onexpand }
+      ? { label: "Expand the diff", title: "Expand over the file lists (double-click a file)", run: onexpand }
       : viewer?.fill
         ? { label: "Fill the window", title: "Fill the window (Esc goes back)", run: viewer.fill }
         : null,

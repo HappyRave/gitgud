@@ -60,7 +60,7 @@
       {/each}
     {/each}
   </ul>
-  <p class="foot ab">Resolved files are staged as you go. Ctrl+Z undoes a pick.</p>
+  <p class="foot ab">Resolved files are staged.</p>
 </nav>
 
 <style>

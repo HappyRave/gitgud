@@ -140,7 +140,7 @@ test("an LFS scene conflict is merged by property and committed", async (t) => {
 
   const offer = page.getByLabel("Merge by property", { exact: true });
   await offer.getByText("1 only main").waitFor(WAIT);
-  await offer.getByText("0 clashes").waitFor(WAIT);
+  await offer.getByText("0 conflicts").waitFor(WAIT);
   await page.keyboard.press("m");
 
   const table = page.getByLabel("Merge by property for Assets/Level.unity");

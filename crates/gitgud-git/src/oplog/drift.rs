@@ -410,7 +410,7 @@ impl OpLog {
                 Ok(Drift::plain(
                     &format!("{now} is checked out"),
                     &format!("{now} checked out outside gitgud"),
-                    format!("You did this on {then}, and {now} is checked out now."),
+                    format!("Recorded on {then}; {now} is currently checked out."),
                 ))
             }
         }

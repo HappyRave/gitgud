@@ -195,7 +195,7 @@ describe("a repo tab", () => {
     nav.detail = { kind: "proposal", id: "p-1" };
     await actions.approveProposal(proposal("p-1"), "Edited message", ["a.cs"], false);
     expect(calls[0].args).toMatchObject({ op: { kind: "approve", proposalId: "p-1", commit: false } });
-    expect(session.notice).toBe("Proposal approved and staged · Ctrl+Z undoes it");
+    expect(session.notice).toBe("Proposal approved and staged · Ctrl+Z to undo");
     expect(session.proposed.latest?.text).toBe("Edited message");
     expect(nav.detail).toBeNull();
 
@@ -316,8 +316,8 @@ describe("a repo tab", () => {
     actions.guardedCheckout("feat/jump");
     await vi.waitFor(() => expect(actions.heldSwitch).not.toBeNull());
     expect(actions.heldSwitch).toMatchObject({
-      title: "Can't switch to feat/jump yet",
-      text: "your edits to a.cs and 1 other file would be overwritten",
+      title: "Can't switch to feat/jump",
+      text: "Uncommitted changes to a.cs and 1 other file would be overwritten",
     });
 
     actions.heldSwitch!.actions.find((a) => a.label === "Stash and switch")!.run();
@@ -341,7 +341,7 @@ describe("a repo tab", () => {
     const checkedOut = () => calls.filter((c) => c.cmd === "branch_op").map((c) => c.args);
 
     await actions.checkoutRow(sampleRow(), 40, 60);
-    await vi.waitFor(() => expect(session.notice).toBe("Checked out 1234567 · Ctrl+Z undoes it"));
+    await vi.waitFor(() => expect(session.notice).toBe("Checked out 1234567 · Ctrl+Z to undo"));
     expect(calls.find((c) => c.cmd === "checkout_options")?.args).toEqual({ id: 7, commit: "1234567890abcdef" });
     expect(checkedOut()).toEqual([{ id: 7, op: { kind: "checkoutOption", option: detach } }]);
     expect(nav.checkoutMenu).toBeNull();
@@ -405,7 +405,7 @@ describe("a repo tab", () => {
 
     unityOpen = false;
     actions.dialogActions.reset(target, "fastForward");
-    await vi.waitFor(() => expect(session.notice).toBe("Fast-forwarded to aaaaaaa · Ctrl+Z undoes it"));
+    await vi.waitFor(() => expect(session.notice).toBe("Fast-forwarded to aaaaaaa · Ctrl+Z to undo"));
     expect(moved()).toEqual([{ id: session.id, commit: target.id }]);
   });
 
@@ -483,9 +483,9 @@ describe("a repo tab", () => {
 
   it.each([
     { outcome: { kind: "upToDate" }, notice: "Already up to date", rereads: false },
-    { outcome: { kind: "fastForwarded" }, notice: "Pulled (fast-forward) · Ctrl+Z undoes it", rereads: true },
-    { outcome: { kind: "merged" }, notice: "Pulled (merged) · Ctrl+Z undoes it", rereads: true },
-    { outcome: { kind: "rebased" }, notice: "Pulled (rebased) · Ctrl+Z undoes it", rereads: true },
+    { outcome: { kind: "fastForwarded" }, notice: "Pulled (fast-forward) · Ctrl+Z to undo", rereads: true },
+    { outcome: { kind: "merged" }, notice: "Pulled (merged) · Ctrl+Z to undo", rereads: true },
+    { outcome: { kind: "rebased" }, notice: "Pulled (rebased) · Ctrl+Z to undo", rereads: true },
     { outcome: { kind: "conflicts" }, notice: "Pull stopped on conflicts", rereads: true },
   ] satisfies { outcome: PullOutcome; notice: string; rereads: boolean }[])(
     "a pull that ends as $outcome.kind says so, and rereads the files only when they moved",

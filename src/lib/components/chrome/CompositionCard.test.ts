@@ -28,7 +28,7 @@ describe("CompositionCard", () => {
   it("opens on code by share, and switches to every file by weight", async () => {
     card(BOAT);
     expect(rows()).toEqual(["C# 3.0 MB 75.0 %", "ShaderLab 1.0 MB 25.0 %"]);
-    expect(screen.getByText(/^412 files · docs/)).toBeInTheDocument();
+    expect(screen.getByText(/^412 files · excludes docs/)).toBeInTheDocument();
 
     await fireEvent.click(screen.getByRole("radio", { name: "Files" }));
     expect(rows()).toEqual(["Textures 900 MB 93.4 %", "Code 4.0 MB 0.4 %", "Other 60 MB 6.2 %"]);
@@ -60,7 +60,7 @@ describe("CompositionCard", () => {
 
     await show({ code: [], kinds: [], lfsFiles: 0, missing: 12 });
     expect(screen.queryByText("Nothing committed yet.")).not.toBeInTheDocument();
-    expect(screen.getByText(/^12 files of this partial clone not downloaded/)).toBeInTheDocument();
+    expect(screen.getByText(/^12 files not downloaded, excluded/)).toBeInTheDocument();
   });
 
   it("says why the files can't be read, and tries again", async () => {
@@ -90,7 +90,7 @@ describe("CompositionCard, on this disk", () => {
     const calls = mockCommands({ repo_disk_space: () => SPACE });
     card(BOAT);
     const disk = within(screen.getByRole("region", { name: "On this disk" }));
-    expect(disk.getByText(/Walks the disk/)).toBeInTheDocument();
+    expect(disk.getByText(/Large folders may take time/)).toBeInTheDocument();
     expect(calls).toHaveLength(0);
 
     await fireEvent.click(disk.getByRole("button", { name: "Measure" }));

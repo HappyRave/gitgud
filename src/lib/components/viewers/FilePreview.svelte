@@ -172,7 +172,7 @@
       path={target}
       title="Stored in Unity's binary format"
       lines={[
-        "Asset Serialization isn't Force Text for this file, so its contents can't be read or compared. Settings › Unity Setup checks the project's serialization.",
+        "Binary-serialized asset: contents can't be read. Set Asset Serialization to Force Text (Settings › Unity Setup).",
         `Size ${sizes}`,
       ]}
       sides={openSides}
@@ -180,8 +180,7 @@
   {:else if heavy}
     <div class="none">
       <p>
-        <b>{plural(objects, "object")}.</b> 3D opens by itself up to {prefs.auto3dLimit.toLocaleString("en-US")}
-        (Settings › Previews), so this one opens on request.
+        <b>{plural(objects, "object")}</b>, above the {prefs.auto3dLimit.toLocaleString("en-US")}-object limit (Settings › Previews).
       </p>
       <span class="actions">
         <button type="button" onclick={() => (openAnyway = true)}>Open in 3D</button>

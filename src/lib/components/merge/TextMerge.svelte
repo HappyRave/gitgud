@@ -251,7 +251,7 @@
         {#if conflicts.length}
           Conflict {current + 1} of {conflicts.length}
         {:else}
-          No conflicting hunks: git merged the text, save to mark it resolved
+          No conflicts remaining. Save to mark as resolved.
         {/if}
       </span>
       <span class="sp"></span>
@@ -335,7 +335,7 @@
     </div>
 
     <div class="sum">
-      <span class="ab">{picked} of {conflicts.length} picked · saving stages the file · Ctrl+Z undoes it</span>
+      <span class="ab">{picked} of {conflicts.length} resolved</span>
       <span class="sp"></span>
       <button class="pri" disabled={!complete || busy} onclick={save}><span class="run">Save and mark resolved <span class="k">Ctrl+<Icon name="kEnter" /></span></span></button>
     </div>

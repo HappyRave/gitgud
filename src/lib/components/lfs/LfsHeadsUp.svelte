@@ -28,20 +28,20 @@
 
 <div class="headsup" role="alert" aria-label="LFS heads-up">
   {#if waiting}
-    <b>Your scenes now use {formatBytes(waiting.bytes)} that isn't downloaded</b>
-    <p>{files(waiting.files)}, more than gitgud downloads without asking.</p>
+    <b>Followed scenes require {formatBytes(waiting.bytes)} not downloaded</b>
+    <p>{files(waiting.files)}. Exceeds the automatic download limit (500 MB).</p>
     <div class="acts">
       <button class="pri" disabled={busy} onclick={ondownload}>Download {formatBytes(waiting.bytes)}</button>
-      <button onclick={onshow}>Show them</button>
+      <button onclick={onshow}>Details</button>
       <button class="sm" onclick={ondismiss}>Later</button>
     </div>
   {:else if offer}
-    <b>You opened {stem(offer.path)} in Unity</b>
-    <p>It uses {formatBytes(offer.alone.bytes)} that isn't downloaded ({files(offer.alone.files)}). Following it keeps it complete on every pull.</p>
+    <b>{stem(offer.path)} is open in Unity</b>
+    <p>{formatBytes(offer.alone.bytes)} of its LFS files is not downloaded ({files(offer.alone.files)}). Follow the scene to download them, now and on each pull.</p>
     <div class="acts">
       <button class="pri" disabled={busy} onclick={() => onfollow(offer)}>Follow {stem(offer.path)}</button>
-      <button onclick={onshow}>Show them</button>
-      <button class="sm" onclick={ondismiss}>Not now</button>
+      <button onclick={onshow}>Details</button>
+      <button class="sm" onclick={ondismiss}>Dismiss</button>
     </div>
   {/if}
 </div>

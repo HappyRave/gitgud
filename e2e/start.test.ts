@@ -32,7 +32,7 @@ test("a stat opens the Vitals panel, and a right-click chooses what shows", asyn
   const ram = stats.getByRole("button", { name: /RAM/ });
   await stats.getByRole("button", { name: /CPU/ }).click();
   const panel = app.page.getByRole("dialog", { name: "Vitals" });
-  await panel.getByText("Moved today in every repo").waitFor();
+  await panel.getByText("Transferred today (all repositories)").waitFor();
   const box = await panel.boundingBox();
   const bar = await stats.boundingBox();
   assert.ok(box && bar && box.y > 0 && box.y + box.height <= bar.y, "the panel sits above the strip");

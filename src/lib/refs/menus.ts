@@ -142,7 +142,7 @@ export function stashMenu(c: RefMenuContext, entry: StashRef & Pick<StashEntry, 
     items: grouped(
       [
         ...when(c.onstashpop, (run) => ({ label: "Pop", why: c.blocked, run: () => run(entry) })),
-        ...when(c.onstashapply, (run) => ({ label: "Apply, and keep it", why: c.blocked, run: () => run(entry) })),
+        ...when(c.onstashapply, (run) => ({ label: "Apply", why: c.blocked, run: () => run(entry) })),
       ],
       when(c.onstashdrop, (run) => ({ label: "Drop", danger: true, why: c.waiting, run: () => run(entry) })),
     ),

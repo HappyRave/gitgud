@@ -108,7 +108,7 @@ export function createStagingActions(
     },
     /** `label` is what the user picked; `commit` is what it was when compared. */
     takeFromCompare: (commit: string, label: string, path: string) => {
-      void write((id) => takeVersion(id, commit, path), `Took ${path} from ${label} · Ctrl+Z undoes it`, `Taking ${path} from ${label}…`);
+      void write((id) => takeVersion(id, commit, path), `Took ${path} from ${label} · Ctrl+Z to undo`, `Taking ${path} from ${label}…`);
     },
   };
 }

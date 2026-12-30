@@ -89,10 +89,10 @@ describe("a dev build", () => {
       onskip: () => {},
       onlater: () => {},
     });
-    expect(screen.getByRole("heading", { name: "Go back to 0.10.0?" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Downgrade to 0.10.0?" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Install 0\.10\.0 and restart/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Cancel/ })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Skip this version" })).toBeNull();
-    expect(screen.getByText(/Not undoable with Ctrl\+Z/)).toBeInTheDocument();
+    expect(screen.getByText("To reinstall this build, switch to the Dev channel.")).toBeInTheDocument();
   });
 });

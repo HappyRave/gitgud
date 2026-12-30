@@ -110,10 +110,10 @@
         </button>
       </li>
     {:else}
-      <li class="none" role="presentation">{found.total ? `No other branch matches “${name}”.` : "No other branch to switch to."}</li>
+      <li class="none" role="presentation">{found.total ? `No other branch matches “${name}”.` : "No other branches"}</li>
     {/each}
     {#if found.rows.length > VISIBLE_CAP}
-      <li class="none" role="presentation">Showing {VISIBLE_CAP} of {found.rows.length}: type to narrow it down.</li>
+      <li class="none" role="presentation">{VISIBLE_CAP} of {found.rows.length} shown. Type to filter.</li>
     {/if}
   </ul>
   <button type="button" class="bare row new" class:active={picks.at === shown.length} role="option" aria-selected={picks.at === shown.length} onmouseenter={() => picks.go(shown.length)} onclick={() => pick(NEW)}>

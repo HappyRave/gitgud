@@ -114,7 +114,7 @@ describe("ref menus", () => {
       "Delete on origin…",
     ]);
     const stash = { index: 1, shortId: "s", id: "s", parentId: "b", baseId: "b", branch: "main", message: "WIP lighting", time: 0 };
-    expect(shape(stashMenu(context(), stash))).toEqual(["WIP lighting · stash@{1}", "Pop | Apply, and keep it", "Drop"]);
+    expect(shape(stashMenu(context(), stash))).toEqual(["WIP lighting · stash@{1}", "Pop | Apply", "Drop"]);
     const tag = { name: "v1.0", target: "a".repeat(40), shortTarget: "aaaaaaa", annotated: false, message: null };
     expect(shape(tagMenu(context(), tag as never))).toEqual([
       "v1.0 · aaaaaaa",

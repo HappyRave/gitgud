@@ -32,7 +32,7 @@
 
   /** What going back takes away until the next release: the dev builds' items, newest first. */
   const lost = $derived(offer.older ? lostGoingBack(offer.version).flatMap((n) => n.items) : []);
-  const title = $derived(offer.older ? `Go back to ${offer.version}?` : `gitgud ${offer.version} is out`);
+  const title = $derived(offer.older ? `Downgrade to ${offer.version}?` : `gitgud ${offer.version} available`);
 
   onMount(() => goButton?.focus());
 
@@ -65,10 +65,10 @@
 
 <Dialog {title} width={520} layer="var(--z-over-modal)" oncancel={() => !installing && onlater()} onsubmit={() => !installing && install()}>
   {#if offer.older}
-    <p>gitgud installs {offer.version} and restarts. Your repos, Library and settings stay as they are.</p>
+    <p>Installs {offer.version} and restarts gitgud. Repositories, Library and settings are kept.</p>
     {#if lost.length}
       <div class="notes">
-        <span class="ab">What you'd lose until the next release:</span>
+        <span class="ab">Removed by this downgrade:</span>
         <ul>
           {#each lost.slice(0, LOST_SHOWN) as item, i (i)}<li>{item}</li>{/each}
         </ul>
@@ -77,11 +77,11 @@
         {/if}
       </div>
     {/if}
-    <p class="ab small">Not undoable with Ctrl+Z. Switch back to Dev any time to get this build again.</p>
+    <p class="ab small">To reinstall this build, switch to the Dev channel.</p>
   {:else}
     <p class="ab">
       <span class="badge {offer.channel === 'dev' ? 'dev' : 'rel'}">{offer.channel}</span>
-      You have {offer.current}.{#if offer.portable} This is a portable copy: download the new one from the release page.{/if}
+      Installed: {offer.current}.{#if offer.portable} Portable copy: download the update from the release page.{/if}
     </p>
     {#if offer.notes}
       <div class="notes pre">{offer.notes}</div>

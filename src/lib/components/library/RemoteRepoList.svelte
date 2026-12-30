@@ -74,7 +74,7 @@
         {:else if s.list.access === "signedOut"}
           <button type="button" class="link" onclick={() => load(h.host, "ask")}>Sign in</button>
         {:else}
-          <span class="bad">{s.list.account}'s saved login was refused</span>
+          <span class="bad">Saved credentials for {s.list.account} were rejected</span>
           <button type="button" class="link" onclick={() => load(h.host, "replace")}>Sign in again</button>
         {/if}
       </span>

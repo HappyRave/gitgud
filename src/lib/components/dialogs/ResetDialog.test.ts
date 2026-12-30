@@ -22,15 +22,15 @@ describe("ResetDialog", () => {
 
     expect(await screen.findByRole("radio", { name: /Fast-forward/ })).toBeChecked();
     expect(calls).toEqual([{ cmd: "head_distance", args: { id: 1, commit: COMMIT } }]);
-    expect(screen.queryByText(/would undo/)).toBeNull();
+    expect(screen.queryByText(/would revert/)).toBeNull();
     await vi.waitFor(() => expect(go("Fast-forward")).toHaveFocus());
 
     for (const mode of [/Soft/, /Mixed/]) {
       await fireEvent.click(screen.getByRole("radio", { name: mode }));
-      expect(screen.getByText(/aaaaaaa has 2 commits that main doesn't.*would undo those commits/)).toBeInTheDocument();
+      expect(screen.getByText(/Files are not updated: committing them would revert 2 commits\./)).toBeInTheDocument();
     }
     await fireEvent.click(screen.getByRole("radio", { name: /Hard/ }));
-    expect(screen.queryByText(/would undo/)).toBeNull();
+    expect(screen.queryByText(/would revert/)).toBeNull();
 
     await fireEvent.click(screen.getByRole("radio", { name: /Fast-forward/ }));
     await fireEvent.click(go("Fast-forward"));
@@ -41,14 +41,14 @@ describe("ResetDialog", () => {
     const { onreset } = show(() => ({ ahead: 3, behind: 0 }));
     await vi.waitFor(() => expect(go("Reset (mixed)")).toBeEnabled());
     expect(screen.getAllByRole("radio")).toHaveLength(3);
-    expect(screen.queryByText(/would undo/)).toBeNull();
+    expect(screen.queryByText(/would revert/)).toBeNull();
     await fireEvent.click(go("Reset (mixed)"));
     expect(onreset).toHaveBeenCalledExactlyOnceWith("mixed");
   });
 
   it("warns without a fast-forward when the branches have diverged", async () => {
     show(() => ({ ahead: 1, behind: 1 }));
-    expect(await screen.findByText(/has 1 commit that main doesn't.*would undo that commit/)).toBeInTheDocument();
+    expect(await screen.findByText(/Files are not updated: committing them would revert 1 commit\./)).toBeInTheDocument();
     expect(screen.queryByRole("radio", { name: /Fast-forward/ })).toBeNull();
   });
 

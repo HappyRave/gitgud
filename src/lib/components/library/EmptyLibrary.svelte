@@ -53,8 +53,8 @@
 
 <div class="none">
   {#if found?.repos.length}
-    <h1>Found {plural(found.repos.length, "repository", "repositories")} on this PC</h1>
-    <p>In {andList(found.places)}. Nothing is moved or changed.</p>
+    <h1>{plural(found.repos.length, "repository", "repositories")} found</h1>
+    <p>In {andList(found.places)}.</p>
     <ul aria-label="Repositories found">
       {#each found.repos as repo (repo.path)}
         <li>
@@ -80,18 +80,18 @@
       <button type="button" disabled={scanning} onclick={onscan}>{scanning ? "Scanning…" : "Scan another folder…"}</button>
       <button type="button" onclick={onclone}>Clone…</button>
       {#if found.repos.length > 1}
-        <button type="button" class="link" onclick={toggleAll}>{picked.length === found.repos.length ? "Untick all" : "Tick all"}</button>
+        <button type="button" class="link" onclick={toggleAll}>{picked.length === found.repos.length ? "Select none" : "Select all"}</button>
       {/if}
     </div>
   {:else}
-    <h1>{unreadable ? "Nothing to list" : "No repositories yet"}</h1>
+    <h1>{unreadable ? "Library unavailable" : "No repositories"}</h1>
     <p>
       {#if unreadable}
-        The Library's file can't be read. You can still open a repository.
+        The Library file can't be read. Repositories can still be opened.
       {:else if searching}
-        Looking for the ones already on this PC…
+        Searching for local repositories…
       {:else}
-        Add one you have, scan a folder for them, or clone one.
+        Open, scan for, or clone a repository.
       {/if}
     </p>
     <div class="acts">

@@ -77,7 +77,7 @@
 </script>
 
 <h3>Caches</h3>
-<p class="ab">What gitgud keeps to go faster. Clearing is safe: each rebuilds when next needed.</p>
+<p class="ab">Caches are rebuilt on demand.</p>
 {#if loadError && !caches}
   <p class="err" role="alert">{loadError}</p>
 {:else if caches && lfsRead}

@@ -51,23 +51,20 @@
     {:else if !plan}
       <p class="ab">Checking each step for conflicts…</p>
     {:else if nothing}
-      <p class="ok"><Icon name="check" /> {branch} already contains everything on {onto}: nothing to do.</p>
+      <p class="ok"><Icon name="check" /> {branch} is up to date with {onto}.</p>
     {:else if plan.commits === 0}
-      <p class="ok"><Icon name="check" /> No commits of its own: {branch} moves forward to {onto}.</p>
+      <p class="ok"><Icon name="check" /> Fast-forwards {branch} to {onto}.</p>
     {:else}
       <p>Replays {plural(plan.commits, "commit")} of {branch} on top of {plural(plan.behind, "new commit")} from {onto}.</p>
       {#if plan.conflict}
-        <p class="flag">
-          Step {plan.conflict.step} ({plan.conflict.shortId} "{plan.conflict.subject}") will conflict; the rebase stops
-          there for you to resolve.
-        </p>
+        <p class="flag">Conflict expected at step {plan.conflict.step} ({plan.conflict.shortId} "{plan.conflict.subject}").</p>
         <PathList paths={plan.conflict.paths} />
       {:else}
         <p class="ok"><Icon name="check" /> No conflicts expected.</p>
       {/if}
     {/if}
     {#if dirty}
-      <p class="ab">You have uncommitted changes. git stops if the rebase would overwrite them.</p>
+      <p class="ab">Uncommitted changes present. Git aborts if they would be overwritten.</p>
     {/if}
   </div>
   {#snippet actions()}

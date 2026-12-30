@@ -23,17 +23,17 @@ function setup(found: () => FoundRepos, props = {}) {
 describe("EmptyLibrary", () => {
   it("offers the repositories found on this PC and adds the ticked ones", async () => {
     const { on } = setup(() => FOUND);
-    expect(screen.getByText("Looking for the ones already on this PC…")).toBeInTheDocument();
-    expect(await screen.findByText("Found 2 repositories on this PC")).toBeInTheDocument();
-    expect(screen.getByText("In Documents\\Projects, source\\repos and Sourcetree. Nothing is moved or changed.")).toBeInTheDocument();
+    expect(screen.getByText("Searching for local repositories…")).toBeInTheDocument();
+    expect(await screen.findByText("2 repositories found")).toBeInTheDocument();
+    expect(screen.getByText("In Documents\\Projects, source\\repos and Sourcetree.")).toBeInTheDocument();
 
     await fireEvent.click(screen.getByRole("checkbox", { name: /boat/ }));
     await fireEvent.click(screen.getByRole("button", { name: "Add 1 repository" }));
     expect(on.onadd).toHaveBeenCalledWith([{ path: "D:\\Work\\playfield", folderPath: null, name: "playfield" }]);
 
-    await fireEvent.click(screen.getByRole("button", { name: "Tick all" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Select all" }));
     expect(screen.getByRole("button", { name: "Add 2 repositories" })).toBeEnabled();
-    await fireEvent.click(screen.getByRole("button", { name: "Untick all" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Select none" }));
     expect(screen.getByRole("button", { name: "Add 0 repositories" })).toBeDisabled();
   });
 
@@ -41,7 +41,7 @@ describe("EmptyLibrary", () => {
     const { on } = setup(() => {
       throw "disk gone";
     });
-    expect(await screen.findByText("Add one you have, scan a folder for them, or clone one.")).toBeInTheDocument();
+    expect(await screen.findByText("Open, scan for, or clone a repository.")).toBeInTheDocument();
     expect(on.onerror).toHaveBeenCalledWith(new Failure("disk gone"));
     await fireEvent.click(screen.getByRole("button", { name: "Open repository…" }));
     await fireEvent.click(screen.getByRole("button", { name: "Scan a folder…" }));
@@ -53,7 +53,7 @@ describe("EmptyLibrary", () => {
     const { calls, view } = setup(() => FOUND, { active: false });
     expect(calls).toHaveLength(0);
     await view.rerender({ active: true });
-    await screen.findByText("Found 2 repositories on this PC");
+    await screen.findByText("2 repositories found");
     await view.rerender({ active: false });
     await view.rerender({ active: true });
     expect(calls).toHaveLength(1);

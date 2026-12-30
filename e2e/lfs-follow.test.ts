@@ -47,8 +47,8 @@ test("a partial repo follows its scenes on pull, and asks before a download over
   const command = page.getByPlaceholder(/Type a command/);
   await command.fill("LFS downloads");
   await command.press("Enter");
-  await page.getByRole("button", { name: /Keep only what I use/ }).click({ timeout: 15_000 });
-  await page.getByRole("button", { name: /Keep only what I use/ }).waitFor({ state: "detached", timeout: 30_000 });
+  await page.getByRole("button", { name: /Switch to partial download/ }).click({ timeout: 15_000 });
+  await page.getByRole("button", { name: /Switch to partial download/ }).waitFor({ state: "detached", timeout: 30_000 });
   await page.keyboard.press("Escape");
   await page.getByRole("dialog").waitFor({ state: "detached" });
   assert.equal(clone.isPointer("Assets/Hull.png"), false, "the scene's texture came down");

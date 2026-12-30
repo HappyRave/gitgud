@@ -48,7 +48,7 @@ describe("FilePreview", () => {
       model_info: () => ({ kind: "prefab", key: null, materials: [], remaps: {}, scale: 1, scene: null, fromDisk: 0 }),
     });
     render(FilePreview, { repoId: 1, path: "Scenes/Big.unity", before: HEAD, after: DISK });
-    expect(await screen.findByText("9,000 objects.")).toBeInTheDocument();
+    expect(await screen.findByText("9,000 objects")).toBeInTheDocument();
     await waitFor(() => expect(calls.filter((c) => c.cmd === "model_info")).toHaveLength(2));
     expect(calls.filter((c) => c.cmd === "model_info").map((c) => (c.args as { version: unknown }).version)).toEqual(["head", "worktree"]);
   });
@@ -62,14 +62,14 @@ describe("FilePreview", () => {
 
     objects = 2_500;
     const big = render(FilePreview, { repoId: 1, path: "Scenes/Harbour.unity", before: HEAD, after: DISK });
-    expect(await screen.findByText("2,500 objects.")).toBeInTheDocument();
+    expect(await screen.findByText("2,500 objects")).toBeInTheDocument();
     expect(screen.queryByTestId("stub")).toBeNull();
     await fireEvent.click(screen.getByRole("button", { name: "Open in 3D" }));
     expect(screen.getByTestId("stub")).toBeInTheDocument();
     big.unmount();
 
     render(FilePreview, { repoId: 1, path: "Prefabs/Fleet.prefab", before: HEAD, after: DISK });
-    expect(await screen.findByText("2,500 objects.")).toBeInTheDocument();
+    expect(await screen.findByText("2,500 objects")).toBeInTheDocument();
     setAuto3dLimit(5000);
     expect(await screen.findByTestId("stub")).toHaveAttribute("data-path", "Prefabs/Fleet.prefab");
     setAuto3dLimit(AUTO_3D_DEFAULT);
@@ -102,7 +102,7 @@ describe("FilePreview", () => {
     });
     watch.observe(document.body, { childList: true, subtree: true, attributes: true });
     await view.rerender({ repoId: 1, path: "Scenes/Mirror.unity", before: HEAD, after: DISK });
-    expect(await screen.findByText("8,000 objects.")).toBeInTheDocument();
+    expect(await screen.findByText("8,000 objects")).toBeInTheDocument();
     watch.disconnect();
     expect(mountedScene).toBe(false);
   });

@@ -109,8 +109,8 @@ describe("StatusStrip jobs", () => {
     expect(ind).toHaveAttribute("title", "Push main failed · rejected · Jobs (Ctrl+J)");
     expect(ind.querySelector(".bar")).toBeNull();
     // A pinned failure hides neither what just happened nor the upstream line.
-    await view.rerender({ notice: "Deleted old · Ctrl+Z undoes it" });
-    expect(screen.getByRole("status")).toHaveTextContent("Deleted old · Ctrl+Z undoes it");
+    await view.rerender({ notice: "Deleted old · Ctrl+Z to undo" });
+    expect(screen.getByRole("status")).toHaveTextContent("Deleted old · Ctrl+Z to undo");
     await view.rerender({ notice: null, upstreamLine: { state: "Up to date", upstream: " with origin/main", fetched: " · fetched 2 min ago" } });
     expect(screen.getByTitle("Up to date with origin/main · fetched 2 min ago")).toBeInTheDocument();
     await fireEvent.click(ind);

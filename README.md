@@ -69,7 +69,7 @@
 ### Merge, rebase and conflicts
 - Merge, rebase, cherry-pick and revert with **conflict prediction** before anything is written.
 - A conflict view with three-column text merge, an arrow per hunk, "use both", pick-a-side for binaries.
-- **Unity merge by property**: every change in a prefab or scene as a row, clashes first, with the
+- **Unity merge by property**: every change in a prefab or scene as a row, conflicts first, with the
   merged result viewable in 3D. Post-merge integrity check for duplicate `fileID`s and broken references.
 - Every step undoable, including a stopped merge or rebase.
 

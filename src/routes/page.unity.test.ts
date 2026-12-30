@@ -60,7 +60,7 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
 
     await fireEvent.dblClick(screen.getByRole("button", { name: "feature" }));
     const warnDlg = await screen.findByRole("dialog", { name: "Unity Editor is open" });
-    await fireEvent.click(within(warnDlg).getByRole("button", { name: "Proceed anyway" }));
+    await fireEvent.click(within(warnDlg).getByRole("button", { name: "Continue" }));
     await vi.waitFor(() =>
       expect(calls.find((c) => c.cmd === "branch_op")?.args).toEqual({ id: 1, op: { kind: "checkout", branch: "feature" } }),
     );
@@ -176,7 +176,7 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
     const unlock = await screen.findByRole("button", { name: "Force unlock Assets/Art/Ship.psd" });
     expect(unlock).toHaveAttribute("title", "Force unlock… · held by Ada");
     await fireEvent.click(unlock);
-    const dlg = await screen.findByRole("dialog", { name: "Break Ada's lock?" });
+    const dlg = await screen.findByRole("dialog", { name: "Force unlock file?" });
     expect(within(dlg).getByRole("button", { name: /Cancel/ })).toHaveFocus();
     expect(calls.some((c) => c.cmd === "lfs_set_lock")).toBe(false);
     await fireEvent.click(within(dlg).getByRole("button", { name: "Force unlock" }));
@@ -417,7 +417,7 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
     expect(screen.getByText("moveSpeed")).toBeInTheDocument();
 
     await fireEvent.click(await screen.findByTitle("Assets/Art/Hull.psd"));
-    expect(await screen.findByText(/LFS asset isn't locked yet/)).toBeInTheDocument();
+    expect(await screen.findByText(/LFS file not locked/)).toBeInTheDocument();
     await fireEvent.click(screen.getByRole("button", { name: "Lock file" }));
     expect(calls.find((c) => c.cmd === "lfs_set_lock")?.args).toEqual({
       id: 1,
@@ -502,7 +502,7 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
     });
     render(Page);
 
-    expect(await screen.findByText(/they can be merged property by property/)).toBeInTheDocument();
+    expect(await screen.findByText(/merge by property available/)).toBeInTheDocument();
     expect(screen.getByText("1 only main")).toBeInTheDocument();
     await fireEvent.keyDown(window, { key: "m" });
 

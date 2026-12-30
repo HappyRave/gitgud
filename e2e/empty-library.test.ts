@@ -21,7 +21,7 @@ test("an empty Library offers the repositories already on the PC", async (t) => 
   t.after(() => app.close());
   const { page } = app;
 
-  await page.getByRole("heading", { name: "Found 2 repositories on this PC" }).waitFor(WAIT);
+  await page.getByRole("heading", { name: "2 repositories found" }).waitFor(WAIT);
   await page.screenshot({ path: "e2e/out/empty-library.png" });
   await page.getByRole("checkbox", { name: /old-jam/ }).uncheck();
   await page.getByRole("button", { name: "Add 1 repository" }).click();

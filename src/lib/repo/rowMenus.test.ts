@@ -44,8 +44,8 @@ describe("row menus", () => {
     const menus = fakeMenus();
     const menu = proposalMenu(menus,proposal);
     expect([menu.title, menu.detail]).toEqual(["Fix the hull", "claude-code"]);
-    expect(labels(menu)).toEqual(["Review", "Approve…", "Ask for changes…", "Show in history", "Copy the proposal's id", "Reject"]);
-    pick(menu, "Ask for changes…");
+    expect(labels(menu)).toEqual(["Review", "Approve…", "Request changes…", "Show in history", "Copy the proposal's id", "Reject"]);
+    pick(menu, "Request changes…");
     expect(menus.deps.nav.showProposal).toHaveBeenCalledWith("p1", "changes");
     pick(menu, "Show in history");
     expect(menus.deps.nav.revealInGraph).toHaveBeenCalledWith("abc");
@@ -72,8 +72,8 @@ describe("row menus", () => {
 
   it("a worktree says when it has nothing to propose", () => {
     const worktree = { path: "C:/work/boat-agent", branch: "agent/hull", dirtyCount: 0 } as WorktreeInfo;
-    expect(labels(worktreeMenu(fakeMenus(), worktree))?.[0]).toBe("Propose its changes (no changes)");
-    expect(labels(worktreeMenu(fakeMenus(), { ...worktree, dirtyCount: 2 }))?.[0]).toBe("Propose its changes");
+    expect(labels(worktreeMenu(fakeMenus(), worktree))?.[0]).toBe("Create proposal (no changes)");
+    expect(labels(worktreeMenu(fakeMenus(), { ...worktree, dirtyCount: 2 }))?.[0]).toBe("Create proposal");
   });
 
   it("a branch folder starts a branch inside it", () => {

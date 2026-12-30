@@ -25,40 +25,40 @@
     <span>
       <b>{formatBytes(plan.onDisk.bytes)}</b>
       <small class="mu"
-        >{#if partial}on this PC<br />of {formatBytes(plan.total.bytes)}{:else}on this PC,<br />{formatBytes(plan.onDisk.bytes - plan.freeable.bytes)} used{/if}</small
+        >{#if partial}local<br />of {formatBytes(plan.total.bytes)}{:else}local,<br />{formatBytes(plan.onDisk.bytes - plan.freeable.bytes)} used{/if}</small
       >
     </span>
   </div>
   <div class="big">
     {#if partial}
       <div class="title">
-        <b>{formatBytes(plan.parts.cloud.bytes)} stays in the cloud</b>
-        <span class="mu">· it comes down by itself when a scene you work on uses it</span>
+        <b>{formatBytes(plan.parts.cloud.bytes)} not downloaded</b>
+        <span class="mu">· fetched automatically when a followed scene requires it</span>
         {#if planning && !working}<span class="mu">· updating…</span>{/if}
       </div>
     {:else}
       <div class="title">
-        <b>{formatBytes(plan.freeable.bytes)} here isn't used by your scenes</b>
+        <b>{formatBytes(plan.freeable.bytes)} not used by followed scenes</b>
         {#if planning}<span class="mu">· updating…</span>{/if}
       </div>
-      <p class="mu lead">Keep your scenes, Unity's must-haves and every model's shape; leave the rest in the cloud until a scene needs it.</p>
+      <p class="mu lead">Partial download keeps followed scenes, files Unity always loads, and all model meshes.</p>
     {/if}
     <div class="legend">
       {#each PARTS as part (part)}
         {#if plan.parts[part].bytes || part === "scenes" || part === "cloud"}
           {@const unused = part === "cloud" && !partial}
-          <div title={unused ? "What none of the scenes you work on use." : PART_ABOUT[part]}><i class={part}></i><span>{unused ? "Not used by your scenes" : PART_LABEL[part]}</span><span class="v">{formatBytes(plan.parts[part].bytes)}</span></div>
+          <div title={unused ? "Not used by any followed scene." : PART_ABOUT[part]}><i class={part}></i><span>{unused ? "Not used by followed scenes" : PART_LABEL[part]}</span><span class="v">{formatBytes(plan.parts[part].bytes)}</span></div>
         {/if}
       {/each}
     </div>
     {#if partial && plan.toDownload.files > 0 && !working}
       <div class="todo">
-        <span>Your scenes use {formatBytes(plan.toDownload.bytes)} that isn't here yet.</span>
+        <span>{formatBytes(plan.toDownload.bytes)} required by followed scenes is not downloaded.</span>
         <button type="button" class="sm pri" onclick={ondownload}>Download {formatBytes(plan.toDownload.bytes)}</button>
       </div>
     {/if}
     {#if !partial}
-      <div><button type="button" class="pri" disabled={working || planning} onclick={onmakepartial}>Keep only what I use · free {formatBytes(plan.freeable.bytes)}</button></div>
+      <div><button type="button" class="pri" disabled={working || planning} onclick={onmakepartial}>Switch to partial download · free {formatBytes(plan.freeable.bytes)}</button></div>
     {/if}
   </div>
 </section>

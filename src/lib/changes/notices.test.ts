@@ -39,7 +39,7 @@ describe("laneNotices", () => {
   it("tells of the pull to come instead of the overlap, unless only the main branch has it", () => {
     const pull = { ...QUIET, pullAfterCommit: true };
     expect(laneNotices({ ...pull, risky: [overlap("A/b.unity")] }, calls())).toMatchObject([
-      { id: "pull", text: "to merge b.unity with origin/feature." },
+      { id: "pull", strong: "Will pull origin/feature", text: "after this commit (1 file)." },
     ]);
     expect(laneNotices({ ...pull, risky: [overlap("b.unity", true)] }, calls())).toEqual([]);
   });
@@ -50,7 +50,7 @@ describe("laneNotices", () => {
       { ...QUIET, reversions: [reversion("r1", ["a"]), reversion("r2", ["b"])], lockable: "c.png", left: { stash: STASH, to: "main" }, busy: true },
       did,
     );
-    expect(undone.text).toBe(`2 staged files undo Ada's "Tune" and 1 more commit`);
+    expect(undone.text).toBe(`2 staged files revert "Tune" (Ada) and 1 more commit`);
     undone.actions![0].run();
     expect(did.showReversions).toHaveBeenCalledWith(["a", "b"], "r1");
     expect(lock.actions![0].disabled).toBe(true);

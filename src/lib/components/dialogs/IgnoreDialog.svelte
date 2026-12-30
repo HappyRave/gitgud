@@ -40,7 +40,7 @@
       </div>
     </label>
   {/each}
-  <p class="ab">Goes into the repository's <code>.gitignore</code>, so it counts for everyone once committed.</p>
+  <p class="ab">Added to the repository's <code>.gitignore</code>.</p>
   {#snippet actions()}
     <button type="submit" class="pri" bind:this={goButton} disabled={busy}>
       <span class="run">Ignore <span class="k"><Icon name="kEnter" /></span></span>

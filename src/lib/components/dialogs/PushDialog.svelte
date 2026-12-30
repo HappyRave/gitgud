@@ -146,13 +146,12 @@
 
     {#if !retyped && info.behind > 0}
       <div class="flag bad">
-        <b>{info.upstream ?? `${remote}/${remoteBranch}`}</b> has <b>{info.behind}</b>
-        {info.behind === 1 ? "commit" : "commits"} not on <b>{info.branch}</b>. Force-pushing with lease replaces them on the remote.
+        Force push replaces <b>{info.behind}</b> {info.behind === 1 ? "commit" : "commits"} on <b>{info.upstream ?? `${remote}/${remoteBranch}`}</b>.
       </div>
     {/if}
 
     {#if upToDate && !force}
-      <p class="ok"><Icon name="check" /> Nothing new to push ({info.upstream} is up to date).</p>
+      <p class="ok"><Icon name="check" /> {info.upstream} is up to date.</p>
     {:else if !retyped && info.ahead > 0}
       <p class="ab">
         {info.ahead} {info.ahead === 1 ? "commit" : "commits"} to send to <b>{remote}/{remoteBranch}</b>:
@@ -177,7 +176,7 @@
       {#if !retyped && (initialForce || info.needsForce)}
         <label class="chk">
           <input type="checkbox" bind:checked={forceWithLease} />
-          <span>Force-push safely (<code>--force-with-lease</code>)</span>
+          <span>Force push (<code>--force-with-lease</code>)</span>
         </label>
       {/if}
       {#if !retyped && pushLocks.length > 0}

@@ -223,10 +223,10 @@
     const found = [...a.model.missing];
     const disk = Math.max(a.model.fromDisk ?? 0, b?.model?.fromDisk ?? 0);
     if (disk > 0) {
-      found.push(`${fmt(disk)} gitignored ${disk === 1 ? "file comes" : "files come"} from your disk copy, the same in both versions`);
+      found.push(`${fmt(disk)} ignored ${disk === 1 ? "file" : "files"} read from disk for both versions`);
     }
     if (counts.after && counts.after.triangles > BIG_MESH) {
-      found.push(`Large model: ${fmt(counts.after.triangles)} triangles, so orbiting may be slow. Wire is off-limits above this size.`);
+      found.push(`Large model (${fmt(counts.after.triangles)} triangles): reduced performance, wireframe disabled.`);
     }
     notes = [...new Set(found)];
     clips = stage.clips().map((c) => ({ name: c.name, duration: c.duration }));
@@ -454,7 +454,7 @@
           class="tbtn solo"
           class:on={changedOnly}
           aria-pressed={changedOnly}
-          title="Fade everything that didn't change"
+          title="Dim unchanged objects"
           onclick={() => (changedOnly = !changedOnly)}>Changed only</button
         >
       {/if}

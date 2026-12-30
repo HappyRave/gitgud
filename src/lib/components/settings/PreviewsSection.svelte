@@ -15,10 +15,7 @@
       onchange={(e) => setAuto3dLimit(+e.currentTarget.value)}
     />
   </label>
-  <p class="hint">
-    Objects in the scene or prefab file itself (nested prefabs not counted). Bigger ones open on a card with “Open in 3D”; 0
-    asks every time.
-  </p>
+  <p class="hint">Object count, excluding nested prefabs. Larger files require “Open in 3D”. 0: always ask.</p>
   <label>
     <span>Texture size in 3D</span>
     <select value={prefs.textureMax} aria-label="Texture size in 3D" onchange={(e) => setTextureMax(Number(e.currentTarget.value) as TextureMax)}>
@@ -27,5 +24,5 @@
       {/each}
     </select>
   </label>
-  <p class="hint">Bigger textures are shrunk before they reach the 3D view: faster to load and lighter on the GPU.</p>
+  <p class="hint">Larger textures are downscaled to reduce load time and GPU memory.</p>
 </div>

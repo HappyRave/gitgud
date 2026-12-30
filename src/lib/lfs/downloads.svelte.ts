@@ -211,7 +211,7 @@ export class PartialDownloads {
 
   downloadScenes() {
     if (this.draft) {
-      this.#choose(this.draft, "Downloading what your scenes use…");
+      this.#choose(this.draft, "Downloading files for followed scenes…");
     }
   }
 
@@ -223,7 +223,7 @@ export class PartialDownloads {
 
   makePartial() {
     if (this.draft) {
-      void this.#apply("Keeping only what you use…", this.draft);
+      void this.#apply("Removing unused files…", this.draft);
     }
   }
 

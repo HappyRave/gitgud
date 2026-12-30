@@ -239,8 +239,8 @@
       label="Compare mode"
       size="xs"
       options={[
-        { value: "brings", label: "What B brings", title: "B against where A and B split: what merging B would bring" },
-        { value: "snapshot", label: "Snapshot difference", title: "The two snapshots against each other, changes on both sides included" },
+        { value: "brings", label: "Changes in B", title: "Changes on B since the merge base (A...B)" },
+        { value: "snapshot", label: "Snapshot difference", title: "Direct difference between A and B (A..B)" },
       ]}
       value={mode}
       onpick={(m) => (mode = m)}
@@ -268,11 +268,11 @@
   {#if result}
     {#if merged}
       <div class="info" role="status">
-        <b>{sideName(b)} brings nothing: it's fully merged into {sideName(a)}.</b>
+        <b>{sideName(b)} is fully merged into {sideName(a)}.</b>
         <button type="button" class="sm" onclick={() => (mode = "snapshot")}>Show the snapshot difference</button>
       </div>
     {:else if noBase}
-      <div class="info warn" role="status"><b>These two have no commit in common.</b> Showing the snapshot difference.</div>
+      <div class="info warn" role="status"><b>No common ancestor.</b> Showing direct difference.</div>
     {:else if forcedSnapshot}
       <div class="info" role="status">The working copy on the A side has no history: showing the snapshot difference.</div>
     {/if}
@@ -334,7 +334,7 @@
                   type="button"
                   class="sm"
                   disabled={busy}
-                  title="Make the working copy's {path} what it is in {takeFrom}, staged (Ctrl+Z undoes it)"
+                  title="Replace {path} in the working copy with the version from {takeFrom} (staged)"
                   onclick={() => ontake(points.c.b, takeFrom, path)}>Take B's</button
                 >
               {/if}
@@ -349,12 +349,12 @@
               bust={withWorktree ? revision : null}
               load={(ws) => compareFileDiff(repoId, s.from, s.to, path, ws)}
               loadUnity={() => compareUnityDiff(repoId, s.from, s.to, path)}
-              before={{ label: `A · ${points.c.mode === "brings" ? "where they split" : sideName(points.a)}`, at: imageAt(s.from) }}
+              before={{ label: `A · ${points.c.mode === "brings" ? "merge base" : sideName(points.a)}`, at: imageAt(s.from) }}
               after={{ label: `B · ${sideName(points.b)}`, at: imageAt(s.to) }}
             />
           </div>
         {:else}
-          <p class="note">Pick a file to see it on both sides.</p>
+          <p class="note">No file selected.</p>
         {/if}
       </div>
     </div>

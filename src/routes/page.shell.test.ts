@@ -47,10 +47,10 @@ describe("updates", () => {
     });
     render(Page);
 
-    expect(await screen.findByRole("heading", { name: "gitgud 0.2.0 is out" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "gitgud 0.2.0 available" })).toBeInTheDocument();
     expect(calls.find((c) => c.cmd === "update_check")?.args).toEqual({ manual: false, channel: "release", older: false });
     await fireEvent.click(screen.getByRole("button", { name: "Skip this version" }));
-    expect(screen.queryByRole("heading", { name: "gitgud 0.2.0 is out" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "gitgud 0.2.0 available" })).toBeNull();
     expect(prefs.skippedUpdate).toBe("0.2.0");
   });
 
@@ -359,7 +359,7 @@ describe("UpdateDialog modal isolation", () => {
       });
       render(Page);
 
-      expect(await screen.findByRole("heading", { name: "gitgud 0.3.0 is out" })).toBeInTheDocument();
+      expect(await screen.findByRole("heading", { name: "gitgud 0.3.0 available" })).toBeInTheDocument();
       await screen.findByText("first commit");
 
       await fireEvent.keyDown(window, { key: "k", ctrlKey: true });
@@ -369,7 +369,7 @@ describe("UpdateDialog modal isolation", () => {
       expect(calls.some((c) => c.cmd === "worktree_mutate")).toBe(false);
 
       await fireEvent.keyDown(window, { key: "Escape" });
-      expect(screen.queryByRole("heading", { name: "gitgud 0.3.0 is out" })).toBeNull();
+      expect(screen.queryByRole("heading", { name: "gitgud 0.3.0 available" })).toBeNull();
     } finally {
       prefs.skippedUpdate = prevSkipped;
     }

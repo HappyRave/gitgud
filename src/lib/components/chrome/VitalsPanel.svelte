@@ -65,7 +65,7 @@
   const mark = $derived(markAt(marks, readAt));
   const rangeLabel = $derived(RANGES.find((r) => r.value === range)?.label);
   const when = $derived(cursor === null ? `now · last ${rangeLabel}` : agoText(to - readAt));
-  const event = $derived(mark && (cursor !== null || mark.live) ? mark.name : cursor === null ? "hover to read back" : "");
+  const event = $derived(mark && (cursor !== null || mark.live) ? mark.name : "");
 
   const mine = $derived(root === null ? null : trafficOf(vitalsFeed.traffic, root));
   const moved = $derived(mine ?? totalTraffic(vitalsFeed.traffic));
@@ -176,9 +176,9 @@
 
   <hr />
   <div class="kv" class:on={focus === "net"}>
-    <span>Moved today in {all ? "every" : "this"} repo</span><b><GlyphText text={movedText(moved.today)} /></b>
+    <span>Transferred today ({all ? "all repositories" : "this repository"})</span><b><GlyphText text={movedText(moved.today)} /></b>
     {#if mine?.most}
-      <span class="m">Most of it: {KIND_NAME[mine.most.kind]}</span><b class="m">{formatBytes(sumMoved(mine.most.moved))}</b>
+      <span class="m">Mostly {KIND_NAME[mine.most.kind]}</span><b class="m">{formatBytes(sumMoved(mine.most.moved))}</b>
     {/if}
     <span>Last 30 days</span><b><GlyphText text={movedText(moved.month)} /></b>
     {#each busiest as t (t.root)}
@@ -234,7 +234,7 @@
         {/if}
       </div>
       <p class="note">
-        Rebuilt when needed. Not touched: LFS objects and git's commit&#8209;graph.
+        Rebuilt on demand. Excludes LFS objects and the commit&#8209;graph.
         {#if onopensettings}<button type="button" class="link" onclick={onopensettings}>More in Settings</button>{/if}
       </p>
     {/if}

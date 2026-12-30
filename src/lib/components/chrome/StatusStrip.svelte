@@ -72,7 +72,7 @@
       ><Icon name="dot" /> <GlyphText text={upstreamLine.state} /><span class="upstream tuck">{upstreamLine.upstream}</span><span class="fetched tuck">{upstreamLine.fetched}</span></span
     >
     {#if radarLabel}
-      <span class="radar {radarLabel.risk}" title="Overlap radar: files you changed that also changed on the remote">
+      <span class="radar {radarLabel.risk}" title="Overlap radar: modified files also changed on the remote">
         {radarLabel.risk === "wontMerge" ? "!" : "~"}
         {#each radarLabel.parts as part, i (part.on)}{i ? " · " : ""}{part.what}<span class="on tuck">{part.on}</span>{/each}
       </span>

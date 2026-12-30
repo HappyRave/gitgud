@@ -3,6 +3,22 @@
 Verdicts from the lab rounds (`docs/lab/index.html`), newest first. Each entry: date, Max's words in
 quotes, what came with it, and what isn't applied yet. Feeds the decision log in `docs/spec.md`.
 
+## Wording audit (2026-12-30)
+
+Page: `docs/lab/wording.html`. Brief (Max): "I find some of the description and info text in gitgud
+quite infantilizing". Verdict (Max, 2026-12-30): "Apply all", "All 140 entries, with my picks on the
+two open questions, tests updated" ("my picks" are Claude's).
+
+- **Decided:** W1 to W140, and the style behind them: the fact, then its consequence, once; no
+  reassurance, no coaching, no "you"; standard git and Unity terms; empty states are "No X".
+- **Decided (Claude's picks, same verdict):** "conflict" replaces "clash" in the merge by property
+  table (the code keeps `clash`); notices keep their undo hint, shortened to "· Ctrl+Z to undo".
+- **Reverses:** the R2-A banner's "nothing changes until Start" (W67, now "Editing history of … · not
+  applied") and R12's "What B brings" (W78, now "Changes in B").
+- **Claude's calls, built:** the same wording in a few texts the page didn't list: the abort buttons of
+  a cherry-pick and a revert, the LFS "Not downloaded" filter, the Windows notifications for LFS files.
+- **Not covered:** the website, the release notes, and the CLI and MCP messages.
+
 ## UI review, third pass (2026-12-30)
 
 Round: `docs/lab/ui-review-3.html`. Brief (Max): "Pull up all screenshots or renderings of the

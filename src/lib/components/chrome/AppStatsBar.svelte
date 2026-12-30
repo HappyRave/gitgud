@@ -169,7 +169,7 @@
         data-stat="lang"
         aria-haspopup="dialog"
         aria-expanded={open === "lang"}
-        title="What this repo is made of"
+        title="Repository composition"
         onclick={(e) => toggle("lang", e)}
       >
         {#if composition.error && !made}
@@ -195,7 +195,7 @@
           data-stat="cpu"
           aria-haspopup="dialog"
           aria-expanded={open === "cpu"}
-          title="gitgud's CPU, as a share of the whole machine"
+          title="CPU usage (% of all cores)"
           onclick={(e) => toggle("cpu", e)}
         >
           <span class="k">CPU</span>
@@ -230,7 +230,7 @@
           data-stat="net"
           aria-haspopup="dialog"
           aria-expanded={open === "net"}
-          title="What gitgud downloads and uploads"
+          title="Network traffic"
           onclick={(e) => toggle("net", e)}
         >
           {@render arrows(latest.down > 0, latest.up > 0)}
@@ -293,7 +293,7 @@
   </div>
 
   {#if open === "lang" && repoId !== null}
-    <div class="pop made" role="dialog" aria-label="What {repos[0]?.name} is made of" bind:this={pop}>
+    <div class="pop made" role="dialog" aria-label="Composition of {repos[0]?.name}" bind:this={pop}>
       <CompositionCard name={repos[0]?.name ?? ""} {repoId} {composition} />
     </div>
   {:else if open !== null && open !== "lang"}

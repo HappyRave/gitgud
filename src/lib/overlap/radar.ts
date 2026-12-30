@@ -1,5 +1,5 @@
 import type { Overlap, OverlapFile, Risk } from "$lib/api";
-import { fileName } from "$lib/text";
+import { fileName, plural } from "$lib/text";
 import { age } from "$lib/time";
 
 export const RISK_LABEL: Record<Risk, string> = {
@@ -58,21 +58,21 @@ export function headline(f: OverlapFile, now = Date.now() / 1000): string {
 export function advice(f: OverlapFile): string {
   const by = f.authors.join(", ");
   if (f.trunk) {
-    return `${by} changed it on ${f.on} and ${f.dirty ? "you're editing it" : "so does a commit of yours"}. Git can't merge it line by line: merge ${f.on} in now, while your part is small.`;
+    return `Changed by ${by} on ${f.on}; also ${f.dirty ? "modified in the working copy" : "changed in a local commit"}. Can't be merged as text: merge ${f.on}.`;
   }
   return f.dirty
-    ? `${by} changed it and you're editing it. Git can't merge it line by line: commit and pull now, while your part is small.`
-    : `${by} changed it and so does a commit you haven't pushed. Git can't merge it line by line: pull now, before more piles on.`;
+    ? `Changed by ${by}; also modified in the working copy. Can't be merged as text: commit, then pull.`
+    : `Changed by ${by}; also changed in an unpushed commit. Can't be merged as text: pull to resolve.`;
 }
 
-/** The status lane's reminder: "2 of your files also changed on origin/feature, 1 on origin/main". */
+/** The status lane's reminder: "2 modified files also changed on origin/feature, 1 on origin/main". */
 export function laneLine(files: OverlapFile[]): string {
   const counts = new Map<string, number>();
   for (const f of files) {
     counts.set(f.on, (counts.get(f.on) ?? 0) + 1);
   }
   return [...counts]
-    .map(([on, n], i) => (i ? `${n} on ${on}` : `${n} of your files also changed on ${on}`))
+    .map(([on, n], i) => (i ? `${n} on ${on}` : `${plural(n, "modified file")} also changed on ${on}`))
     .join(", ");
 }
 

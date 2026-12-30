@@ -786,7 +786,7 @@ fn an_action_stopped_halfway_is_taken_back_once_its_files_are_free() {
             assert_eq!(look(&repo, true), before, "{then} {share}: {error}");
         } else {
             // A file older than the index isn't read to be checked, only found in use when put back.
-            let refused = ["before you commit", "couldn't all be put back"];
+            let refused = ["before committing", "couldn't all be put back"];
             assert!(
                 error.contains("a.txt") && refused.iter().any(|r| error.contains(r)),
                 "{error}"

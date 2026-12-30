@@ -151,7 +151,7 @@
               class="sact"
               class:armed={armed.isArmed(u.id)}
               disabled={busy}
-              title={armed.isArmed(u.id) ? "Click again to delete it for good" : "Delete this proposal"}
+              title={armed.isArmed(u.id) ? "Click again to delete permanently" : "Delete this proposal"}
               onclick={() => armed.confirm(u.id) && actions.removeUnreadableProposal(u.id)}>{armed.isArmed(u.id) ? "Remove?" : "Remove"}</button
             >
           </div>

@@ -40,10 +40,10 @@ describe("CommitBox", () => {
 
   it("says what the commit still needs", async () => {
     setup({ staged: 2 });
-    expect(screen.getByText("Write a summary to commit 2 files")).toBeInTheDocument();
+    expect(screen.getByText("Summary required · 2 files staged")).toBeInTheDocument();
     await fireEvent.input(box(), { target: { value: "msg" } });
     expect(screen.getByText("2 files staged")).toBeInTheDocument();
-    expect(screen.queryByText(/Write a summary/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Summary required/)).not.toBeInTheDocument();
   });
 
   it("ignores a whitespace-only message", async () => {
@@ -69,14 +69,14 @@ describe("CommitBox", () => {
         throw new Failure("this commit would undo ddddddd", "undoesCommits", { reversions });
       }
     };
-    const dialog = () => screen.findByRole("dialog", { name: "This commit undoes an earlier commit" });
+    const dialog = () => screen.findByRole("dialog", { name: "Commit reverts 1 earlier commit" });
 
     it("names them and their files, and keeps the message when cancelled", async () => {
       const oncommit = setup({ staged: 2, oncommit: refusing });
       await fireEvent.input(box(), { target: { value: "msg" } });
       await fireEvent.click(button());
 
-      expect(await dialog()).toHaveTextContent(/It takes back what was done to these 2 files in:\s*Horde spawn\s*ddddddd · JG\s*Horde\/A\.cs\s*Horde\/B\.cs/);
+      expect(await dialog()).toHaveTextContent(/The staged content of 2 files reverts changes from:\s*Horde spawn\s*ddddddd · JG\s*Horde\/A\.cs\s*Horde\/B\.cs/);
       expect(screen.getByRole("button", { name: /^Cancel/ })).toHaveFocus();
       await fireEvent.click(screen.getByRole("button", { name: /^Cancel/ }));
       expect(screen.queryByRole("dialog")).toBeNull();

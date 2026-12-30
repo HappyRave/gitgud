@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { predictMerge } from "$lib/api";
   import { getRepoProgress } from "$lib/repo/activity";
+  import { plural } from "$lib/text";
   import Dialog from "$lib/components/chrome/Dialog.svelte";
   import Icon from "$lib/components/chrome/Icon.svelte";
   import PathList from "$lib/components/chrome/PathList.svelte";
@@ -52,16 +53,13 @@
     {:else if conflicts === null}
       <p class="ab">Checking for conflicts…</p>
     {:else if conflicts.length === 0}
-      <p class="ok"><Icon name="check" /> No conflicts expected: the merge commits right away.</p>
+      <p class="ok"><Icon name="check" /> No conflicts expected. The merge will be committed.</p>
     {:else}
-      <p class="flag">
-        {conflicts.length}
-        {conflicts.length === 1 ? "file" : "files"} will conflict; you resolve them before the merge is committed.
-      </p>
+      <p class="flag">{plural(conflicts.length, "conflict")} to resolve:</p>
       <PathList paths={conflicts} />
     {/if}
     {#if dirty}
-      <p class="ab">You have uncommitted changes. git stops if the merge would overwrite them.</p>
+      <p class="ab">Uncommitted changes present. Git aborts if they would be overwritten.</p>
     {/if}
   </div>
   {#snippet actions()}

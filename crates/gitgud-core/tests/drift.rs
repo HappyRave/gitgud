@@ -129,7 +129,7 @@ fn another_branch_is_checked_out() {
     assert_eq!(drift.short, "feature/foam is checked out");
     assert_eq!(
         drift.reason,
-        "You did this on main, and feature/foam is checked out now."
+        "Recorded on main; feature/foam is currently checked out."
     );
 }
 

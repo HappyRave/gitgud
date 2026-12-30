@@ -62,7 +62,7 @@
         },
         (e) => {
           users = [];
-          usersError = `Couldn't look for what plays this clip: ${e}`;
+          usersError = `Couldn't search for usages: ${e}`;
         },
       );
     });
@@ -129,7 +129,7 @@
     label="Show"
     options={CURVE_MODES.map((m) =>
       m === "3d"
-        ? { value: m, label: "3D", disabled: unused, title: unused ? (usersError ?? "No prefab's Animator plays this clip") : undefined }
+        ? { value: m, label: "3D", disabled: unused, title: unused ? (usersError ?? "No Animator uses this clip") : undefined }
         : { value: m, label: "Curves" },
     )}
     value={effectiveMode}

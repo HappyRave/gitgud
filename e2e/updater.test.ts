@@ -103,7 +103,7 @@ test("a dev build installs the next one, and gitgud ends so the installer can re
   await updates.getByLabel("Dev channel").getByText(NEXT_DEV).waitFor();
 
   await updates.getByRole("button", { name: "Check now" }).click();
-  const dialog = offer(app.page, `gitgud ${NEXT_DEV} is out`);
+  const dialog = offer(app.page, `gitgud ${NEXT_DEV} available`);
   await dialog.getByText(`What ${NEXT_DEV} brings.`).waitFor();
   await dialog.getByRole("button", { name: "Install and restart" }).click();
 
@@ -119,18 +119,18 @@ test("choosing Release keeps a newer dev build, until it goes back or a release 
   const updates = await openUpdates(app.page);
 
   await updates.getByRole("button", { name: "Release", exact: true }).click();
-  await updates.getByText("You're ahead of Release.").waitFor();
+  await updates.getByText("Installed version is newer than Release.").waitFor();
   await updates.getByText("gitgud is up to date.").waitFor();
 
   served.serve("release", NEW_RELEASE);
   await updates.getByRole("button", { name: "Check now" }).click();
-  const newer = offer(app.page, `gitgud ${NEW_RELEASE} is out`);
+  const newer = offer(app.page, `gitgud ${NEW_RELEASE} available`);
   await newer.getByRole("button", { name: /^Later/ }).click();
   await newer.waitFor({ state: "detached" });
 
   served.serve("release", OLD_RELEASE);
-  await updates.getByRole("button", { name: `Go back to ${OLD_RELEASE} now…` }).click();
-  const back = offer(app.page, `Go back to ${OLD_RELEASE}?`);
+  await updates.getByRole("button", { name: `Downgrade to ${OLD_RELEASE}…` }).click();
+  const back = offer(app.page, `Downgrade to ${OLD_RELEASE}?`);
   assert.deepEqual(served.downloads, [], "nothing is downloaded before it's confirmed");
   await back.getByRole("button", { name: `Install ${OLD_RELEASE} and restart` }).click();
 
@@ -147,7 +147,7 @@ test("an installer that isn't the signed one never runs", async (t) => {
   const updates = await openUpdates(app.page);
 
   await updates.getByRole("button", { name: "Check now" }).click();
-  const dialog = offer(app.page, `gitgud ${NEXT_DEV} is out`);
+  const dialog = offer(app.page, `gitgud ${NEXT_DEV} available`);
   const install = dialog.getByRole("button", { name: "Install and restart" });
   await install.click();
 
@@ -166,7 +166,7 @@ test("a release build gets the newest dev build by choosing Dev; a portable copy
   await updates.getByRole("button", { name: "Check now" }).click();
   await updates.getByText("gitgud is up to date.").waitFor();
   await updates.getByRole("button", { name: "Dev", exact: true }).click();
-  const dialog = offer(app.page, `gitgud ${NEXT_DEV} is out`);
-  await dialog.getByText("This is a portable copy").waitFor();
+  const dialog = offer(app.page, `gitgud ${NEXT_DEV} available`);
+  await dialog.getByText("Portable copy: download the update from the release page.").waitFor();
   await dialog.getByRole("button", { name: "Download" }).waitFor();
 });

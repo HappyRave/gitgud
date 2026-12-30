@@ -19,10 +19,10 @@
   ><span class="chev"><Icon name="chevronRight" size={9} /></span><Icon name="folder" size={11} /><span class="dname">{row.name}</span></button
 >
 {#if row.hasMeta}
-  <RowTag text="+meta" title="The folder's .meta changed too" />
+  <RowTag text="+meta" title="Folder .meta also changed" />
 {/if}
 {#if row.eolOnly}
-  <RowTag text="line endings" title="Every file here only changed line endings" warn />
+  <RowTag text="line endings" title="Line-ending changes only" warn />
 {/if}
 <span class="dcount">{row.paths.length}</span>
 <LineStat added={row.added} removed={row.removed} />

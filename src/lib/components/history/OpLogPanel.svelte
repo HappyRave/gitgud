@@ -63,7 +63,7 @@
 
 <section class="oplog" aria-label="Op log">
   <h2 class="ph">
-    Op log <span class="ct">· every action, discards included</span>
+    Op log
     <span class="r">
       <span>Ctrl+3</span>
       {#if onclose}
@@ -77,7 +77,7 @@
   {#if error}
     <p role="alert">{error}</p>
   {:else if entries && entries.length === 0}
-    <p class="note">Nothing yet. Every stage, commit and discard lands here, and Ctrl+Z undoes it.</p>
+    <p class="note">No actions recorded.</p>
   {:else if entries}
     <ul aria-label="Actions">
       {#each rows as { entry, drift, since, sinceDay, day } (entry.id)}

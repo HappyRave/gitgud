@@ -46,7 +46,7 @@ describe("showNews", () => {
     const { session, download, tell } = view();
     const none = { bytes: 0, files: 0 };
     tell({ id: 7, kind: "followed", followed: { downloaded: { bytes: 2048, files: 1 }, waiting: none, newPacks: [], plan: null } });
-    expect(session.notice).toBe("Downloaded 2.0 KB of LFS files for your scenes");
+    expect(session.notice).toBe("Downloaded 2.0 KB of LFS files for followed scenes");
 
     tell({ id: 7, kind: "followFailed", error: { kind: "other", message: "could not reach the server" } });
     expect(session.error?.message).toBe("could not reach the server");

@@ -36,27 +36,26 @@
 
   const line = $derived.by(() => {
     if (head.kind === "unborn") {
-      return "Add files to its folder and they show up here, ready for the first commit.";
+      return "Files added to the repository folder appear here.";
     }
     if (!current) {
       return null;
     }
-    const remote = upstream?.split("/")[0];
     if (ahead && behind) {
-      return `${current.name} has ${plural(ahead, "commit")} ${remote} doesn't have, and ${remote} has ${behind} you don't.`;
+      return `${current.name} and ${upstream} have diverged: ${ahead} ahead, ${behind} behind.`;
     }
     if (ahead) {
-      return `${current.name} has ${plural(ahead, "commit")} ${remote} doesn't have yet.`;
+      return `${current.name} is ${plural(ahead, "commit")} ahead of ${upstream}.`;
     }
     if (behind) {
-      return `${upstream} has ${plural(behind, "commit")} you don't have yet.`;
+      return `${current.name} is ${plural(behind, "commit")} behind ${upstream}.`;
     }
-    return upstream ? `${current.name} is up to date with ${upstream}.` : hasRemote ? `${current.name} is only on this PC so far.` : null;
+    return upstream ? `${current.name} is up to date with ${upstream}.` : hasRemote ? `${current.name} has no upstream branch.` : null;
   });
 </script>
 
 <div class="clean"><div class="in">
-  <b>{head.kind === "unborn" ? "No commits yet" : "All committed"}</b>
+  <b>{head.kind === "unborn" ? "No commits" : "All committed"}</b>
   {#if line}<p>{line}</p>{/if}
   {#if head.kind !== "unborn" && (ahead || behind || publish)}
     <div class="acts">
@@ -72,7 +71,7 @@
       {/if}
     </div>
   {/if}
-  {#if lastAction}<span class="ab last">Last action: {lastAction}{undoable ? " · Ctrl+Z undoes it" : ""}</span>{/if}
+  {#if lastAction}<span class="ab last">Last action: {lastAction}{undoable ? " · Ctrl+Z to undo" : ""}</span>{/if}
 </div></div>
 
 <style>

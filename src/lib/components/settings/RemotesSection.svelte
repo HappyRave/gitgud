@@ -77,7 +77,7 @@
 </script>
 
 <h3>Remotes</h3>
-<p class="ab">Where this repository fetches from and pushes to. Changes go to its <span class="mono">.git/config</span>.</p>
+<p class="ab">Stored in <span class="mono">.git/config</span>.</p>
 {#if loadError && !remotes}
   <p class="err" role="alert">{loadError}</p>
 {:else if remotes}

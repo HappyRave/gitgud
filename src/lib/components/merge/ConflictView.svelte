@@ -207,7 +207,7 @@
         type="button"
         class="sm"
         disabled={busy}
-        title="Unity's own merge tool (UnityYAMLMerge) merges this repo's Unity files again, now and in later merges. Written to .git/config and .git/info/attributes only; .gitattributes stays as it is."
+        title="Registers UnityYAMLMerge as the merge driver for this repository (.git/config, .git/info/attributes) and re-merges the conflicted Unity files."
         onclick={onsetupSmartMerge}>Set up Smart Merge…</button
       >
     {:else if unityInfo.smartMergeConfigured && onremergeUnity}
@@ -215,7 +215,7 @@
         type="button"
         class="sm"
         disabled={busy}
-        title="Merge every Unity file still in conflict again with Unity's own tool (UnityYAMLMerge)"
+        title="Re-merge conflicted Unity files with UnityYAMLMerge"
         onclick={onremergeUnity}>Run Smart Merge</button
       >
     {/if}
@@ -326,7 +326,7 @@
         <div class="ph"><span class="name">{selected.path}</span><span class="ct">· resolved</span></div>
         <div class="empty">
           <b>Resolved: {selected.how ?? "staged"}</b>
-          <span>Ctrl+Z undoes the last pick and brings its conflict back.</span>
+          <span>Ctrl+Z reopens the conflict.</span>
           <span><button onclick={() => advance(selected.path)}>Next conflict</button></span>
         </div>
       {:else if selected}

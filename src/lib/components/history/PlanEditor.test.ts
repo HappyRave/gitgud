@@ -77,14 +77,14 @@ describe("PlanEditor", () => {
 
     expect(rows().map((r) => r.textContent)).toEqual([
       expect.stringContaining("Move blimp camera rgiht"),
-      expect.stringContaining('auto from "fixup!": folds into 4592a21'),
+      expect.stringContaining('auto from "fixup!": fixup into 4592a21 · message discarded'),
       expect.stringContaining("WIP engine"),
     ]);
     expect(await screen.findByText("final files identical to now")).toBeInTheDocument();
     expect(screen.getByText("Result: 3 commits → 2")).toBeInTheDocument();
     expect(screen.getAllByText("clean")).toHaveLength(3);
     expect(onpreview).toHaveBeenCalledWith(9);
-    expect(screen.getByText(/feature\/stack is on origin\/feature\/stack/)).toBeInTheDocument();
+    expect(screen.getByText("Already pushed to origin/feature/stack: requires a force push.")).toBeInTheDocument();
   });
 
   it("R rewords the selected row with an inline message; the plan sends it", async () => {
@@ -147,7 +147,7 @@ describe("PlanEditor", () => {
     press("ArrowDown");
     press("f");
 
-    expect(await screen.findByRole("status")).toHaveTextContent("nothing older to fold into");
+    expect(await screen.findByRole("status")).toHaveTextContent("The oldest commit can't be squashed or fixed up.");
     expect(rows()[2]).toHaveTextContent("Pick");
   });
 

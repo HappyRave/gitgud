@@ -67,7 +67,7 @@ const rowOf = (text: string) => screen.getByText(text).closest("tr") as HTMLElem
 describe("UnityMergeTable (R9 M2)", () => {
   it("boxes only the clashes, with their key, and quiets the one passed over", async () => {
     setup();
-    await screen.findByText("Clashes · 2 to pick");
+    await screen.findByText("Conflicts · 2 to pick");
     const clash = within(rowOf("speed"));
     const [mine, theirs] = [clash.getByRole("button", { name: "main: 15" }), clash.getByRole("button", { name: "lighting: 22" })];
     expect(mine).toHaveClass("choice");
@@ -85,7 +85,7 @@ describe("UnityMergeTable (R9 M2)", () => {
 
   it("applies one-sided changes, waits for every clash, then saves only the choices made", async () => {
     const { onresolve } = setup();
-    await screen.findByText("Clashes · 2 to pick");
+    await screen.findByText("Conflicts · 2 to pick");
     expect(screen.getByText("Changed on one side · applied · 2")).toBeInTheDocument();
     expect(within(rowOf("m_LocalPosition.x")).getByText("theirs")).toBeInTheDocument();
     const save = screen.getByRole("button", { name: "Save and mark resolved" });
@@ -93,7 +93,7 @@ describe("UnityMergeTable (R9 M2)", () => {
 
     // The first clash is current: 2 takes theirs and moves to the next clash.
     await fireEvent.keyDown(window, { key: "2" });
-    expect(screen.getByText("Clashes · 1 to pick")).toBeInTheDocument();
+    expect(screen.getByText("Conflicts · 1 to pick")).toBeInTheDocument();
     expect(screen.getByText("Light › m_Range: 12 → 18")).toBeInTheDocument();
     await fireEvent.keyDown(window, { key: "1" });
     expect(save).toBeEnabled();
@@ -122,7 +122,7 @@ describe("UnityMergeTable (R9 M2)", () => {
     const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(480);
     try {
       const { onresolve } = setup();
-      await screen.findByText("Clashes · 2 to pick");
+      await screen.findByText("Conflicts · 2 to pick");
       await vi.waitFor(() => expect(screen.queryByRole("columnheader", { name: "Base" })).toBeNull());
       expect(screen.getAllByRole("columnheader").map((h) => h.textContent?.trim())).toEqual(["Property", "Yours 1", "Theirs 2", "Result E"]);
       expect(screen.getByText(/^speed/).closest("tr")).toHaveTextContent("· was 10");
@@ -138,7 +138,7 @@ describe("UnityMergeTable (R9 M2)", () => {
 
   it("filters rows by source", async () => {
     setup();
-    await screen.findByText("Clashes · 2 to pick");
+    await screen.findByText("Conflicts · 2 to pick");
     await fireEvent.click(screen.getByRole("button", { name: /Theirs 1/ }));
     expect(screen.queryByText("hp")).toBeNull();
     expect(screen.getByText("m_LocalPosition.x")).toBeInTheDocument();
@@ -168,14 +168,14 @@ describe("UnityMergeTable (R9 M2)", () => {
         }),
       ],
     });
-    expect(await screen.findByText(/which comes first/)).toBeInTheDocument();
+    expect(await screen.findByText(/Select the order/)).toBeInTheDocument();
     await fireEvent.click(screen.getByRole("button", { name: /Theirs first/ }));
     expect(screen.getByRole("button", { name: "Save and mark resolved" })).toBeEnabled();
   });
 
   it("picks every clash to one side at once", async () => {
     const { onresolve } = setup();
-    await screen.findByText("Clashes · 2 to pick");
+    await screen.findByText("Conflicts · 2 to pick");
     await fireEvent.click(screen.getByRole("button", { name: "All theirs" }));
     await fireEvent.click(screen.getByRole("button", { name: "Save and mark resolved" }));
     expect(onresolve).toHaveBeenCalledWith([
@@ -186,7 +186,7 @@ describe("UnityMergeTable (R9 M2)", () => {
 
   it("builds the 3D result on demand and says when picks have made it out of date", async () => {
     const { calls } = setup();
-    await screen.findByText("Clashes · 2 to pick");
+    await screen.findByText("Conflicts · 2 to pick");
     const drafts = () => calls.filter((c) => c.cmd === "property_merge_validate" && (c.args as { draft: boolean }).draft);
     expect(drafts()).toHaveLength(0);
 
@@ -220,7 +220,7 @@ describe("UnityMergeTable (R9 M2)", () => {
     });
     const props = { repoId: 1, path: MERGE.path, revision: 0, yoursLabel: "main", theirsLabel: "lighting", onresolve: vi.fn(), onfallbacktext: vi.fn() };
     const view = render(UnityMergeTable, props);
-    await screen.findByText("Clashes · 2 to pick");
+    await screen.findByText("Conflicts · 2 to pick");
     await fireEvent.click(screen.getByRole("button", { name: "Result in 3D" }));
     await screen.findByText(/Result · built/);
     const count = (cmd: string) => calls.filter((c) => c.cmd === cmd).length;
@@ -239,7 +239,7 @@ describe("UnityMergeTable (R9 M2)", () => {
 
   it("offers no 3D result for files without one", async () => {
     setup({ ...MERGE, path: "Assets/Ship.asset" });
-    await screen.findByText("Clashes · 2 to pick");
+    await screen.findByText("Conflicts · 2 to pick");
     expect(screen.queryByRole("button", { name: "Result in 3D" })).toBeNull();
   });
 
@@ -249,13 +249,13 @@ describe("UnityMergeTable (R9 M2)", () => {
     const onresolve = vi.fn();
     const props = { repoId: 1, path: MERGE.path, revision: 0, yoursLabel: "main", theirsLabel: "lighting", onresolve, onfallbacktext: vi.fn() };
     const view = render(UnityMergeTable, props);
-    await screen.findByText("Clashes · 2 to pick");
+    await screen.findByText("Conflicts · 2 to pick");
     await fireEvent.click(screen.getByRole("button", { name: "All yours" }));
 
     merge = { ...MERGE, clashes: 1, rows: MERGE.rows.filter((r) => r.id !== "obj:yours:7") };
     await view.rerender({ ...props, revision: 1 });
 
-    expect(await screen.findByText("Clashes · 0 to pick")).toBeInTheDocument();
+    expect(await screen.findByText("Conflicts · 0 to pick")).toBeInTheDocument();
     await vi.waitFor(() => expect(screen.queryByText("OldPier")).toBeNull());
     await fireEvent.click(screen.getByRole("button", { name: "Save and mark resolved" }));
     expect(onresolve.mock.lastCall![0]).toEqual([expect.objectContaining({ id: "12/speed" })]);
@@ -266,17 +266,17 @@ describe("UnityMergeTable (R9 M2)", () => {
     mockCommands({ property_merge: () => merge, property_merge_validate: () => ({ unresolved: 0, issues: [] }) });
     const props = { repoId: 1, path: MERGE.path, revision: 0, yoursLabel: "main", theirsLabel: "lighting", onresolve: vi.fn(), onfallbacktext: vi.fn() };
     const view = render(UnityMergeTable, props);
-    await screen.findByText("Clashes · 2 to pick");
+    await screen.findByText("Conflicts · 2 to pick");
     await fireEvent.click(screen.getByRole("button", { name: "All yours" }));
 
     merge = { ...MERGE, rows: MERGE.rows.map((r) => (r.id === "12/speed" ? { ...r, theirs: "30" } : r)) };
     await view.rerender({ ...props, revision: 1 });
-    expect(await screen.findByText("Clashes · 1 to pick")).toBeInTheDocument();
+    expect(await screen.findByText("Conflicts · 1 to pick")).toBeInTheDocument();
   });
 
   it("clicking away keeps a typed value, and only closes an untouched box", async () => {
     setup();
-    await screen.findByText("Clashes · 2 to pick");
+    await screen.findByText("Conflicts · 2 to pick");
     const edit = () => fireEvent.click(within(rowOf("m_LocalPosition.x")).getByRole("button", { name: "Edit m_LocalPosition.x" }));
     await edit();
     await fireEvent.blur(screen.getByLabelText("Edit m_LocalPosition.x"));
@@ -292,7 +292,7 @@ describe("UnityMergeTable (R9 M2)", () => {
 
   it("goes back to picking a side", async () => {
     const { onback } = setup();
-    await screen.findByText("Clashes · 2 to pick");
+    await screen.findByText("Conflicts · 2 to pick");
     await fireEvent.click(screen.getByRole("button", { name: "Pick a side instead" }));
     expect(onback).toHaveBeenCalled();
   });

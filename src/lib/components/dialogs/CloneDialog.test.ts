@@ -132,7 +132,7 @@ describe("CloneDialog", () => {
     mockCommands({ "plugin:dialog|open": () => "D:\\VEX\\3d-parts\\", remote_repos: signedOut });
     render(CloneDialog, { onstart: vi.fn(), oncancel: vi.fn() });
     const dest = screen.getByLabelText("Destination folder");
-    const into = screen.getByRole("checkbox", { name: /chosen folder itself/ });
+    const into = screen.getByRole("checkbox", { name: /directly into the selected folder/ });
     expect(into).toBeChecked();
 
     await fireEvent.input(screen.getByLabelText("Repository URL"), {

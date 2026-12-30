@@ -49,7 +49,7 @@ describe("SettingsModal", () => {
     const field = screen.getByRole("searchbox", { name: "Find a setting" });
 
     await fireEvent.input(field, { target: { value: "check UPDATES" } });
-    expect(shown()).toEqual(["sec-updates", "sec-tools"]);
+    expect(shown()).toEqual(["sec-git", "sec-updates", "sec-tools"]);
     await fireEvent.input(field, { target: { value: "nonsense words" } });
     expect(shown()).toEqual([]);
     expect(screen.getByText("No setting mentions “nonsense words”.")).toBeInTheDocument();
@@ -139,7 +139,7 @@ describe("SettingsModal", () => {
       config_get_identity: () => ({ userName: "Max", userEmail: "max@example.com" }),
     });
     render(SettingsModal, { onclose: () => {} });
-    const box = (await screen.findByLabelText(/Windows notification when a file you're changing won't merge/)) as HTMLInputElement;
+    const box = (await screen.findByLabelText(/Notify in the background when a modified file/)) as HTMLInputElement;
     expect(box.checked).toBe(true);
     await fireEvent.click(box);
     expect(prefs.overlapNotify).toBe(false);
@@ -156,7 +156,7 @@ describe("SettingsModal", () => {
       config_get_identity: () => ({ userName: "Max", userEmail: "max@example.com" }),
     });
     render(SettingsModal, { onclose: () => {} });
-    const box = (await screen.findByLabelText(/Also download the LFS files your branch's upstream brings/)) as HTMLInputElement;
+    const box = (await screen.findByLabelText(/Prefetch LFS files/)) as HTMLInputElement;
     expect(box.checked).toBe(true);
     await fireEvent.click(box);
     expect(prefs.lfsPrefetch).toBe(false);
@@ -176,7 +176,7 @@ describe("SettingsModal", () => {
       overlap_main_check: ({ set }) => set ?? true,
     });
     render(SettingsModal, { activeRepoId: 7, activeRepoName: "escape1", onclose: vi.fn() });
-    const box = (await screen.findByLabelText("Also check the main branch's last week in escape1")) as HTMLInputElement;
+    const box = (await screen.findByLabelText("Also check the last 7 days of the main branch (this repository)")) as HTMLInputElement;
     expect(box.checked).toBe(true);
     await fireEvent.click(box);
     await vi.waitFor(() => expect(calls.find((c) => c.cmd === "overlap_main_check" && "set" in (c.args as object))?.args).toEqual({ id: 7, set: false }));
@@ -195,7 +195,7 @@ describe("SettingsModal", () => {
       },
     });
     render(SettingsModal, { activeRepoId: 7, activeRepoName: "boat", onclose: vi.fn() });
-    const box = await screen.findByRole("checkbox", { name: /Also check the main branch/ });
+    const box = await screen.findByRole("checkbox", { name: /Also check the last 7 days/ });
     await fireEvent.click(box);
     expect(await screen.findByText(/config is locked/)).toBeInTheDocument();
     expect(box).toBeChecked();
@@ -256,7 +256,7 @@ describe("SettingsModal", () => {
 
     release();
     await vi.waitFor(() => expect(document.querySelector("[aria-busy]")).toBeNull());
-    expect(screen.getByLabelText("Also check the main branch's last week in boat")).toBeInTheDocument();
+    expect(screen.getByLabelText("Also check the last 7 days of the main branch (this repository)")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Unity Setup" })).not.toBeInTheDocument();
   });
 
@@ -308,8 +308,8 @@ describe("SettingsModal", () => {
       config_get_identity: () => ({ userName: "Max", userEmail: "max@example.com" }),
     });
     render(SettingsModal, { onclose: () => {} });
-    await screen.findByLabelText(/Windows notification when a file you're changing/);
-    expect(screen.queryByLabelText(/Also check the main branch/)).not.toBeInTheDocument();
+    await screen.findByLabelText(/Notify in the background when a modified file/);
+    expect(screen.queryByLabelText(/Also check the last 7 days/)).not.toBeInTheDocument();
   });
 
   it("picks the terminal and editor, says which aren't installed, and takes a custom program", async () => {

@@ -57,7 +57,7 @@
     <div class="legend" aria-label="Tint">
       <span><i style:background={TINT.yours}></i>from {yoursLabel}</span>
       <span><i style:background={TINT.theirs}></i>from {theirsLabel}</span>
-      <span><i style:background={TINT.clash}></i>clash</span>
+      <span><i style:background={TINT.clash}></i>conflict</span>
       <span class="muted">white: unchanged · Changes shading</span>
     </div>
   {:else}

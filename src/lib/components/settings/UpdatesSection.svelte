@@ -25,8 +25,8 @@
     "15m": "At startup and every 15 minutes",
   };
   const CHANNELS: { id: Channel; label: string; about: string }[] = [
-    { id: "release", label: "Release", about: "what most people run" },
-    { id: "dev", label: "Dev", about: "test builds, newest first, may break" },
+    { id: "release", label: "Release", about: "Stable releases" },
+    { id: "dev", label: "Dev", about: "Pre-release builds, may be unstable" },
   ];
   const RELEASES = "https://github.com/HappyRave/gitgud/releases/tag/v";
 
@@ -91,20 +91,18 @@
     <p><b>Couldn't check Release:</b> <span class="mono">{releaseError}</span></p>
     <p class="acts">
       <button type="button" class="sm" onclick={() => loadChannelHeads()}>Retry</button>
-      <span class="muted">You're on Release; the next check tries again.</span>
+      <span class="muted">Channel: Release. Retried at the next check.</span>
     </p>
   </div>
 {:else if where === "ahead" && release}
   <div class="notice">
     <p>
-      <b>You're ahead of Release.</b>
-      {portable
-        ? `You'll be told when a release newer than ${APP_VERSION.replace(/-dev\.\d+$/, "")} ships.`
-        : "This build stays until a release passes it: you'll get the next release when it ships."}
+      <b>Installed version is newer than Release.</b>
+      {portable ? "A notice appears when a newer release is available." : "It will be replaced by the next release."}
     </p>
     <p class="acts">
       <button type="button" class="sm" disabled={updates.checking} onclick={goBack}>
-        {portable ? `Download ${release}…` : `Go back to ${release} now…`}
+        {portable ? `Download ${release}…` : `Downgrade to ${release}…`}
       </button>
       <span class="muted">{portable ? "portable copy: opens the release page" : "older · restarts"}</span>
     </p>
@@ -155,7 +153,7 @@
   </dd>
 </dl>
 <div class="prefs">
-  <p class="hint">Both channels keep your repos, Library and settings. Leaving Dev never loses work.</p>
+  <p class="hint">Repositories, Library and settings are shared by both channels.</p>
 </div>
 
 <style>

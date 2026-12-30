@@ -213,7 +213,7 @@ describe("OpLogPanel", () => {
 
   it("says when there is nothing yet", async () => {
     setup([]);
-    expect(await screen.findByText(/Nothing yet/)).toBeInTheDocument();
+    expect(await screen.findByText("No actions recorded.")).toBeInTheDocument();
   });
 
   it("reloads when the revision moves", async () => {

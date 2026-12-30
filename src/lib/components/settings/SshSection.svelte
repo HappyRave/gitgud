@@ -133,7 +133,7 @@
       {#if ssh.agent}
         Running
       {:else}
-        <span class="muted">Not reachable: keys with a passphrase can't be used by gitgud</span>
+        <span class="muted">Not reachable: passphrase-protected keys are unavailable</span>
       {/if}
     </dd>
     <dt>Folder</dt>
@@ -161,7 +161,7 @@
           {#if h.keys.length}
             Offers {h.keys.join(", ")}{h.configured ? " (from ~/.ssh/config)" : ""}
           {:else}
-            <span class="warn-ink">Offers no key from {ssh.dir}: ssh only tries default names like id_ed25519</span>
+            <span class="warn-ink">No matching key in {ssh.dir} (ssh tries default names only, e.g. id_ed25519)</span>
           {/if}
         </div>
         {#if t && t !== "running"}
@@ -171,7 +171,7 @@
           {#if t.unknownHost}
             {#if scans[label]}
               <div class="scan">
-                <span>Is this {h.target.host}? Compare with the fingerprints your host publishes:</span>
+                <span>Verify the host key of {h.target.host} against its published fingerprints:</span>
                 {#each scans[label] as k (k.line)}
                   <span class="mono">{k.kind} {k.fingerprint}</span>
                 {/each}
@@ -234,7 +234,7 @@
         <div class="note"><span class="mono">{k.fingerprint}</span>{k.comment ? ` · ${k.comment}` : ""}</div>
         {#if generated === k.name}
           <div class="note">
-            Paste the public key in your host's settings:
+            Add the public key to the host:
             {#each [...new Set(ssh.hosts.map((h) => addKeyPage(h.target.host)).concat(addKeyPage("github.com"), addKeyPage("bitbucket.org")))] as page (page)}
               {#if page}<button type="button" class="link" onclick={() => openExternalUrl(page).catch((err) => onerror(String(err)))}>{new URL(page).host} <Icon name="external" /></button>{/if}
             {/each}
@@ -251,7 +251,7 @@
     <input type="text" class="grow" aria-label="New key comment" placeholder={email || "comment (your email)"} bind:value={genComment} />
     <button type="submit" disabled={action.running || !(genName.trim() || defaultName)}>Generate ed25519 key</button>
   </form>
-  <p class="ab">New keys have no passphrase, so gitgud can use them without an agent.</p>
+  <p class="ab">Generated without a passphrase (no agent required).</p>
   {#if action.running || Object.values(tests).some((v) => v === "running")}
     <LoadingBar label={action.running ? "Working on SSH setup…" : "Testing SSH connection…"} />
   {/if}

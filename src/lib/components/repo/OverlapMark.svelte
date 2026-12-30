@@ -7,9 +7,9 @@
   const title = $derived(
     `Also changed on ${file.on} by ${file.authors.join(", ")} (${file.commits} commit${file.commits === 1 ? "" : "s"}, newest ${ago(file.newest)}). ` +
       {
-        wontMerge: "Git can't merge it line by line: pull before you go further.",
-        mayConflict: "Both sides changed the same lines: pulling now keeps the conflict small.",
-        merges: "The changes are in different places: git will merge them.",
+        wontMerge: "Can't be merged as text.",
+        mayConflict: "Same lines changed on both sides: conflict expected.",
+        merges: "Different lines changed: merges automatically.",
       }[file.risk],
   );
 </script>

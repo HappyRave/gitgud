@@ -106,7 +106,7 @@ test("the shown repo is looked after in the background, and only that one", asyn
     const command = page.getByPlaceholder(/Type a command/);
     await command.fill("LFS downloads");
     await command.press("Enter");
-    const keep = page.getByRole("button", { name: /Keep only what I use/ });
+    const keep = page.getByRole("button", { name: /Switch to partial download/ });
     await keep.click(WAIT);
     await keep.waitFor({ state: "detached", timeout: 30_000 });
     await page.keyboard.press("Escape");
@@ -120,7 +120,7 @@ test("the shown repo is looked after in the background, and only that one", asyn
       "sceneSetups:\n- path: Assets/Scenes/Cave.unity\n  isLoaded: 1\n  isActive: 1\n",
     );
     const offer = page.getByRole("alert", { name: "LFS heads-up" });
-    await offer.getByText("You opened Cave in Unity").waitFor(WAIT);
+    await offer.getByText("Cave is open in Unity").waitFor(WAIT);
     t.diagnostic(`scene offered after ${Date.now() - asked} ms`);
     assert.equal(game.mine.isPointer("Assets/Rock.png"), true, "an offer downloads nothing");
     await offer.getByRole("button", { name: "Follow Cave" }).click();

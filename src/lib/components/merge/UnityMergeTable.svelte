@@ -134,7 +134,7 @@
 
   const FILTERS: { id: Filter; label: string; count: (m: PropertyMerge) => number }[] = [
     { id: "all", label: "All", count: (m) => m.rows.length },
-    { id: "clashes", label: "Clashes", count: (m) => m.clashes },
+    { id: "clashes", label: "Conflicts", count: (m) => m.clashes },
     { id: "yours", label: "Yours", count: (m) => m.yours },
     { id: "theirs", label: "Theirs", count: (m) => m.theirs },
     { id: "objects", label: "Objects added / deleted", count: (m) => m.objects },
@@ -233,7 +233,7 @@
     <tr class="detail">
       <td colspan={columns}>
         {#if row.kind === "order"}
-          <p class="dh">Both of you added items here. Both are kept; which comes first?</p>
+          <p class="dh">Items added on both sides. Select the order.</p>
         {/if}
         <div class="sides">
           {#each ["yours", "theirs"] as const as side (side)}
@@ -264,13 +264,13 @@
   <div class="fbar wrap">
     <FileName {path} />
     {#if table.totalClashes > 0}
-      <span>· {left === 0 ? "every clash picked" : `${left} ${left === 1 ? "clash" : "clashes"} left`}</span>
+      <span>· {left === 0 ? "all resolved" : `${plural(left, "conflict")} left`}</span>
     {/if}
     <span class="r">
       {@render tools?.()}
       {#if table.totalClashes > 0}
-        <button type="button" class="sm" title="Pick {yoursLabel} for every clash" onclick={() => table.pickAll("yours")}>All yours</button>
-        <button type="button" class="sm" title="Pick {theirsLabel} for every clash" onclick={() => table.pickAll("theirs")}>All theirs</button>
+        <button type="button" class="sm" title="Pick {yoursLabel} for every conflict" onclick={() => table.pickAll("yours")}>All yours</button>
+        <button type="button" class="sm" title="Pick {theirsLabel} for every conflict" onclick={() => table.pickAll("theirs")}>All theirs</button>
       {/if}
       {#if onback}
         <button type="button" class="sm" onclick={onback}>Pick a side instead</button>
@@ -299,7 +299,7 @@
         </div>
         <div class="scroll">
           {#if merge.rows.length === 0}
-            <p class="note">Both sides made the same changes: save to take them.</p>
+            <p class="note">Identical changes on both sides.</p>
           {:else}
             <table class="tbl" aria-label="Changes">
               <thead>
@@ -313,14 +313,14 @@
               </thead>
               <tbody>
                 {#if clashes.length > 0}
-                  <tr class="grp-row"><td colspan={columns}>Clashes · {left} to pick</td></tr>
+                  <tr class="grp-row"><td colspan={columns}>Conflicts · {left} to pick</td></tr>
                   {#each clashes as row (row.id)}
                     {@render tableRow(row)}
                   {/each}
                   {#if table.clashesHidden > 0}
                     <tr class="more">
                       <td colspan={columns}>
-                        {table.clashesHidden} more clashes
+                        {table.clashesHidden} more conflicts
                         <button type="button" class="sm" onclick={() => table.showMoreClashes()}>Show more</button>
                       </td>
                     </tr>
@@ -361,7 +361,7 @@
                   {/each}
                 </ul>
               {/if}
-              <span class="muted">Saving writes the file and stages it{onback ? "; git stores it in LFS again" : ""}. Ctrl+Z undoes it.</span>
+              <span class="muted">Saving stages the file.</span>
             </section>
           {/if}
         </div>

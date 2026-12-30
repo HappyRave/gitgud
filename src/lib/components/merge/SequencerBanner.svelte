@@ -26,5 +26,5 @@
   </span>
   <span class="sp"></span>
   <button class:pri={left === 0} disabled={left > 0 || busy} onclick={oncontinue}>Continue</button>
-  <button class="bad" disabled={busy} title="Undoable with Ctrl+Z" onclick={onabort}>Abort, back to before</button>
+  <button class="bad" disabled={busy} title="Undoable with Ctrl+Z" onclick={onabort}>Abort {sequencer.kind === "cherryPick" ? "cherry-pick" : "revert"}</button>
 </div>

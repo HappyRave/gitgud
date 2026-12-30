@@ -46,7 +46,7 @@ export function proposalMenu(menus: RepoMenus, proposal: ProposalSummary, ids: s
       [
         { label: "Review", run: () => show(proposal.id) },
         { label: "Approve…", why: menus.waiting, run: () => show(proposal.id, "approve") },
-        { label: "Ask for changes…", why: menus.waiting, run: () => show(proposal.id, "changes") },
+        { label: "Request changes…", why: menus.waiting, run: () => show(proposal.id, "changes") },
       ],
       [{ label: "Show in history", run: () => nav.revealInGraph(proposal.commitId) }, copy(menus, "Copy the proposal's id", proposal.id)],
       [reject],
@@ -63,7 +63,7 @@ export function worktreeMenu(menus: RepoMenus, worktree: WorktreeInfo): MenuCont
     items: grouped(
       [
         {
-          label: "Propose its changes",
+          label: "Create proposal",
           why: menus.blocked ?? (dirtyCount ? null : "no changes"),
           run: () => void actions.proposeWorktree(worktree),
         },

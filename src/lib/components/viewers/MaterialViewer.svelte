@@ -48,7 +48,7 @@
           users = u;
           user = u[0] ?? null;
         },
-        (e) => (usersError = `Couldn't look for what uses this material: ${e}`),
+        (e) => (usersError = `Couldn't search for usages: ${e}`),
       );
     });
   });
@@ -115,7 +115,7 @@
       >Base map
       <select
         aria-label="Base map"
-        title="Which texture of {shaderName} is shown as the colour; remembered for every material using it"
+        title="Texture displayed as base map (saved per shader)"
         value={baseChoice}
         onchange={(e) => setShaderBase(shaderName, e.currentTarget.value)}
       >

@@ -387,7 +387,6 @@ describe("WorkingCopy layout", () => {
     show();
 
     expect(screen.getByText("No file selected")).toBeInTheDocument();
-    expect(screen.getByText("Pick a file to see its diff.")).toBeInTheDocument();
     expect(screen.getByText(/^Space stage · A stage all/)).toBeInTheDocument();
   });
 
@@ -401,7 +400,7 @@ describe("WorkingCopy layout", () => {
     expect(screen.queryByText(/also changed on/)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "1 more notice" })).toHaveTextContent("+1 more");
     await fireEvent.click(screen.getByRole("button", { name: "1 more notice" }));
-    expect(within(screen.getByRole("group", { name: "More notices" })).getByText("1 of your files also changed on origin/main")).toBeInTheDocument();
+    expect(within(screen.getByRole("group", { name: "More notices" })).getByText("1 modified file also changed on origin/main")).toBeInTheDocument();
   });
 
   it("warns first when staged files go back to an older version, until they leave the index", async () => {
@@ -410,15 +409,15 @@ describe("WorkingCopy layout", () => {
       overlap: overlaps("both.txt"),
       reversions: [undone("Tweak horde", "both.txt"), undone("Older tweak", "unstaged-since.txt")],
     });
-    const notice = screen.getByRole("status", { name: "Going back to an older version" });
-    expect(notice).toHaveTextContent(`Older version both.txt undoes JG's "Tweak horde"`);
+    const notice = screen.getByRole("status", { name: "Reverts earlier commit" });
+    expect(notice).toHaveTextContent(`Reverts earlier commit both.txt reverts "Tweak horde" (JG)`);
 
     await fireEvent.click(within(notice).getByRole("button", { name: "Show" }));
     expect(tab.nav.selectedFile).toEqual({ path: "both.txt", side: "staged" });
 
     tab.session.status = { ...STATUS, entries: [{ path: "both.txt", kind: "tracked", index: null, worktree: "modified" }] };
     await tick();
-    expect(screen.queryByRole("status", { name: "Going back to an older version" })).toBeNull();
+    expect(screen.queryByRole("status", { name: "Reverts earlier commit" })).toBeNull();
   });
 
   it("sums up older versions undoing several commits, and shows the commit when the filter hides the files", async () => {
@@ -433,7 +432,7 @@ describe("WorkingCopy layout", () => {
       },
       { ...STATUS, entries },
     );
-    expect(screen.getByRole("status")).toHaveTextContent(`3 staged files undo JG's "Newest" and 1 more commit`);
+    expect(screen.getByRole("status")).toHaveTextContent(`3 staged files revert "Newest" (JG) and 1 more commit`);
 
     const filter = changesFilterFor(STATUS.root);
     filter.text = "nothing-like-it";
@@ -471,17 +470,17 @@ describe("WorkingCopy layout", () => {
       clean({ currentBranch: branch(), lastAction: 'Commit "Tune foam"' });
       expect(screen.getByText("All committed")).toBeInTheDocument();
       expect(screen.getByText("main is up to date with origin/main.")).toBeInTheDocument();
-      expect(screen.getByText('Last action: Commit "Tune foam" · Ctrl+Z undoes it')).toBeInTheDocument();
+      expect(screen.getByText('Last action: Commit "Tune foam" · Ctrl+Z to undo')).toBeInTheDocument();
       expect(screen.queryByText("No file selected")).not.toBeInTheDocument();
       expect(screen.queryByText(/Space stage/)).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /Push|Pull|Amend/ })).not.toBeInTheDocument();
     });
 
     it.each([
-      [{ ahead: 1 }, "main has 1 commit origin doesn't have yet.", ["Push 1", "Amend last commit"]],
-      [{ behind: 3 }, "origin/main has 3 commits you don't have yet.", ["Pull 3"]],
-      [{ ahead: 2, behind: 1 }, "main has 2 commits origin doesn't have, and origin has 1 you don't.", ["Pull 1", "Amend last commit"]],
-      [{ upstream: null }, "main is only on this PC so far.", ["Publish…", "Amend last commit"]],
+      [{ ahead: 1 }, "main is 1 commit ahead of origin/main.", ["Push 1", "Amend last commit"]],
+      [{ behind: 3 }, "main is 3 commits behind origin/main.", ["Pull 3"]],
+      [{ ahead: 2, behind: 1 }, "main and origin/main have diverged: 2 ahead, 1 behind.", ["Pull 1", "Amend last commit"]],
+      [{ upstream: null }, "main has no upstream branch.", ["Publish…", "Amend last commit"]],
     ])("offers the next step for %j", (over, line, buttons) => {
       clean({ currentBranch: branch(over) });
       const panel = screen.getByText("All committed").parentElement!;
@@ -500,7 +499,7 @@ describe("WorkingCopy layout", () => {
 
     it("invites a first commit in a repo without one", () => {
       show({}, { ...STATUS, entries: [], head: { kind: "unborn", name: "main" } });
-      expect(screen.getByText("No commits yet")).toBeInTheDocument();
+      expect(screen.getByText("No commits")).toBeInTheDocument();
     });
   });
 
@@ -534,10 +533,10 @@ describe("WorkingCopy layout", () => {
       { locksSupported: true },
       { ...STATUS, entries: [{ path: "Hero.psd", kind: "tracked", index: null, worktree: "modified", lfs: true }] },
     );
-    expect(screen.queryByText(/isn't locked yet/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/LFS file not locked/)).not.toBeInTheDocument();
 
     await fireEvent.click(screen.getByRole("button", { name: "Hero.psd" }));
-    expect(screen.getByRole("status")).toHaveTextContent("This LFS asset isn't locked yet.");
+    expect(screen.getByRole("status")).toHaveTextContent("LFS file not locked.");
     await fireEvent.click(within(screen.getByRole("status")).getByRole("button", { name: "Lock file" }));
     expect(actions.lockFile).toHaveBeenCalledWith("Hero.psd");
   });

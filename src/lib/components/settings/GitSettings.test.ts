@@ -135,7 +135,7 @@ describe("GitSettings", () => {
     render(GitSettings, {});
     await screen.findByText("2.55.0.windows.2");
 
-    await fireEvent.click(screen.getByRole("button", { name: "Look for a newer git" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Check for updates" }));
     expect(await within(card("System")).findByText("update available")).toBeInTheDocument();
     expect(within(card("Embedded")).queryByText("update available")).not.toBeInTheDocument();
     expect(card("System")).toHaveTextContent("New version: 2.56.1.windows.1");
@@ -144,7 +144,7 @@ describe("GitSettings", () => {
     expect(calls.some((c) => c.cmd === "git_update_system")).toBe(false);
     expect(screen.getByText(/open Git Bash windows close/)).toBeInTheDocument();
     await fireEvent.click(screen.getByRole("button", { name: "Update" }));
-    expect(await screen.findByText(/installer is running/)).toBeInTheDocument();
+    expect(await screen.findByText(/installer running/)).toBeInTheDocument();
   });
 
   it("offers no system update until a check finds one", async () => {
@@ -156,7 +156,7 @@ describe("GitSettings", () => {
     await screen.findByText("2.55.0.windows.2");
     expect(screen.queryByRole("button", { name: "Update system git…" })).not.toBeInTheDocument();
 
-    await fireEvent.click(screen.getByRole("button", { name: "Look for a newer git" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Check for updates" }));
     expect(await screen.findByText("newest: 2.55.0")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Update system git…" })).not.toBeInTheDocument();
     expect(screen.queryByText(/New version/)).not.toBeInTheDocument();
@@ -180,7 +180,7 @@ describe("GitSettings", () => {
     const { container } = render(GitSettings, { activeRepoId: 3 });
     await screen.findByText("2.55.0.windows.2");
 
-    await fireEvent.click(screen.getByRole("button", { name: "Test the remote's login" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Test remote access" }));
     expect(await screen.findByText(/Permission denied \(publickey\)/)).toBeInTheDocument();
     expect(screen.getByText("origin-3")).toBeInTheDocument();
 

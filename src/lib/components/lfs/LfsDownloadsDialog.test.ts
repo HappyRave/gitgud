@@ -130,25 +130,25 @@ const lastUpdate = (calls: { cmd: string; args: unknown }[]) => calls.filter((c)
 describe("LfsDownloadsDialog (R18 D2, pack shelf)", () => {
   it("offers a whole repo to keep only what its scenes use", async () => {
     const { calls } = setup(false, { onDisk: "all" });
-    expect(await screen.findByText("1.3 GB here isn't used by your scenes")).toBeInTheDocument();
+    expect(await screen.findByText("1.3 GB not used by followed scenes")).toBeInTheDocument();
     const summary = within(screen.getByRole("region", { name: "Summary" }));
-    expect(summary.getByText("Not used by your scenes")).toBeInTheDocument();
-    expect(summary.queryByText("In the cloud")).toBeNull();
-    expect(summary.getByText(/^on this PC,.* used$/)).toBeInTheDocument();
-    await fireEvent.click(screen.getByRole("button", { name: "Keep only what I use · free 1.3 GB" }));
+    expect(summary.getByText("Not used by followed scenes")).toBeInTheDocument();
+    expect(summary.queryByText("Not downloaded")).toBeNull();
+    expect(summary.getByText(/^local,.* used$/)).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole("button", { name: "Switch to partial download · free 1.3 GB" }));
     await vi.waitFor(() => expect(calls.some((c) => c.cmd === "lfs_partial_apply")).toBe(true));
     expect(calls.find((c) => c.cmd === "lfs_partial_apply")!.args).toMatchObject({ id: 1, state: BUILD });
-    expect(await screen.findByText(/stays in the cloud/)).toBeInTheDocument();
+    expect(await screen.findByText(/fetched automatically when a followed scene requires it/)).toBeInTheDocument();
   });
 
   it("shows each pack with why it is here and what the next level does", async () => {
     setup(true);
     const mz = await screen.findByRole("button", { name: "Open MissionZ1" });
-    expect(within(mz).getByText("Network uses 1.1 GB of it · shapes 420 MB")).toBeInTheDocument();
+    expect(within(mz).getByText("1.1 GB used by Network · meshes 420 MB")).toBeInTheDocument();
     expect(within(mz).getByText("+1.3 GB for All")).toBeInTheDocument();
     expect(within(mz).getByRole("radio", { name: "Auto" })).toHaveAttribute("aria-checked", "true");
     const zb = card("Zombie_27");
-    expect(within(zb).getByText("Nothing uses it yet · its shapes are 799 MB")).toBeInTheDocument();
+    expect(within(zb).getByText("Not used · meshes 799 MB")).toBeInTheDocument();
     expect(within(zb).getByText("Lean frees 799 MB")).toBeInTheDocument();
   });
 
@@ -182,7 +182,7 @@ describe("LfsDownloadsDialog (R18 D2, pack shelf)", () => {
   it("won't free while Unity has the project open", async () => {
     setup(true, { onDisk: "all", unityOpen: true });
     expect(await screen.findByRole("button", { name: "Free 1.3 GB" })).toBeDisabled();
-    expect(screen.getByText(/Unity has mission-z-2 open: close it to free space/)).toBeInTheDocument();
+    expect(screen.getByText(/Close Unity to free space/)).toBeInTheDocument();
   });
 
   it("switches a scene off and follows the one Unity has open", async () => {
@@ -191,7 +191,7 @@ describe("LfsDownloadsDialog (R18 D2, pack shelf)", () => {
     await vi.waitFor(() => expect(lastUpdate(calls)).toMatchObject({ state: { off: [NETWORK] } }));
     expect(screen.getByText("edited")).toBeInTheDocument();
 
-    await fireEvent.click(await screen.findByRole("button", { name: /Open in Unity: Sam_TestRoom · follow\?/ }));
+    await fireEvent.click(await screen.findByRole("button", { name: /Open in Unity: Sam_TestRoom · Follow \(/ }));
     await vi.waitFor(() => expect(lastUpdate(calls)).toMatchObject({ state: { scenes: [SAM] } }));
   });
 

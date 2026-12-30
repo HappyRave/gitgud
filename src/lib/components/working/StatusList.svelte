@@ -247,7 +247,7 @@
           class="bare all discard"
           class:armed={discardArmed.value}
           disabled={busy}
-          title={discardArmed.value ? "Click again to discard every change in this list (Ctrl+Z undoes it)" : "Discard every change in this list"}
+          title={discardArmed.value ? "Click again to discard all changes in this list" : "Discard every change in this list"}
           aria-label={discardArmed.value ? `Confirm discard all (${main.title})` : `Discard all (${main.title})`}
           onclick={discardAllClick}>{discardArmed.value ? `Discard ${main.paths.length}?` : allLabel(main, "Discard")}</button
         >
@@ -359,7 +359,7 @@
       <span class="path" title={path}><RowPath dir={row.dir} name={row.name} words={query.words} /></span>
     {/if}
     {#if row.item.meta}
-      <RowTag text="+meta" title="{row.item.meta.path} changed too; it stages with its asset" />
+      <RowTag text="+meta" title=".meta also changed; staged with the asset" />
     {/if}
     {#if theirs}
       <OverlapMark file={theirs} />
@@ -368,7 +368,7 @@
       <RowTag text="LFS" title="Tracked by Git LFS" />
     {/if}
     {#if s?.eolOnly}
-      <RowTag text="line endings" title="Only line endings changed (CR / LF): nothing you would see" warn />
+      <RowTag text="line endings" title="Only line endings changed (CR/LF)" warn />
     {/if}
     {#if lock}
       <span class="lock-tag" class:theirs={!lock.ours} title="Locked by {lock.owner} since {lock.lockedAt}"

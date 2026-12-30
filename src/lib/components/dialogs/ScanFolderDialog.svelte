@@ -65,7 +65,7 @@
   </div>
 
   {#if scan.groups.length === 0}
-    <p class="ab">{rescanOf ? "Nothing new on disk here." : "No Git repositories were found inside this folder."}</p>
+    <p class="ab">{rescanOf ? "No new repositories found." : "No Git repositories were found inside this folder."}</p>
   {:else}
     <div class="groups">
       {#each scan.groups as group (group.dir)}
@@ -103,12 +103,12 @@
   {/if}
 
   {#if existingCount > 0}
-    <p class="ab">{existingCount} of these {existingCount === 1 ? "is" : "are"} already in gitgud and stay where they are.</p>
+    <p class="ab">{existingCount} already in the Library (unchanged).</p>
   {/if}
 
   {#if gone.length > 0}
-    <h3>Gone from disk · {gone.length}</h3>
-    <div class="groups" role="list" aria-label="Gone from disk">
+    <h3>Missing on disk · {gone.length}</h3>
+    <div class="groups" role="list" aria-label="Missing on disk">
       {#each gone as repo (repo.id)}
         <label class="row gone" role="listitem">
           <input
@@ -122,11 +122,11 @@
         </label>
       {/each}
     </div>
-    <p class="ab">Removing only takes them out of gitgud (Ctrl+Z brings them back); nothing on disk changes.</p>
+    <p class="ab">Removes from the Library only. Files on disk are unchanged.</p>
   {/if}
 
   {#snippet footer()}
-    <span class="ab">Folders are suggested from the disk layout; change any before adding.</span>
+    <span class="ab">Library folders based on disk location; editable.</span>
     <span class="sp"></span>
     <button onclick={oncancel}><span class="run">Cancel <span class="k">Esc</span></span></button>
     <button
