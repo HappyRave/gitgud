@@ -43,6 +43,8 @@ fn watched_session(files: &[&str]) -> (TestRepo, Session, u32, Receiver<()>) {
     repo.commit_all("files");
     let session = Session::default();
     let (id, rx) = open_watched(&session, &repo);
+    // Opening refreshes the index's stats, which can still be reported.
+    while !stays_quiet(&rx) {}
     (repo, session, id, rx)
 }
 
