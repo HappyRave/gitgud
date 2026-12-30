@@ -23,7 +23,7 @@
   }
 </script>
 
-<h3>Coding Agents (CLI / MCP)</h3>
+<h3>Coding Agents</h3>
 <div class="row">
   <label class="lbl">
     <span>Target</span>

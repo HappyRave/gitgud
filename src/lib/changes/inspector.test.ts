@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { clampCommit, clampList, MIN_LIST_PX, moveStagedLine } from "./inspector";
+import { prefs } from "$lib/prefs.svelte";
+import { changesHeight, clampCommit, clampList, commitListsHeight, MIN_LIST_PX, moveStagedLine, stagedHeight } from "./inspector";
+
+describe("the panes' heights", () => {
+  it("start small enough to leave the diff the most room, and follow what was dragged", () => {
+    expect([stagedHeight(), changesHeight(), commitListsHeight()]).toEqual([88, 144, 325]);
+    prefs.panes.workingStagedHeight = 200;
+    expect(stagedHeight()).toBe(200);
+  });
+});
 
 describe("moveStagedLine", () => {
   const start = { staged: 120, changes: 200 };

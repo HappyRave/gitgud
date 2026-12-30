@@ -11,11 +11,14 @@
   let {
     repoId,
     findQuery = null,
+    foldDiff = false,
     suspended = false,
   }: {
     repoId: number;
     /** The history's find query, for the commit view's file pick. */
     findQuery?: string | null;
+    /** A short or stacked window: a file's diff opens over the list. */
+    foldDiff?: boolean;
     suspended?: boolean;
   } = $props();
 
@@ -60,6 +63,8 @@
     onpop={() => stashThenClose("pop", stash)}
     ondrop={() => stashThenClose("drop", stash)}
     onclose={close}
+    {foldDiff}
+    {suspended}
   />
 {:else if detail?.kind === "file"}
   {@const from = detail.from}
@@ -83,5 +88,7 @@
     onblame={(p, rev) => fileView(p, "blame", rev)}
     onclose={close}
     {findQuery}
+    {foldDiff}
+    {suspended}
   />
 {/if}

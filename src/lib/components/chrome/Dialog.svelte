@@ -67,8 +67,11 @@
 <style>
   :global(.modal-card.dlg) {
     width: min(var(--w, 460px), 92vw);
+    /* The overlay keeps 12vh above. Taller than the rest, the body scrolls and the buttons stay in view. */
+    max-height: calc(88vh - 16px);
     padding: 14px 16px 12px;
     display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
     gap: 10px;
   }
   h2 {
@@ -86,6 +89,9 @@
   }
   .body {
     display: grid;
+    align-content: start;
+    min-height: 0;
+    overflow-y: auto;
   }
   .bt {
     display: flex;

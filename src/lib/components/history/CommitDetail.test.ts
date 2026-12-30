@@ -139,6 +139,63 @@ describe("CommitDetail", () => {
     expect(within(slot).getByRole("button", { name: "Reset main to here…" })).toBeDisabled();
   });
 
+  describe("in a short window", () => {
+    const names = ["New branch here…", "Cherry-pick", "Revert…", "Reset main to here…", "Tag…"];
+    function fold(props = {}) {
+      mockCommands({ commit_detail: () => DETAIL, file_diff: ({ path }) => diffOf(path), diff_stats: () => [] });
+      const run = vi.fn();
+      const actions = () => names.map((label) => ({ label, run: () => run(label) }));
+      render(CommitDetail, { repoId: 2, commit: ID, onclose: vi.fn(), foldDiff: true, actions, ...props });
+      return run;
+    }
+    const section = () => screen.getByRole("region", { name: "Commit" });
+
+    it("opens a clicked file over the list, and Files or Esc goes back to it", async () => {
+      fold();
+      await findRow("tests/frob.rs");
+      expect(section()).toHaveClass("fold");
+      expect(section()).not.toHaveClass("open");
+
+      await fireEvent.click(rows().getByTitle("tests/frob.rs"));
+      expect(section()).toHaveClass("open");
+      await fireEvent.click(screen.getByRole("button", { name: /^Files/ }));
+      expect(section()).not.toHaveClass("open");
+
+      await fireEvent.click(rows().getByTitle("tests/frob.rs"));
+      const page = vi.fn();
+      window.addEventListener("keydown", page);
+      await fireEvent.keyDown(document.body, { key: "Escape" });
+      expect(section()).not.toHaveClass("open");
+      expect(page, "the tab's own Esc closes the details").not.toHaveBeenCalled();
+      await fireEvent.keyDown(document.body, { key: "Escape" });
+      expect(page).toHaveBeenCalledTimes(1);
+      window.removeEventListener("keydown", page);
+    });
+
+    it("leaves Esc to a dialog over the page", async () => {
+      fold({ suspended: true });
+      await fireEvent.click(await findRow("tests/frob.rs"));
+      await fireEvent.keyDown(document.body, { key: "Escape" });
+      expect(section()).toHaveClass("open");
+    });
+
+    it("stays on the list while files are picked with Ctrl", async () => {
+      fold();
+      await fireEvent.click(await findRow("tests/frob.rs"), { ctrlKey: true });
+      expect(section()).not.toHaveClass("open");
+    });
+
+    it("shows three actions and keeps the rest behind More actions", async () => {
+      const run = fold();
+      const acts = within(await screen.findByRole("group", { name: "Commit actions" }));
+      expect(acts.getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual([...names.slice(0, 3), "More actions"]);
+      await fireEvent.click(acts.getByRole("button", { name: "More actions" }));
+      expect(screen.getAllByRole("menuitem").map((m) => m.textContent?.trim())).toEqual(names.slice(3));
+      await fireEvent.click(screen.getByRole("menuitem", { name: "Tag…" }));
+      expect(run).toHaveBeenCalledExactlyOnceWith("Tag…");
+    });
+  });
+
   it("keeps the two body lines for a commit without a body", async () => {
     mockCommands({ commit_detail: () => ({ ...DETAIL, body: "" }), file_diff: ({ path }) => diffOf(path), diff_stats: () => [] });
     render(CommitDetail, { repoId: 2, commit: ID, onclose: vi.fn() });

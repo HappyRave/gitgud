@@ -473,6 +473,12 @@
     border: 1px solid var(--line);
     border-radius: 5px;
     background: var(--bg);
+    container-type: inline-size;
+  }
+  @container (max-width: 559px) {
+    .hint {
+      display: none;
+    }
   }
   .search:focus-within {
     border-color: var(--l0);

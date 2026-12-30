@@ -3,7 +3,7 @@
   import type { CommitDetail, FileDiff, FileStat, UnityYamlDiff } from "$lib/api";
   import { chipCounts, revisionEntries, revisionList, visibleFiles, type ChangesView, type Row } from "$lib/changes/rows";
   import { revisionFilterFor } from "$lib/changes/state.svelte";
-  import { isFindKey } from "$lib/keys";
+  import { inTextField, isFindKey } from "$lib/keys";
   import { launchItems } from "$lib/launch";
   import type { ModelSide } from "$lib/model/open";
   import { clampList, commitListsHeight, SPLIT_PX } from "$lib/changes/inspector";
@@ -44,6 +44,8 @@
     card,
     actions,
     findQuery = null,
+    foldDiff = false,
+    suspended = false,
   }: {
     /** The history's find query: the first file whose path matches opens first, scrolled to, letters marked. */
     findQuery?: string | null;
@@ -71,7 +73,11 @@
     /** The revision's own card: message and people, or a stash's actions. */
     card: Snippet<[CommitDetail]>;
     /** One row of buttons under the diff. */
-    actions?: Snippet<[CommitDetail]>;
+    actions?: (detail: CommitDetail) => MenuItem[];
+    /** A short or stacked window (R14): the diff opens over the file list on a click, as in the working copy. */
+    foldDiff?: boolean;
+    /** A dialog is open over the page: Esc is its. */
+    suspended?: boolean;
   } = $props();
 
   let detail = $state.raw<CommitDetail | null>(null);
@@ -123,6 +129,24 @@
   const picked = $derived(pickedPaths(picks.keys, "staged"));
   let comparing = $state.raw<PickedFile[] | null>(null);
 
+  /** With `foldDiff`: the diff is open over the list. */
+  let diffOpen = $state(false);
+  const overList = $derived(foldDiff && diffOpen);
+
+  /** Takes Esc before the tab's own, which would close the details. */
+  function onEscape(event: KeyboardEvent) {
+    const { target } = event;
+    const elsewhere = target instanceof Node && target !== document.body && !detailEl?.contains(target);
+    // A viewer that fills the window goes back into the pane first.
+    const filled = detailEl?.querySelector(".viewer.expanded");
+    if (event.key !== "Escape" || suspended || !overList || elsewhere || filled || inTextField(target)) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    diffOpen = false;
+  }
+
   function applyPicks(next: FileSelection) {
     picks = next;
     file = picks.active?.path ?? file;
@@ -136,6 +160,7 @@
   function clickFile(event: MouseEvent, path: string) {
     const mods = { ctrl: event.ctrlKey || event.metaKey, shift: event.shiftKey };
     applyPicks(applyFileClick(order, currentPicks(), { path, side: "staged" }, mods));
+    diffOpen = !mods.ctrl && !mods.shift;
   }
 
   /** A plain click folds; Ctrl / Shift-click picks every file inside, opening the folders on the way. */
@@ -180,10 +205,25 @@
     const changes = new Map(detail.files.map((f) => [f.path, f.change]));
     const at = (p: string) => (changes.get(p) === "deleted" && before ? before.at : after.at);
     const files = picked.map((p) => ({ path: p, at: at(p) }));
-    return [{ label: `Compare ${picked.length} files`, hint: ok ? undefined : "not one kind", disabled: !ok, run: () => (comparing = files) }];
+    const run = () => {
+      comparing = files;
+      diffOpen = true;
+    };
+    return [{ label: `Compare ${picked.length} files`, hint: ok ? undefined : "not one kind", disabled: !ok, run }];
   }
 
-  let fileMenu = $state<{ x: number; y: number; items: MenuItem[] } | null>(null);
+  /** How many actions a short window shows; the rest wait behind ⋯. */
+  const SHOWN_ACTIONS = 3;
+  const actionItems = $derived(detail && actions ? actions(detail) : []);
+  const shownActions = $derived(foldDiff ? actionItems.slice(0, SHOWN_ACTIONS) : actionItems);
+  const moreActions = $derived(actionItems.slice(shownActions.length));
+
+  let menu = $state<{ x: number; y: number; right?: boolean; items: MenuItem[] } | null>(null);
+
+  function openMoreActions(event: MouseEvent & { currentTarget: HTMLElement }) {
+    const box = event.currentTarget.getBoundingClientRect();
+    menu = { x: box.right, y: box.bottom + 2, right: true, items: moreActions };
+  }
 
   function openFileMenu(event: MouseEvent, path: string) {
     const look: MenuItem[] = compareItems(path);
@@ -199,7 +239,7 @@
       return;
     }
     event.preventDefault();
-    fileMenu = { x: event.clientX, y: event.clientY, items };
+    menu = { x: event.clientX, y: event.clientY, items };
   }
 
   let detailEl = $state<HTMLElement | null>(null);
@@ -212,7 +252,16 @@
   }
 </script>
 
-<section class="detail insp-wide" bind:this={detailEl} aria-label={kind} {@attach filterKey}>
+<svelte:window onkeydowncapture={onEscape} />
+
+<section
+  class="detail insp-wide"
+  class:fold={foldDiff}
+  class:open={overList}
+  bind:this={detailEl}
+  aria-label={kind}
+  {@attach filterKey}
+>
   <div class="ph">
     {kind} <span class="ct">· {tag}</span>
     <span class="r">
@@ -261,7 +310,14 @@
 
     <div class="diff-col">
       {#if comparing}
-        <FileCompare {repoId} files={comparing} onclose={() => (comparing = null)} />
+        <FileCompare
+          {repoId}
+          files={comparing}
+          onclose={() => {
+            comparing = null;
+            diffOpen = false;
+          }}
+        />
       {:else if file && sides}
         {@const path = file}
         {@const rev = detail.id}
@@ -271,6 +327,7 @@
           {split}
           onhistory={onhistory && (() => onhistory(path))}
           onblame={onblame && (() => onblame(path, rev))}
+          onback={overList ? () => (diffOpen = false) : undefined}
         />
         <FileDiffPane
           bind:this={diffPane}
@@ -285,15 +342,22 @@
       {/if}
     </div>
     {#if actions}
-      <div class="acts" role="group" aria-label="{kind} actions">{@render actions(detail)}</div>
+      <div class="acts" role="group" aria-label="{kind} actions">
+        {#each shownActions as item (item.label)}
+          <button type="button" disabled={item.disabled || !!item.why} title={item.why ?? item.hint} onclick={item.run}>{item.label}</button>
+        {/each}
+        {#if moreActions.length}
+          <button type="button" aria-label="More actions" title="More actions" aria-haspopup="menu" onclick={openMoreActions}><Icon name="more" /></button>
+        {/if}
+      </div>
     {/if}
   {:else if !error}
     <p class="note">Loading…</p>
   {/if}
 </section>
 
-{#if fileMenu}
-  <ContextMenu x={fileMenu.x} y={fileMenu.y} items={fileMenu.items} onclose={() => (fileMenu = null)} />
+{#if menu}
+  <ContextMenu {...menu} onclose={() => (menu = null)} />
 {/if}
 
 <style>
@@ -318,6 +382,19 @@
     flex-direction: column;
     flex: 1 1 0;
     min-height: 120px;
+    overflow: hidden;
+  }
+  .fold > :global(.cd-split),
+  .fold:not(.open) > .diff-col,
+  .fold.open > .meta-col,
+  .fold.open > .acts {
+    display: none;
+  }
+  .fold > .meta-col {
+    flex: 1 1 0;
+  }
+  .fold > .diff-col {
+    min-height: 0;
   }
   .acts {
     flex: none;
@@ -327,7 +404,7 @@
     padding: 6px 10px;
     border-top: 1px solid var(--line);
   }
-  .acts :global(button) {
+  .acts button {
     height: 22px;
     padding: 0 9px;
     font-size: 11.5px;

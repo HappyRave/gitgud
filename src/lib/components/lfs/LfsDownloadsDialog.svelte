@@ -208,7 +208,7 @@
   }
   .shelf {
     position: relative;
-    max-height: min(46vh, 520px);
+    max-height: min(46vh, 520px, 88vh - 402px);
     min-height: 200px;
     overflow: auto;
   }

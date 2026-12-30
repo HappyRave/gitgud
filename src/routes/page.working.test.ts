@@ -346,7 +346,7 @@ describe("compare view (R12-B)", () => {
     });
     expect(screen.queryByRole("listbox", { name: "Commits" })).not.toBeInTheDocument();
 
-    await fireEvent.click(await within(view).findByRole("button", { name: "Take B's version" }));
+    await fireEvent.click(await within(view).findByRole("button", { name: "Take B's" }));
     await vi.waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Took a.txt from main · Ctrl+Z undoes it"));
     expect(calls.find((c) => c.cmd === "take_version")?.args).toEqual({ id: 1, rev: "b".repeat(40), path: "a.txt" });
 

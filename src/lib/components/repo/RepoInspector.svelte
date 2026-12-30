@@ -27,6 +27,7 @@
   let workingCopy = $state<ReturnType<typeof WorkingCopy> | null>(null);
   const planning = $derived(edits.planning);
   const busy = $derived(session.busy);
+  const foldDiff = $derived(foldsDiff(layout, windowSize.height));
 
   export function focusWorking() {
     workingCopy?.focus();
@@ -54,7 +55,7 @@
   {/key}
 {:else if nav.detail && (nav.detail.kind !== "proposal" || nav.currentProposal)}
   <PaneGuard what={`The ${nav.detail.kind}`} of={nav.detail}>
-    <DetailPane {repoId} {findQuery} {suspended} />
+    <DetailPane {repoId} {findQuery} {foldDiff} {suspended} />
   </PaneGuard>
 {:else if edits.done}
   {@const done = edits.done}
@@ -75,6 +76,6 @@
   </PaneGuard>
 {:else}
   <PaneGuard what="The working copy" of={session.revision}>
-    <WorkingCopy bind:this={workingCopy} foldDiff={foldsDiff(layout, windowSize.height)} {suspended} />
+    <WorkingCopy bind:this={workingCopy} {foldDiff} {suspended} />
   </PaneGuard>
 {/if}

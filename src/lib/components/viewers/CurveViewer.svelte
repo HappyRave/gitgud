@@ -307,7 +307,7 @@
   .frame {
     position: absolute;
     top: 2px;
-    font: 9.5px var(--mono);
+    font: 10px var(--mono);
     padding: 0 4px;
     border-radius: 3px;
     background: var(--hover);
@@ -359,7 +359,7 @@
   .axis {
     display: flex;
     justify-content: space-between;
-    font: 9.5px var(--mono);
+    font: 10px var(--mono);
     color: var(--muted);
   }
   .vals {
@@ -369,7 +369,7 @@
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    font: 9.5px var(--mono);
+    font: 10px var(--mono);
     color: var(--muted);
   }
 </style>

@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gitgud UI review 3</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+:root {
+  --bg: #f4f5f8; --panel: #fff; --line: #dde1e8; --fg: #18202c; --muted: #5a6577; --accent: #c2410c; --link: #0067a3;
+  --pick: #efe6ff; --pick-ink: #5b2fa6; --open: #fff1d6; --open-ink: #7d5200; --hi: #fde4df; --hi-ink: #a32f17;
+  --display: "Space Grotesk", "Segoe UI", system-ui, sans-serif; --body: "Inter", "Segoe UI", system-ui, sans-serif; --mono: "JetBrains Mono", Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) { :root {
+  --bg: #10141b; --panel: #171d26; --line: #2b3440; --fg: #e4e8ef; --muted: #9aa4b4; --accent: #ff8a5c; --link: #6cc0f0;
+  --pick: #2c2141; --pick-ink: #cdb4ff; --open: #3a2d12; --open-ink: #f5c86a; --hi: #3d1f18; --hi-ink: #ff9d80; color-scheme: dark; } }
+* { box-sizing: border-box; }
+html { scroll-padding-top: 64px; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.55 var(--body); }
+.wrap { max-width: 1520px; margin: 0 auto; padding: 32px max(20px, 2vw) 110px; }
+h1, h2, h3 { font-family: var(--display); letter-spacing: -.01em; text-wrap: balance; margin: 0; }
+h1 { font-size: clamp(28px, 4vw, 40px); line-height: 1.1; }
+h2 { font-size: 28px; }
+h3 { font-size: 18px; }
+h3.grp { margin: 14px 0 -8px; }
+p { margin: 0; max-width: 78ch; }
+a { color: var(--link); }
+code { font: .9em var(--mono); }
+.top { display: grid; gap: 12px; }
+.top p, .lead { color: var(--muted); }
+.top b { color: var(--fg); }
+.bar { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 0; margin-top: 18px; background: var(--bg); border-bottom: 1px solid var(--line); }
+.bar a, .bar button { font: 500 13px var(--body); color: var(--fg); text-decoration: none; border: 1px solid var(--line); background: var(--panel); border-radius: 999px; padding: 4px 12px; cursor: pointer; }
+.bar a:hover, .bar button:hover { border-color: var(--fg); }
+.bar button[aria-pressed="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+.bar .sp { flex: 1; }
+.part { display: grid; gap: 22px; padding-top: 48px; }
+.f { display: grid; gap: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; min-width: 0; }
+.f > header { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: baseline; }
+.id { font: 700 14px var(--mono); color: var(--accent); min-width: 30px; }
+.tag { font: 600 11px var(--mono); padding: 2px 7px; border-radius: 4px; white-space: nowrap; }
+.s-high { background: var(--hi); color: var(--hi-ink); }
+.s-medium { background: var(--open); color: var(--open-ink); }
+.s-low, .t-prop { color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); }
+.t-pick { background: var(--pick); color: var(--pick-ink); }
+.where { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.grid { display: grid; gap: 8px 18px; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 6px; align-items: start; }
+.grid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.grid.stack { grid-template-columns: minmax(0, 1fr); }
+figure { margin: 0 0 10px; display: grid; grid-row: span 2; grid-template-rows: subgrid; gap: 8px; min-width: 0; }
+.ims { display: grid; gap: 10px; align-content: start; }
+figcaption { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; align-content: start; font-size: 13.5px; }
+figcaption span:not(.tag) { flex-basis: 100%; }
+.trade { color: var(--muted); }
+.im { display: block; width: fit-content; max-width: 100%; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; cursor: zoom-in; line-height: 0; }
+.im img { max-width: 100%; height: auto; }
+.pick .im { border-color: var(--pick-ink); box-shadow: 0 0 0 1px var(--pick-ink); }
+.pickline { background: var(--pick); color: var(--pick-ink); border-radius: 8px; padding: 9px 13px; max-width: none; }
+.vote { display: inline-flex; gap: 4px; justify-self: start; margin-top: 4px; }
+.vote button { font: 600 12.5px var(--body); color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 4px 12px; cursor: pointer; }
+.vote button:hover { border-color: var(--fg); }
+.vote button[aria-pressed="true"] { background: var(--link); border-color: var(--link); color: var(--panel); }
+ol.q, ul.q { margin: 0; padding-left: 22px; display: grid; gap: 8px; max-width: 80ch; }
+dialog { padding: 0; border: 0; background: none; max-width: 98vw; max-height: 98vh; overflow: auto; }
+dialog::backdrop { background: rgb(0 0 0 / .72); }
+dialog img { display: block; cursor: zoom-out; max-width: 96vw; height: auto; }
+:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+[hidden] { display: none !important; }
+@media (max-width: 760px) { .grid, .grid.three { grid-template-columns: minmax(0, 1fr); } .bar { position: static; } }
+</style>
+<div class="wrap">
+  <header class="top">
+    <h1>gitgud UI review, third pass</h1>
+    <p>Current <code>dev</code>, reviewed 30 December 2026. I went through every screenshot in the repo, then captured the screens again in the browser mock and the real app: light and dark, at 1280×800, 1920×1080, and 853×533, which is what the default window becomes at 150 % text.</p>
+    <p><b>Most of it is one problem.</b> gitgud looks right on a big screen. In its own default window (1280×800), or with larger text, the last thing in a pane gets cut or covered: the Result column, the Commit button, the diff, a dialog's buttons. 4 of the 5 high findings are that.</p>
+    <p><b>Decided 30 December 2026:</b> every pick marked “Claude's pick”, and every fix (Max: “Go with your picks”). All are built, and the verdicts are in <code>decisions.md</code>. U27's slot heights are still placeholders. “Today” is the app before the fixes; the proposals are mock-ups on the same screens, so the built version can differ by a few px. Sizes are in px at 100 % text.</p>
+    <p>Click a picture to enlarge it. Your calls stay in this browser; <b>Copy my calls</b> turns them into text to paste in the chat.</p>
+  </header>
+  <nav class="bar" aria-label="Sections and filters">
+    <a href="#ux">UX 9</a><a href="#format">Format 21</a><a href="#rest">Not carded</a><a href="#open">Questions 5</a>
+    <span class="sp"></span>
+    <button id="hi" aria-pressed="false">High only</button>
+    <button id="copy">Copy my calls</button>
+  </nav>
+  <section class="part" id="ux"><h2>UX: the fix is a choice</h2><p class="lead">9 places where there's more than one good way out.</p></section>
+  <section class="part" id="format"><h2>Format: one fix each</h2><p class="lead">21 things that are simply off.</p></section>
+  <section class="part" id="rest"><h2>Not carded</h2>
+    <article class="f"><h3>Still open from before</h3>
+      <p>Light-theme contrast (F12), which you said not to fix yet. For the record, against the usual 4.5 minimum: the yellow “M” badge is at 2.0, key hints and the CPU and RAM labels at 2.7, the diff's line numbers at 2.7 to 3.0. In dark, the weakest are between 3.2 and 3.7.</p></article>
+    <article class="f"><h3>Seen, too small or too unsure for a card</h3>
+      <ul class="q">
+        <li>The line-by-line merge at 853×533 gives each of the three columns about 147 px, so <code>UnityEngine</code> breaks in the middle. It works, but it's hard to read.</li>
+        <li>A long branch name wraps the line beside Commit.</li>
+        <li>One old e2e picture shows the sidebar's tick on the previous branch after an undo. I couldn't tell whether that's a bug or only the moment of the capture.</li>
+      </ul></article>
+    <article class="f"><h3>Looked at and fine</h3>
+      <p>Library, op log, file history, blame, stacks, inbox and proposals, agent worktrees, Settings (but for F57), the shortcut sheet, What's new and the jobs drawer's own content. Apart from the contrast above, dark theme brought nothing that light didn't. Two screens I couldn't get in the mock: the folder scan's results, and the merge's side-by-side pictures with real files.</p></article>
+  </section>
+  <section class="part" id="open"><h2>Questions, answered with the picks</h2><ol class="q">
+    <li><b>U26</b>: the jobs drawer stops at the inspector in every window.</li>
+    <li><b>U27</b>: <b>still open.</b> 88 and 144 px are built as placeholders: which slot heights do you want by default?</li>
+    <li><b>U32</b>: 10 px is the smallest text everywhere.</li>
+    <li><b>U24, U25, F41, F51, F54, F58</b>: gitgud is held to 853×533 (150 % text in the default window), with an e2e test.</li>
+    <li><b>F61</b>: the README and website pictures are retaken after the fixes.</li></ol></section>
+</div>
+<dialog id="zoom"><img alt=""></dialog>
+<script>
+// Width and height of each picture, in CSS px.
+const SIZE = {
+  u24: [848, 480], u24s: [423, 404], u25: [374, 437], u26: [1280, 800], u27: [462, 705], "u27-b": [1440, 900], u28: [460, 124], u29: [848, 420],
+  u30: [853, 36], u31: [466, 38], u32: [462, 82], f41: [1280, 800], f41s: [853, 533], f42: [518, 240], f43: [374, 170], f44: [460, 60], f45: [466, 38],
+  f46: [701, 260], f47: [640, 32], f47d: [640, 32], f48: [376, 426], f49: [560, 140], f50: [350, 200], f51: [439, 110], f52: [222, 250], f53: [640, 250],
+  f53w: [640, 120], f54: [620, 56], f55: [482, 41], f56: [200, 104], f57: [740, 688], f58: [853, 533], f59: [518, 240], f60: [518, 240],
+};
+
+const UX = [
+  { grp: "The default window is too small for its own panes" },
+  { id: "U24", sev: "high", t: "Merge by property: the Result is off the right edge", grid: "",
+    p: "At 1280×800 the table is 903 px wide in an 848 px pane, so Result, the column that says what you'll get, is cut. At 853×533 both “theirs” and Result are out of sight, and nothing hints that the table scrolls sideways.",
+    where: "UnityMergeTable.svelte: .tbl sizes itself to its content, .v goes up to 260 px",
+    v: [["now", "Today", "The default window, then 150 % text.", "", ["u24-now", "u24s-now"]],
+      ["A", "Columns share the width", "Long values end in “…”, whole in the tooltip. In a narrow pane Base joins the property's name: “was 1.2”.", "Everything you compare is in view. Long values are cut in a small pane.", ["u24-a", "u24s-a"]],
+      ["B", "Result stays pinned", "The rest scrolls under it.", "Values stay whole, but at 853 px Result covers the two sides you're choosing between.", ["u24-b", "u24s-b"]]],
+    pick: "A", why: "You can't pick a side you can't see." },
+  { id: "U25", sev: "high", t: "A commit's file list has no height", grid: "three",
+    p: "At 853×533 the card and the bars use all the room above the diff. The list keeps its “104 files” title and not one row, so you can't see the other files. The actions also wrap onto a second line.",
+    where: "RevisionDetail.svelte. The working copy already solves this under 560 px (R14).",
+    v: [["now", "Today", "", "", ["u25-now"]],
+      ["A", "The diff opens over the list", "As the working copy does: click a file, Esc comes back. One line of actions, the rest behind ⋯.", "One habit for both views. You don't see list and diff together.", ["u25-a"]],
+      ["B", "The card folds to one line", "The message and hashes open on click.", "List and diff together, but both are small, and the full message is hidden.", ["u25-b"]]],
+    pick: "A", why: "It's the answer you already chose for the working copy." },
+  { id: "U26", sev: "high", t: "The jobs drawer hides Commit", grid: "",
+    p: "Open the drawer (Ctrl+J) in the default window and the Commit button is under it: the button sits at 523 to 548 px, the drawer starts at 516. The pane doesn't scroll, so the only way back is to close the drawer. At 1920×1080 it's fine.",
+    where: "JobsDrawer.svelte (260 px high), RepoInspector.svelte:78 (looks at the window's height, not the pane's)",
+    v: [["now", "Today", "The commit box is cut below its message.", "", ["u26-now"]],
+      ["A", "The diff folds away", "The working copy measures its own height, and folds the diff when the drawer takes it.", "The full width for logs, but the right pane jumps each time the drawer opens.", ["u26-a"]],
+      ["B", "The drawer stops at the inspector", "It opens under the sidebar and the history only.", "Nothing moves on the right. The log is about a third narrower.", ["u26-b"]]],
+    pick: "B", why: "You can commit while watching a push, and nothing you're using moves." },
+  { id: "U27", sev: "medium", t: "The diff is the smallest thing in the working copy", grid: "three",
+    p: "At 1280×800 the diff gets 109 px, about four lines, while Staged and Changes are half empty. It gets 209 px at 1440×900 and 389 at 1920×1080.",
+    where: "src/lib/changes/inspector.ts: STAGED_PX 120, CHANGES_PX 200",
+    v: [["now", "Today", "", "", ["u27-now"]],
+      ["A", "Smaller slots by default", "Still fixed, still yours to drag (R13). Here 88 and 144 px: placeholders.", "The diff nearly doubles, to 197 px. Staged loses about one row, Changes two. If you've dragged them, nothing changes.", ["u27-a"]],
+      ["B", "A bigger default window", "1440×900 instead of 1280×800.", "Helps every pane, but only on the first start, and it doesn't fit a small laptop.", ["u27-b"]]],
+    pick: "A", why: "It works for everyone, whatever their window." },
+  { grp: "The app knows something and doesn't say it" },
+  { id: "U28", sev: "medium", t: "Commit is grey and doesn't say why", grid: "three",
+    p: "A file is staged and Commit stays grey. What's missing is the summary, but the text beside it only says “1 file staged · on master”.",
+    where: "CommitBox.svelte:113–120 and 437",
+    v: [["now", "Today", "", "", ["u28-now"]],
+      ["A", "The line says what's missing", "“Write a summary to commit 1 file”. It goes back to today's text once you type.", "Your rule for menus (U15), applied here. The branch's name is hidden until then, but it's in the title above.", ["u28-a"]],
+      ["B", "The button works and shows you", "Clicking puts the cursor in the summary and says so.", "Hard to miss, but a live button that doesn't commit is a small lie.", ["u28-b"]]],
+    pick: "A", why: "It answers before you click." },
+  { id: "U29", sev: "medium", t: "Picture conflict: everything twice, buttons far away", grid: "",
+    p: "Both sides are shown as pictures, then again as cards with the same name, size and badges. The buttons are on the cards, below and out of line with the pictures. In a short window you scroll to reach them.",
+    where: "SidePick.svelte. The trees are sample pictures I put in: the mock has none.",
+    v: [["now", "Today", "", "", ["u29-now"]],
+      ["A", "The button sits on its picture", "The cards go.", "Look, click. When a file has no preview, the cards stay.", ["u29-a"]],
+      ["B", "Slim cards over the pictures", "One line each, always in view.", "Same layout for every kind of file, but the names still appear twice.", ["u29-b"]]],
+    pick: "A", why: "The choice is right where you're looking." },
+  { grp: "Small windows and small marks" },
+  { id: "U30", sev: "medium", t: "Undo squeezes out the repo and the branch", grid: "stack",
+    p: "At 853 px the Undo text takes 207 px while the repo's name gets 5 of the 25 it needs and the branch 29 of 39. “boat” reads “b”, “master” reads “ma…”.",
+    where: "RepoToolbar.svelte: .repo shrinks four times faster than the rest",
+    v: [["now", "Today", "", "", ["u30-now"]],
+      ["A", "Undo gives way first", "Names stay whole until Undo has no text left to lose.", "You still see what Ctrl+Z will undo, only shorter.", ["u30-a"]],
+      ["B", "Undo without its text", "Only the icon and the key, the text in the tooltip.", "Cleanest, but undoing blind is worse than a cut name.", ["u30-b"]]],
+    pick: "A", why: "Where you are matters more than the end of a file path." },
+  { id: "U31", sev: "low", t: "The key hints don't fit their line", grid: "three",
+    p: "In the default window the line ends in “Shift+⌫ d…”, and beside it is a second Stash… button: the toolbar already has one. The lane itself stays as you decided (R13).",
+    where: "WorkingCopy.svelte:437",
+    v: [["now", "Today", "", "", ["u31-now"]],
+      ["A", "Shorter, and one Stash", "Four keys that fit.", "The arrow keys aren't mentioned any more.", ["u31-a"]],
+      ["B", "Keycaps, and “?” for the rest", "Three keys, then the shortcut sheet.", "Prettier and teaches “?”, but leaves discard out.", ["u31-b"]]],
+    pick: "A", why: "The same line, whole." },
+  { id: "U32", sev: "low", t: "Letters you can't read", grid: "three",
+    p: "Initials in the overlap marks are 7.5 px, 8.5 in the overlap notice. Compare has 8 px marks, and the small tags on rows are 9.5. At 100 % text they're smudges.",
+    where: "OverlapMark.svelte:53, OverlapHeadsUp.svelte:72, CompareView.svelte:498, RowTag.svelte:14",
+    v: [["now", "Today", "7.5 px initials.", "", ["u32-now"]],
+      ["A", "Nothing under 10 px", "Circles grow from 14 to 19 px.", "Takes about 10 px more from the path.", ["u32-a"]],
+      ["B", "Plain dots", "The colour says who, the tooltip says the name.", "Calmer, but you must know everyone's colour.", ["u32-b"]]],
+    pick: "A", why: "Who it is is the point of the mark." },
+];
+
+const FORMAT = [
+  { grp: "Covered or cut" },
+  { id: "F41", sev: "high", t: "Dialogs taller than the window lose their buttons", grid: "",
+    p: "LFS downloads ends at 833 px in an 800 px window, so Close is off the screen. At 853×533 Clone ends at 583 px: no Clone button, no Cancel.",
+    where: "app.css:875 (.modal-card has no maximum height), Dialog.svelte, LfsDownloadsDialog.svelte (.shelf)",
+    ims: [["f41-now", "f41s-now"], ["f41-a", "f41s-a"]],
+    fix: "Cap every dialog at the window's height, scroll the middle, keep the buttons in view. In one place, so new dialogs get it too." },
+  { id: "F42", sev: "high", t: "3D: “On disk” is under the changes", grid: "",
+    p: "In Merged and Onion the second label sits exactly where the list of changes starts, so you can't read which version is which. It breaks the rule from U21: nothing covers a viewer's content. Seen in the real app.",
+    where: "ModelViewer.svelte:486 (label at 32 px, .legend at 34 px)",
+    fix: "Both labels on one line." },
+  { id: "F43", sev: "medium", t: "Commit actions drawn over the viewer's text", grid: "",
+    p: "In a small window the viewer runs out below its pane, and the buttons land on its text.",
+    where: "RevisionDetail.svelte: .diff-col lets its content out",
+    fix: "<code>overflow: hidden</code> on the pane. U25 A also puts the actions on one line." },
+  { id: "F58", sev: "medium", t: "The overlap notice covers the branches", grid: "",
+    p: "It's 440 px wide whatever the window. At 853 px it spreads over the sidebar and hides branches and stacks. You decided it belongs over the bottom of the history (U8).",
+    where: "app.css:799 (.headsup)",
+    fix: "Keep it inside the history. When that's narrow, drop the explanation and keep the title and the buttons." },
+  { id: "F51", sev: "medium", t: "Compare: the file's name is “R”", grid: "",
+    p: "At 853 px the buttons push the name down to one letter, and “Take B's version” still runs off the edge.",
+    where: "CompareView.svelte, the viewer's bar",
+    fix: "Give the name its own line when the bar is narrow, and shorten the button to “Take B's”." },
+  { id: "F54", sev: "low", t: "Library: two hints in one field", grid: "stack",
+    p: "“Filter 1 re” runs into “Enter opens in a tab”.",
+    where: "LibraryView.svelte:301",
+    fix: "Hide the Enter hint when the field is narrow." },
+  { id: "F60", sev: "medium", t: "Sprites: more frame than picture", grid: "",
+    p: "Of a 240 px pane, the notice takes 42 px and the picture is left with 85, so it needs a scrollbar. Seen in the real app at 1440×900.",
+    where: "SpriteViewer.svelte, and the “Import settings changed” notice above it",
+    fix: "One short line for the notice; the name of the file is already in the bar above." },
+  { id: "F59", sev: "low", t: "Sound: the labels lie on the waveform", grid: "",
+    p: "“On disk” covers the start of the wave, and the label of the side you aren't hearing fades with it, so it's the hardest to read.",
+    where: "AudioViewer.svelte: .ln, .version at 55 % opacity",
+    fix: "Labels to the left of the waves, and only the wave fades." },
+  { grp: "Says the wrong thing" },
+  { id: "F46", sev: "medium", t: "1 Jan 1970 is back in plan previews", grid: "",
+    p: "F34 fixed it for some rows. Rows without a label still show it: Rust sends them an empty text where the graph expects nothing at all.",
+    where: "crates/gitgud-git/src/graph/mod.rs:382–391, Graph.svelte:494 (tests !row.after)",
+    fix: "Test <code>row.after == null</code>, with a test on a plan that keeps a commit as it is." },
+  { id: "F49", sev: "medium", t: "LFS: 9.8 GB of 9.8 GB here, and 6 GB in the cloud", grid: "",
+    p: "The ring says everything is on this PC, and the key says 6.0 GB is in the cloud. The grey part is what's here but not used, which is what the title says.",
+    where: "LfsSummary.svelte",
+    fix: "Call it “Not used by your scenes” while the files are here, and say how much is used in the ring." },
+  { id: "F48", sev: "low", t: "Vitals: “now” is under the oldest point", grid: "",
+    p: "The graphs run left to right, so the left edge is 15 minutes ago.",
+    where: "VitalsPanel.svelte:66 and 172",
+    fix: "Label both ends: “15 min ago” and “now”." },
+  { id: "F53", sev: "medium", t: "The palette finds the wrong thing, or nothing", grid: "",
+    p: "“camera” finds “Merge branch into HEAD…”, because its letters are scattered in there. “what's new” finds nothing, though the page exists.",
+    where: "src/lib/fuzzy.ts, CommandPalette.svelte",
+    ims: [["f53-now", "f53w-now"], ["f53-a", "f53w-a"]],
+    fix: "Each run of letters must start at the start of a word, so “mb” still finds “Merge branch”. Add What's new to the list." },
+  { id: "F47", sev: "low", t: "Planning banner: orange on blue", grid: "",
+    p: "Decided as neutral, but its text takes the warning colour of the other banners. Light, then dark.",
+    where: "RepoBanners.svelte: .banner.plan",
+    ims: [["f47-now", "f47d-now"], ["f47-a", "f47d-a"]],
+    fix: "Normal text colour." },
+  { id: "F57", sev: "low", t: "Settings: two names for one section", grid: "",
+    p: "The list says Unity Setup and Coding Agents; the titles say Unity Project Setup and Coding Agents (CLI / MCP). And “1 standard rule(s)”.",
+    where: "UnitySetupSection.svelte:25 and 41, AgentsSection.svelte:26, SettingsModal.svelte:317",
+    fix: "The short name in both places, and a real plural." },
+  { grp: "Spacing and size" },
+  { id: "F45", sev: "medium", t: "“+1” is a 24×7 px target", grid: "",
+    p: "It opens the other notices, but it's thinner than a line of text and doesn't look like a button.",
+    where: "StatusLane.svelte (.more)",
+    fix: "18 px high, and “+1 more”." },
+  { id: "F44", sev: "low", t: "“Stage hunkS”", grid: "",
+    p: "The key is glued to the word. The rule that adds the gap skips it, because the text before it isn't an element.",
+    where: "app.css:439, DiffView.svelte:251",
+    fix: "A space before the key, as the dialogs' “Cancel Esc” has." },
+  { id: "F50", sev: "low", t: "Compare: a gap over the first file", grid: "",
+    p: "A 10.5 px margin the browser adds under the title. No other file list has it.",
+    where: "CompareView.svelte:508",
+    fix: "Reset the margin." },
+  { id: "F52", sev: "low", t: "Conflict list: a folder called “M…”", grid: "",
+    p: "When the name is long, what's left of the folder says nothing.",
+    where: "ConflictList.svelte",
+    fix: "Hide the folder when it doesn't fit; the tooltip has the whole path." },
+  { id: "F55", sev: "low", t: "Clone's Cancel doesn't show Esc", grid: "",
+    p: "The other dialogs do, and Clone itself shows its Enter.",
+    where: "CloneDialog.svelte:184",
+    fix: "Add it." },
+  { id: "F56", sev: "low", t: "Counts stick out 4 px past the links", grid: "",
+    p: "The numbers end at 1274 px, “Stage all” above them at 1270.",
+    where: "StatusList.svelte: li has 6 px on the right, the title has 10",
+    fix: "10 px for both." },
+  { id: "F61", sev: "low", t: "The public pictures show an older gitgud", grid: "",
+    p: "The README's are from 1 December and the website's from 7 December, before everything the last two reviews changed.",
+    where: "docs/screenshots, site/static/shots",
+    ims: [],
+    fix: "Retake them: <code>node e2e/site-shots.ts</code> does the website's. The README's need the same treatment." },
+];
+
+const $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)];
+const plain = (s) => s.replace(/"/g, "&quot;");
+
+function picture(name, alt) {
+  const [w, h] = SIZE[name] ?? SIZE[name.replace(/-\w+$/, "")];
+  const src = `ui-review-3/${name}.webp`;
+  return `<a class="im" href="${src}"><img src="${src}" width="${w}" height="${h}" loading="lazy" alt="${plain(alt)}"></a>`;
+}
+
+function figure(title, tag, ims, alt, text = "", trade = "") {
+  return `<figure${tag ? ' class="pick"' : ""}><figcaption><b>${title}</b>${tag === "pick" ? '<span class="tag t-pick">Claude’s pick</span>' : ""}`
+    + `${text ? `<span>${text}</span>` : ""}${trade ? `<span class="trade">${trade}</span>` : ""}</figcaption>`
+    + `<div class="ims">${ims.map((i) => picture(i, `${alt}, ${title}`)).join("")}</div></figure>`;
+}
+
+function card(f, kind) {
+  if (f.grp) return `<h3 class="grp">${f.grp}</h3>`;
+  const key = f.id.toLowerCase();
+  const sev = f.sev[0].toUpperCase() + f.sev.slice(1);
+  let figures = "", after = "", votes = ["Yes", "No"];
+  if (kind === "ux") {
+    figures = f.v.map(([v, t, text, trade, ims]) => figure(v === "now" ? t : `${v} · ${t}`, v === f.pick ? "pick" : "", ims, f.t, text, trade)).join("");
+    after = `<p class="pickline"><b>${f.pick}.</b> ${f.why}</p>`;
+    votes = [...f.v.map((v) => v[0]).filter((v) => v !== "now"), "None"];
+  } else {
+    const ims = f.ims ?? [[`${key}-now`], [`${key}-a`]];
+    if (ims.length) figures = figure("Today", "", ims[0], f.t) + figure("Proposed", "fix", ims[1], f.t);
+    after = `<p><b>Fix.</b> ${f.fix}</p>`;
+  }
+  return `<article class="f" id="${f.id}" data-sev="${f.sev}"><header><span class="id">${f.id}</span><h3>${f.t}</h3>`
+    + `<span class="tag s-${f.sev}">${sev}</span><span class="tag t-prop">Decided${kind === "ux" ? ` · ${f.pick}` : ""}</span></header><p>${f.p}</p><p class="where">${f.where}</p>`
+    + `${figures ? `<div class="grid ${f.grid}">${figures}</div>` : ""}${after}`
+    + `<span class="vote" data-id="${f.id}" role="group" aria-label="Your call on ${f.id}">${votes.map((v) => `<button data-v="${v}">${v}</button>`).join("")}</span></article>`;
+}
+
+$("#ux").insertAdjacentHTML("beforeend", UX.map((f) => card(f, "ux")).join(""));
+$("#format").insertAdjacentHTML("beforeend", FORMAT.map((f) => card(f, "format")).join(""));
+if (location.hash.length > 1) document.getElementById(location.hash.slice(1))?.scrollIntoView();
+
+const KEY = "gitgud-ui-review-3";
+let calls = {};
+try { calls = JSON.parse(localStorage.getItem(KEY)) || {}; } catch {}
+const paint = () => {
+  for (const v of $$(".vote")) for (const b of v.children) b.setAttribute("aria-pressed", calls[v.dataset.id] === b.dataset.v);
+  const n = Object.keys(calls).length;
+  $("#copy").textContent = n ? `Copy my calls (${n})` : "Copy my calls";
+};
+document.addEventListener("click", (ev) => {
+  const b = ev.target.closest(".vote button");
+  if (b) {
+    const id = b.parentElement.dataset.id;
+    if (calls[id] === b.dataset.v) delete calls[id]; else calls[id] = b.dataset.v;
+    try { localStorage.setItem(KEY, JSON.stringify(calls)); } catch {}
+    return paint();
+  }
+  const a = ev.target.closest(".im");
+  if (a && !ev.ctrlKey && !ev.shiftKey) {
+    ev.preventDefault();
+    const i = $("#zoom img");
+    i.src = a.href; i.alt = a.querySelector("img").alt;
+    $("#zoom").showModal();
+  }
+});
+$("#zoom").addEventListener("click", () => $("#zoom").close());
+$("#hi").addEventListener("click", (ev) => {
+  const on = ev.target.getAttribute("aria-pressed") !== "true";
+  ev.target.setAttribute("aria-pressed", on);
+  for (const f of $$(".f[id]")) f.hidden = on && f.dataset.sev !== "high";
+  for (const g of $$("h3.grp")) g.hidden = on;
+  $("#rest").hidden = on;
+});
+$("#copy").addEventListener("click", async () => {
+  const order = $$(".vote").map((v) => v.dataset.id).filter((id) => calls[id]);
+  const text = order.map((id) => `${id} ${calls[id]}`).join(", ");
+  if (!text) { $("#copy").textContent = "Nothing picked yet"; setTimeout(paint, 1500); return; }
+  try { await navigator.clipboard.writeText(text); $("#copy").textContent = "Copied"; } catch { prompt("Copy this:", text); }
+  setTimeout(paint, 1500);
+});
+paint();
+</script>
+</html>

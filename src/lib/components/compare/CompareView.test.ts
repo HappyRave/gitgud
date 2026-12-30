@@ -183,7 +183,7 @@ describe("CompareView", () => {
     const { ontake, onclose } = setup();
     await diffShown();
 
-    await fireEvent.click(screen.getByRole("button", { name: "Take B's version" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Take B's" }));
     expect(ontake).toHaveBeenCalledWith("b".repeat(40), "Feature", "src/a.txt");
 
     await fireEvent.keyDown(window, { key: "Escape" });

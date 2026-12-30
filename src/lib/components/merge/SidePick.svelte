@@ -196,6 +196,39 @@
 
 <svelte:window onkeydown={onKeydown} />
 
+{#snippet about(info: BinarySide | null, side: MergeSide, delta: string | null)}
+  {#if info}
+    <span class="what">
+      <span>{formatBytes(info.size)}</span>
+      {#if delta}
+        <span class="delta">{delta}</span>
+      {/if}
+      {#if info.lfs}
+        {@const hydrated = info.hydrated !== false}
+        <span class="badge lfs">LFS</span>
+        <span class="pill" class:ok={hydrated} class:ptr={!hydrated} title={info.oid ? `sha256:${info.oid}` : undefined}>
+          {hydrated ? "Downloaded" : "Not downloaded"}
+        </span>
+      {/if}
+    </span>
+    {#if info.lfs && info.hydrated === false && info.oid}
+      <FetchLfsButton {fetches} {side} size={info.size} disabled={busy} fetch={() => fetchSide(info)} />
+    {/if}
+  {:else}
+    <span class="what gone">Deleted on this side</span>
+  {/if}
+{/snippet}
+
+{#snippet keep(side: MergeSide, key: string, label: string)}
+  <button type="button" disabled={busy} onclick={() => onpick(side)}>
+    <span class="run"><span class="k">{key}</span> {label}</span>
+  </button>
+{/snippet}
+
+{#snippet keepPicture(which: "before" | "after")}
+  {@render keep(which === "before" ? "yours" : "theirs", which === "before" ? "1" : "2", "Keep this one")}
+{/snippet}
+
 <section class="pick" aria-label="Pick a side for {path}">
   <div class="fbar">
     <FileName {path} />
@@ -249,6 +282,11 @@
   {#if error}
     <p role="alert" class="pad">{error}</p>
   {:else if sides}
+    {@const both = sides.yours != null && sides.theirs != null}
+    {@const cards = [
+      { side: "yours" as const, label: `Yours · ${yoursLabel}`, info: sides.yours, key: "1", delta: null },
+      { side: "theirs" as const, label: `Theirs · ${theirsLabel}`, info: sides.theirs, key: "2", delta: theirsDelta },
+    ]}
     {#if isImage(path) && (sides.yours || sides.theirs)}
       <div class="viewer">
         <ImageDiff
@@ -258,12 +296,24 @@
           beforeMeta={sides.yours}
           afterMeta={sides.theirs}
           onfetch={(_, meta) => fetchSide(meta)}
+          action={both ? keepPicture : undefined}
         />
       </div>
     {:else if viewerFor(path) && (sides.yours || sides.theirs)}
       <!-- One side deleted the file: the other is shown alone. -->
-      {@const both = sides.yours != null && sides.theirs != null}
       {@const yours = { label: `Yours · ${yoursLabel}`, at: { at: "yours" as const } }}
+      {#if both}
+        <div class="heads">
+          {#each cards as card (card.side)}
+            <div class="head {card.side}">
+              <b class="cut" title={card.label}>{card.label}</b>
+              {@render about(card.info, card.side, card.delta)}
+              <span class="sp"></span>
+              {@render keep(card.side, card.key, "Keep this one")}
+            </div>
+          {/each}
+        </div>
+      {/if}
       <div class="viewer model">
         <FilePreview
           {repoId}
@@ -276,37 +326,17 @@
         />
       </div>
     {/if}
-    <div class="cards">
-      {#each [{ side: "yours" as const, label: `Yours · ${yoursLabel}`, info: sides.yours, key: "1", delta: null }, { side: "theirs" as const, label: `Theirs · ${theirsLabel}`, info: sides.theirs, key: "2", delta: theirsDelta }] as card (card.side)}
-        <div class="cd {card.side}">
-          <b>{card.label}</b>
-          {#if card.info}
-            {@const info = card.info}
-            <span class="what">
-              <span>{formatBytes(info.size)}</span>
-              {#if card.delta}
-                <span class="delta">{card.delta}</span>
-              {/if}
-              {#if info.lfs}
-                {@const hydrated = info.hydrated !== false}
-                <span class="badge lfs">LFS</span>
-                <span class="pill" class:ok={hydrated} class:ptr={!hydrated} title={info.oid ? `sha256:${info.oid}` : undefined}>
-                  {hydrated ? "Downloaded" : "Not downloaded"}
-                </span>
-              {/if}
-            </span>
-            {#if info.lfs && info.hydrated === false && info.oid}
-              <FetchLfsButton {fetches} side={card.side} size={info.size} disabled={busy} fetch={() => fetchSide(info)} />
-            {/if}
-          {:else}
-            <span class="what gone">Deleted on this side</span>
-          {/if}
-          <button disabled={busy} onclick={() => onpick(card.side)}>
-            <span class="run"><span class="k">{card.key}</span> {card.info ? "Keep this one" : "Keep it deleted"}</span>
-          </button>
-        </div>
-      {/each}
-    </div>
+    {#if !both || !(isImage(path) || viewerFor(path))}
+      <div class="cards">
+        {#each cards as card (card.side)}
+          <div class="cd {card.side}">
+            <b>{card.label}</b>
+            {@render about(card.info, card.side, card.delta)}
+            {@render keep(card.side, card.key, card.info ? "Keep this one" : "Keep it deleted")}
+          </div>
+        {/each}
+      </div>
+    {/if}
     <p class="ab pad">
       {deletion
         ? "One branch deleted the file while the other changed it: keep the changed file or the deletion."
@@ -383,9 +413,36 @@
   .viewer.model {
     height: 460px;
   }
+  .heads {
+    flex: none;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    border-bottom: 1px solid var(--line);
+  }
+  .head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    min-width: 0;
+    padding: 5px 10px;
+    font-size: 11.5px;
+  }
+  .head.yours b {
+    color: var(--yours);
+  }
+  .head.theirs b {
+    color: var(--theirs);
+  }
+  .head .what {
+    font: 11px var(--mono);
+  }
   .pad {
-    padding: 0 16px 14px;
+    padding: 12px 16px 14px;
     margin: 0;
+  }
+  .cards + .pad {
+    padding-top: 0;
   }
   .cards {
     display: grid;

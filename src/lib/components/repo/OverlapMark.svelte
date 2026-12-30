@@ -26,11 +26,11 @@
     flex: none;
     display: inline-flex;
     align-items: center;
-    height: 16px;
+    height: 19px;
     gap: 3px;
-    font: 600 10px var(--mono);
-    padding: 1px 6px 1px 2px;
-    border-radius: 9px;
+    font: 600 11px var(--mono);
+    padding-right: 6px;
+    border-radius: 10px;
     white-space: nowrap;
     background: var(--hover);
     color: var(--muted);
@@ -46,11 +46,12 @@
   .who {
     display: inline-grid;
     place-items: center;
-    min-width: 14px;
-    height: 14px;
-    padding: 0 2px;
-    border-radius: 7px;
-    font: 700 7.5px var(--mono);
+    min-width: 19px;
+    height: 19px;
+    padding: 0 3px;
+    border-radius: 10px;
+    font: 700 10px var(--mono);
+    letter-spacing: -0.3px;
     color: var(--on-person);
   }
 </style>

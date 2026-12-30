@@ -118,6 +118,24 @@ describe("UnityMergeTable (R9 M2)", () => {
     ]);
   });
 
+  it("moves the base into the property's line where the table is narrow", async () => {
+    const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(480);
+    try {
+      const { onresolve } = setup();
+      await screen.findByText("Clashes · 2 to pick");
+      await vi.waitFor(() => expect(screen.queryByRole("columnheader", { name: "Base" })).toBeNull());
+      expect(screen.getAllByRole("columnheader").map((h) => h.textContent?.trim())).toEqual(["Property", "Yours 1", "Theirs 2", "Result E"]);
+      expect(screen.getByText(/^speed/).closest("tr")).toHaveTextContent("· was 10");
+      expect(document.querySelector("tr.grp-row td")).toHaveAttribute("colspan", "4");
+      await fireEvent.keyDown(window, { key: "2" });
+      await fireEvent.keyDown(window, { key: "1" });
+      await fireEvent.click(screen.getByRole("button", { name: "Save and mark resolved" }));
+      expect(onresolve).toHaveBeenCalled();
+    } finally {
+      width.mockRestore();
+    }
+  });
+
   it("filters rows by source", async () => {
     setup();
     await screen.findByText("Clashes · 2 to pick");

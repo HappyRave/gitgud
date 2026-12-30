@@ -309,12 +309,12 @@
             {#key showing}<CachesSection repoId={activeRepoId} {lfsInstalled} onerror={report} />{/key}
           </section>
           {#if unitySetup?.isUnity}
-            <section id="sec-unity" class="sec kit" aria-label="Unity Project Setup" hidden={out("sec-unity")}>
+            <section id="sec-unity" class="sec kit" aria-label="Unity Setup" hidden={out("sec-unity")}>
               <UnitySetupSection repoId={activeRepoId} bind:setup={unitySetup} onerror={report} />
             </section>
           {:else if unitySetup === undefined}
-            <section id="sec-unity" class="sec kit" aria-label="Unity Project Setup" aria-busy="true" hidden={out("sec-unity")}>
-              <h3>Unity Project Setup</h3>
+            <section id="sec-unity" class="sec kit" aria-label="Unity Setup" aria-busy="true" hidden={out("sec-unity")}>
+              <h3>Unity Setup</h3>
               <dl class="diag">
                 {#each ["Serialization", ".gitignore", ".gitattributes"] as name (name)}
                   <dt>{name}</dt>

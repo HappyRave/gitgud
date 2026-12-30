@@ -5,7 +5,7 @@
   import type { ModelSide } from "$lib/model/open";
   import { toVersion } from "$lib/model/source";
   import { warmScene } from "$lib/model/warm";
-  import { fileName, formatBytes, plural } from "$lib/text";
+  import { formatBytes, plural } from "$lib/text";
   import { prefs, setViewMode } from "$lib/prefs.svelte";
   import type { ViewerProps } from "$lib/viewers/props";
   import { metaTarget, type ViewerKind, viewerFor } from "$lib/viewers/route";
@@ -159,8 +159,7 @@
 <div class="preview">
   {#if metaTarget(path)}
     <p class="note" role="note">
-      <b>Import settings changed</b> in <code>{fileName(path)}</code>; the asset is shown at both
-      versions with each version's settings.
+      <b>Import settings changed</b> · each side uses its own
     </p>
   {/if}
   {#if probeError}
@@ -220,14 +219,11 @@
   }
   .note {
     margin: 6px 10px 0;
-    padding: 5px 9px;
+    padding: 4px 9px;
     border-radius: 5px;
     background: var(--warn);
     color: var(--warn-ink);
     font-size: 11.5px;
-  }
-  .note code {
-    font: 11px var(--mono);
   }
   .loading {
     margin: 12px 10px;

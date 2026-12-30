@@ -42,7 +42,7 @@
         class="more"
         aria-expanded={showList}
         aria-label="{rest.length} more {rest.length === 1 ? 'notice' : 'notices'}"
-        onclick={() => (open = !open)}>+{rest.length}</button
+        onclick={() => (open = !open)}>+{rest.length} more</button
       >
     {/if}
   {:else}
@@ -111,12 +111,12 @@
   }
   .more {
     border: 0;
-    height: auto;
+    height: 18px;
     color: inherit;
     flex: none;
-    padding: 0 6px;
+    padding: 0 8px;
     border-radius: 9px;
-    font: 600 10px var(--mono);
+    font: 600 11px var(--body);
     background: color-mix(in srgb, currentColor 16%, transparent);
     cursor: default;
   }

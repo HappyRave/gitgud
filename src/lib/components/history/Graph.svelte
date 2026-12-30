@@ -491,7 +491,7 @@
       oncontextmenu={onContextMenu}
     >
       {#each visible as { index, row } (index)}
-        {@const dated = !row.wip && !row.after}
+        {@const dated = !row.wip && row.after == null}
         <li
           id="{listId}-row-{index}"
           class="row"

@@ -137,11 +137,12 @@
   const seek = (t: number) => media.seek(t);
 
   function clickLanes(e: MouseEvent) {
-    if (!lanes || span === 0 || (e.target as HTMLElement).closest(".failed")) {
+    const waves = lanes?.querySelector(".waves");
+    if (!waves || span === 0 || (e.target as HTMLElement).closest(".failed")) {
       return;
     }
-    const r = lanes.getBoundingClientRect();
-    seek(((e.clientX - r.left) / r.width) * span);
+    const r = waves.getBoundingClientRect();
+    seek((Math.max(0, e.clientX - r.left) / r.width) * span);
   }
 
   function onkey(e: KeyboardEvent) {
@@ -209,18 +210,20 @@
       {/if}
       {#each sides as s (s.key)}
         <div class="version" class:heard={!compare || (ab === "a") === (s.key === "before")}>
-          <span class="ln on-picture">{s.side.label} · {s.info.duration.toFixed(2)} s</span>
-          {#each s.info.peaks as peaks, c (c)}
-            <canvas
-              class={s.key}
-              class:thin={s.info.peaks.length > 1}
-              use:wave={{ peaks, duration: s.info.duration, span }}
-              aria-label="{s.side.label} waveform{s.info.peaks.length > 1 ? `, channel ${c + 1}` : ''}"
-            ></canvas>
-          {/each}
+          <span class="ln on-picture cut" title={s.side.label}>{s.side.label} · {s.info.duration.toFixed(2)} s</span>
+          <div class="waves">
+            {#each s.info.peaks as peaks, c (c)}
+              <canvas
+                class={s.key}
+                class:thin={s.info.peaks.length > 1}
+                use:wave={{ peaks, duration: s.info.duration, span }}
+                aria-label="{s.side.label} waveform{s.info.peaks.length > 1 ? `, channel ${c + 1}` : ''}"
+              ></canvas>
+            {/each}
+          </div>
         </div>
       {/each}
-      <div class="playhead" style:left="{span ? (media.time / span) * 100 : 0}%"></div>
+      <div class="playhead" style:--at={span ? media.time / span : 0}></div>
     </div>
 
     <Transport playing={media.playing} time={media.time} {span} clock={clock(media.time, span)} ontoggle={togglePlay} onseek={seek}>
@@ -255,6 +258,7 @@
 
 <style>
   .lanes {
+    --labels: 136px;
     position: relative;
     display: flex;
     flex-direction: column;
@@ -266,25 +270,31 @@
     position: relative;
     flex: 1;
     display: flex;
-    flex-direction: column;
+    align-items: center;
     min-height: 0;
-    opacity: 0.55;
   }
   .version.failed {
     justify-content: center;
-    opacity: 1;
   }
-  .version.heard {
-    opacity: 1;
+  .waves {
+    flex: 1;
+    align-self: stretch;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .version:not(.heard) > .waves {
+    opacity: 0.45;
   }
   .version + .version {
     border-top: 1px solid var(--line);
   }
   .ln {
-    position: absolute;
-    top: 3px;
-    left: 8px;
-    z-index: var(--z-sticky);
+    flex: none;
+    box-sizing: border-box;
+    width: calc(var(--labels) - 12px);
+    margin: 0 6px;
+    text-align: center;
   }
   canvas {
     flex: 1;
@@ -302,6 +312,7 @@
     position: absolute;
     top: 0;
     bottom: 0;
+    left: calc(var(--labels) + (100% - var(--labels)) * var(--at));
     width: 1px;
     background: var(--fg);
     pointer-events: none;

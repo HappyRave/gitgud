@@ -55,9 +55,13 @@
     gap: 6px;
     padding: 6px 12px;
     background: var(--sel);
+    color: var(--fg);
     border-bottom: 1px solid var(--line);
     font-weight: 500;
     white-space: nowrap;
     flex: none;
+  }
+  .banner.plan > :global(.icon) {
+    color: var(--l0);
   }
 </style>

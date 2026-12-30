@@ -58,7 +58,7 @@ export default defineConfig({
       thresholds: {
         autoUpdate: (now, floor) => Math.max(floor ?? 0, Math.floor(now - 0.5)),
         lines: 86,
-        branches: 76,
+        branches: 77,
       },
     },
   },

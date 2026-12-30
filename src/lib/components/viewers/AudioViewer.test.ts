@@ -60,6 +60,18 @@ describe("AudioViewer", () => {
     expect(prefs.viewer["wav.ab"]).toBe("a");
   });
 
+  it("seeks from where the waves start, not from the labels beside them", async () => {
+    mockCommands({ audio_info: () => sound() });
+    render(AudioViewer, { repoId: 1, path: "Audio/Horn.wav", before: null, after: DISK });
+    const label = await screen.findByText("On disk · 2.00 s");
+    const waves = document.querySelector<HTMLElement>(".waves")!;
+    waves.getBoundingClientRect = () => new DOMRect(136, 0, 200, 40);
+    await fireEvent.click(waves, { clientX: 236 });
+    expect(screen.getByText("1.00 / 2.00 s")).toBeInTheDocument();
+    await fireEvent.click(label, { clientX: 60 });
+    expect(screen.getByText("0.00 / 2.00 s")).toBeInTheDocument();
+  });
+
   it("plays AIFF through the decoded WAV and keeps the volume app-wide", async () => {
     mockCommands({ audio_info: () => sound() });
     render(AudioViewer, { repoId: 1, path: "Audio/Bell.aiff", before: null, after: DISK });

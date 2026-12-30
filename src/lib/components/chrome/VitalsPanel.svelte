@@ -63,7 +63,8 @@
   const root = $derived(all ? null : (repos[0]?.root ?? null));
   const marks = $derived(latest ? marksOf(jobCenter.jobs, span, root) : []);
   const mark = $derived(markAt(marks, readAt));
-  const when = $derived(cursor === null ? `now · last ${RANGES.find((r) => r.value === range)?.label}` : agoText(to - readAt));
+  const rangeLabel = $derived(RANGES.find((r) => r.value === range)?.label);
+  const when = $derived(cursor === null ? `now · last ${rangeLabel}` : agoText(to - readAt));
   const event = $derived(mark && (cursor !== null || mark.live) ? mark.name : cursor === null ? "hover to read back" : "");
 
   const mine = $derived(root === null ? null : trafficOf(vitalsFeed.traffic, root));
@@ -169,7 +170,7 @@
           {#if cursor !== null}<path d="M{cursor * LANE_W},0V12" stroke="var(--fg)" opacity=".55" />{/if}
         </svg>
       </div>
-      <div class="when"><span>{when}</span><span class="cut" title={event}>{event}</span></div>
+      <div class="when"><span>{cursor === null ? `${rangeLabel} ago` : when}</span><span class="cut" title={event}>{event}</span>{#if cursor === null}<span>now</span>{/if}</div>
     </div>
   </div>
 

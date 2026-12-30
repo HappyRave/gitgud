@@ -24,7 +24,9 @@
   <div class="donut" style:background={donut(plan, "var(--lfs-cloud)")}>
     <span>
       <b>{formatBytes(plan.onDisk.bytes)}</b>
-      <small class="mu">on this PC<br />of {formatBytes(plan.total.bytes)}</small>
+      <small class="mu"
+        >{#if partial}on this PC<br />of {formatBytes(plan.total.bytes)}{:else}on this PC,<br />{formatBytes(plan.onDisk.bytes - plan.freeable.bytes)} used{/if}</small
+      >
     </span>
   </div>
   <div class="big">
@@ -44,7 +46,8 @@
     <div class="legend">
       {#each PARTS as part (part)}
         {#if plan.parts[part].bytes || part === "scenes" || part === "cloud"}
-          <div title={PART_ABOUT[part]}><i class={part}></i><span>{PART_LABEL[part]}</span><span class="v">{formatBytes(plan.parts[part].bytes)}</span></div>
+          {@const unused = part === "cloud" && !partial}
+          <div title={unused ? "What none of the scenes you work on use." : PART_ABOUT[part]}><i class={part}></i><span>{unused ? "Not used by your scenes" : PART_LABEL[part]}</span><span class="v">{formatBytes(plan.parts[part].bytes)}</span></div>
         {/if}
       {/each}
     </div>

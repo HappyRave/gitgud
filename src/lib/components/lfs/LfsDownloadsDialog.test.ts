@@ -131,6 +131,10 @@ describe("LfsDownloadsDialog (R18 D2, pack shelf)", () => {
   it("offers a whole repo to keep only what its scenes use", async () => {
     const { calls } = setup(false, { onDisk: "all" });
     expect(await screen.findByText("1.3 GB here isn't used by your scenes")).toBeInTheDocument();
+    const summary = within(screen.getByRole("region", { name: "Summary" }));
+    expect(summary.getByText("Not used by your scenes")).toBeInTheDocument();
+    expect(summary.queryByText("In the cloud")).toBeNull();
+    expect(summary.getByText(/^on this PC,.* used$/)).toBeInTheDocument();
     await fireEvent.click(screen.getByRole("button", { name: "Keep only what I use · free 1.3 GB" }));
     await vi.waitFor(() => expect(calls.some((c) => c.cmd === "lfs_partial_apply")).toBe(true));
     expect(calls.find((c) => c.cmd === "lfs_partial_apply")!.args).toMatchObject({ id: 1, state: BUILD });

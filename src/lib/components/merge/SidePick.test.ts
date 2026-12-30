@@ -152,6 +152,63 @@ describe("SidePick", () => {
     expect(onpick).toHaveBeenCalledWith("theirs");
   });
 
+  const pickOf = (path: string, theirs: { size: number; lfs: boolean; hydrated: boolean } | null = { size: 3072, lfs: false, hydrated: true }) => {
+    mockCommands({ conflict_sides: () => ({ key: "1", yours: { size: 2048, lfs: false, hydrated: true }, theirs }) });
+    const onpick = vi.fn();
+    render(SidePick, { repoId: 4, path, revision: 1, yoursLabel: "main", theirsLabel: "feature/ui", lock: null, onpick });
+    return onpick;
+  };
+
+  it("picks a picture from its own caption, whatever the compare mode", async () => {
+    const onpick = pickOf("Art/Hero.png");
+    const keep = await screen.findAllByRole("button", { name: /Keep this one/ });
+    expect(keep.map((b) => b.closest("figure")?.querySelector(".caption")?.textContent)).toEqual([
+      expect.stringContaining("main"),
+      expect.stringContaining("feature/ui"),
+    ]);
+    await fireEvent.click(keep[1]);
+    expect(onpick).toHaveBeenLastCalledWith("theirs");
+    expect(document.querySelector(".cards")).toBeNull();
+  });
+
+  it("keeps two cards for a file without a preview", async () => {
+    const onpick = pickOf("Data/save.bin");
+    const keep = await screen.findAllByRole("button", { name: /Keep this one/ });
+    expect(keep.map((b) => !!b.closest(".cards"))).toEqual([true, true]);
+    expect(screen.getByText("3.0 KB")).toBeInTheDocument();
+    await fireEvent.click(keep[0]);
+    expect(onpick).toHaveBeenLastCalledWith("yours");
+  });
+
+  it("offers the deletion on a card when one side deleted a picture", async () => {
+    const onpick = pickOf("Art/Hero.png", null);
+    expect(await screen.findByText("Deleted on this side")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /Keep this one/ })).toHaveLength(1);
+    await fireEvent.click(screen.getByRole("button", { name: /Keep it deleted/ }));
+    expect(onpick).toHaveBeenLastCalledWith("theirs");
+  });
+
+  it("puts each side's size and button over a file with a viewer", async () => {
+    mockCommands({
+      conflict_sides: () => ({ key: "1", yours: { size: 2048, lfs: false, hydrated: true }, theirs: { size: 3072, lfs: false, hydrated: true } }),
+      font_info: () => font({ A: 1 }),
+    });
+    vi.stubGlobal(
+      "FontFace",
+      class {
+        load = () => Promise.resolve(this);
+      },
+    );
+    Object.defineProperty(document, "fonts", { configurable: true, value: { add: vi.fn(), delete: vi.fn() } });
+    const onpick = vi.fn();
+    render(SidePick, { repoId: 4, path: "UI/Harbour.ttf", revision: 1, yoursLabel: "main", theirsLabel: "feature/ui", lock: null, onpick });
+    const keep = await screen.findAllByRole("button", { name: /Keep this one/ });
+    expect(keep.map((b) => b.closest(".head")?.textContent)).toEqual([expect.stringContaining("2.0 KB"), expect.stringContaining("3.0 KB")]);
+    expect(document.querySelector(".cards")).toBeNull();
+    await fireEvent.click(keep[1]);
+    expect(onpick).toHaveBeenLastCalledWith("theirs");
+  });
+
   it("shows the side that is left alone when the other deleted the file", async () => {
     vi.stubGlobal(
       "FontFace",

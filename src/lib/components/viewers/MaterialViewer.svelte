@@ -257,7 +257,7 @@
   }
   .tag {
     margin-left: 6px;
-    font-size: 9.5px;
+    font-size: 10px;
     padding: 0 5px;
     border-radius: 999px;
     background: var(--hover);

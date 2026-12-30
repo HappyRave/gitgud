@@ -183,6 +183,7 @@ describe("ModelViewer", () => {
     await screen.findByText("On disk");
     await fireEvent.click(screen.getByRole("radio", { name: "Merged" }));
     expect(stages[0].mode).toBe("merged");
+    expect(screen.getByText("On disk").parentElement).toHaveTextContent(/^ghost: HEAD On disk$/);
     await fireEvent.click(screen.getByRole("radio", { name: "Changes" }));
     await fireEvent.input(screen.getByLabelText("Filter changes"), { target: { value: "buoy_3" } });
     expect(screen.getAllByRole("button", { name: /Buoy_/ })).toHaveLength(1);

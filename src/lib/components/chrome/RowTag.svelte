@@ -10,8 +10,8 @@
     flex: none;
     display: inline-flex;
     align-items: center;
-    height: 12px;
-    font: 600 9.5px/8px var(--mono);
+    height: 13px;
+    font: 600 10px/9px var(--mono);
     padding: 0 4px;
     border-radius: 3px;
     background: var(--hover);

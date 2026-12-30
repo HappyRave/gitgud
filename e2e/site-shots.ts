@@ -69,7 +69,10 @@ try {
 
   await page.getByRole("button", { name: "Assets/Scripts/ScoreBoard.cs", exact: true }).click();
   await page.getByRole("textbox", { name: "Commit message" }).fill("Score board shows three digits");
-  await shoot(page, "commit", { x: 920, y: 486, width: 520, height: 390 });
+  // This height puts the whole hunk and the commit box in one 4:3 crop.
+  await page.setViewportSize({ width: 1440, height: 870 });
+  await shoot(page, "commit", { x: 920, y: 456, width: 520, height: 390 });
+  await page.setViewportSize({ width: 1440, height: 900 });
 
   await page.getByText("Wind zones push the player sideways", { exact: true }).click();
   await page.keyboard.press("Control+F");

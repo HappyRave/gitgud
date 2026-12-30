@@ -273,18 +273,17 @@ describe("the Vitals panel", () => {
     jobCenter.upsert(job({ id: 1, title: "Smart Merge", kind: "write", root: "C:/boat", state: "done", startedAt: now - 19_000, endedAt: now - 17_000 }));
     const samples = Array.from({ length: 450 }, (_, i) => vitalsSample({ ...LOAD, at: now - (449 - i) * 2000, cpu: i === 440 ? 90 : 4 }));
     const pop = await openPanel(samples);
-    expect(pop.getByText("now · last 15 min")).toBeInTheDocument();
-    expect(pop.getByText("hover to read back")).toBeInTheDocument();
+    const lane = pop.getByRole("slider", { name: "Read back" });
+    const under = () => [...lane.parentElement!.querySelectorAll(".when > span")].map((s) => s.textContent);
+    expect(under()).toEqual(["15 min ago", "hover to read back", "now"]);
     expect(pop.getByText("4.0 %")).toBeInTheDocument();
 
-    const lane = pop.getByRole("slider", { name: "Read back" });
     await fireEvent.keyDown(lane, { key: "ArrowLeft" });
-    expect(pop.getByText("18 s ago")).toBeInTheDocument();
+    expect(under()).toEqual(["18 s ago", "Smart Merge"]);
     expect(pop.getByText("90 %")).toBeInTheDocument();
-    expect(pop.getByText("Smart Merge")).toBeInTheDocument();
 
     await fireEvent.keyDown(lane, { key: "End" });
-    expect(pop.getByText("now · last 15 min")).toBeInTheDocument();
+    expect(under()).toEqual(["15 min ago", "hover to read back", "now"]);
   });
 
   it("follows the pointer over the charts, and lets go when it leaves", async () => {
@@ -296,7 +295,8 @@ describe("the Vitals panel", () => {
     expect(pop.getByText("1 min ago")).toBeInTheDocument();
     expect(pop.getByText("29 %")).toBeInTheDocument();
     await fireEvent(charts, new MouseEvent("pointerleave"));
-    expect(pop.getByText("now · last 2 min")).toBeInTheDocument();
+    expect(pop.getByText("2 min ago")).toBeInTheDocument();
+    expect(pop.getByText("now")).toBeInTheDocument();
   });
 
   it("draws one line per stretch without a hole", async () => {

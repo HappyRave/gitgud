@@ -40,7 +40,12 @@ The colour bar beside the stats shows your repo's languages. Click it for the fu
 
 - A file's history shows what each version changed.
 - Click **+N** on a commit to see all its branches and tags.
-- Merging by property only boxes the values you still have to pick.
+- Merging by property only boxes the values you still have to pick, and keeps the result in view in a small window.
+- Small windows and large text fit: dialogs keep their buttons on screen, a commit's diff opens over its file list, and the smallest labels are bigger.
+- The jobs panel opens beside your changes instead of over them, so **Commit** stays in reach.
+- When **Commit** is greyed out, the line beside it says what's missing.
+- In a picture conflict, **Keep this one** sits on each picture.
+- The command palette no longer lists commands that only share scattered letters with what you type.
 - The undo history takes far less disk space, at most 500 MB per repository.
 - A commit that would undo someone's earlier commit, even just a few lines of it, is held until you confirm it, and names what it undoes. Approving a proposal asks too.
 - When something changed your repo outside gitgud, the Undo button says so up front ("Can't undo: 84 commits since") instead of failing with an error. The op log shows where it happened and what you can still go back to.

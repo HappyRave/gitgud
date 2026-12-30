@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Failure } from "$lib/failure";
+import { jobCenter } from "$lib/jobs/center.svelte";
 import { prefs } from "$lib/prefs.svelte";
 import { mkOpened } from "$lib/test/fixtures";
 import { app, GIT, type Handlers, resetPageTestState, type StateParts } from "$lib/test/page";
@@ -97,6 +98,26 @@ describe("narrow windows (R14 Reflow)", () => {
       },
     };
   }
+
+  it.each([
+    [1280, 800, true],
+    [700, 800, true],
+    [500, 800, false],
+  ])("opens the jobs beside the inspector at %i × %i: %s", async (width, height, docked) => {
+    const { body, restore } = await openAt(width, height);
+    try {
+      jobCenter.toggle(true);
+      const drawer = await screen.findByRole("region", { name: "Jobs" });
+      expect(body.contains(drawer)).toBe(docked);
+      expect(body.classList.contains("docked")).toBe(docked);
+      jobCenter.toggle(false);
+      await vi.waitFor(() => expect(screen.queryByRole("region", { name: "Jobs" })).toBeNull());
+      expect(body).not.toHaveClass("docked");
+    } finally {
+      jobCenter.toggle(false);
+      restore();
+    }
+  });
 
   it("keeps three panes on a wide window, with no sidebar button", async () => {
     const { body, restore } = await openAt(1280, 800);

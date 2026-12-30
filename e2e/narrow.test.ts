@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { Locator } from "playwright-core";
 import { launchApp } from "./app.ts";
 import { TestRepo } from "./repo.ts";
 
@@ -45,4 +46,38 @@ test("the window reflows down to 340 × 240: drawer, stack, one pane at a time",
   await page.getByRole("tab", { name: "History" }).click();
   await page.getByText("first commit").click();
   await page.getByRole("tab", { name: "Details" }).waitFor();
+});
+
+test("at 853 × 533, text at 150 % in the default window, the bars, the commit box and the jobs keep their places", async (t) => {
+  const repo = new TestRepo();
+  t.after(() => repo.remove());
+  repo.write("a.txt", "a\n").commitAll("first commit");
+  repo.write("a.txt", "a changed\n");
+  repo.git("add", "a.txt");
+
+  const app = await launchApp({ GITGUD_OPEN: repo.path });
+  t.after(() => app.close());
+  const { page } = app;
+  await page.setViewportSize({ width: 853, height: 533 });
+  await page.getByRole("list", { name: "Staged" }).waitFor({ timeout: 10_000 });
+  await page.waitForTimeout(200);
+
+  const box = async (name: string, target: Locator) => {
+    const at = await target.boundingBox();
+    assert.ok(at, `${name} is drawn`);
+    return { left: at.x, top: at.y, right: at.x + at.width, bottom: at.y + at.height };
+  };
+  const inside = async (name: string, target: Locator) => {
+    const at = await box(name, target);
+    assert.ok(at.left >= 0 && at.right <= 853 && at.top >= 0 && at.bottom <= 533, `${name} leaves the window: ${JSON.stringify(at)}`);
+    return at;
+  };
+  const commit = page.getByRole("form", { name: "Commit" }).getByRole("button", { name: "Commit 1 file" });
+  const before = await inside("Commit", commit);
+  await inside("Redo", page.getByRole("button", { name: "Redo" }));
+
+  await page.keyboard.press("Control+j");
+  const drawer = await inside("the jobs", page.getByRole("region", { name: "Jobs" }));
+  assert.deepEqual(await inside("Commit", commit), before, "Commit stays put when the jobs open");
+  assert.ok(drawer.right <= before.left, "the jobs stop at the inspector");
 });

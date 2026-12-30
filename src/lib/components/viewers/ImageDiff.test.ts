@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/svelte";
+import { createRawSnippet } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import ImageDiff from "./ImageDiff.svelte";
 
@@ -46,6 +47,17 @@ describe("ImageDiff", () => {
     expect(screen.getByAltText("HEAD")).toHaveAttribute("src", BEFORE.url);
     expect(screen.getByText("2048 × 2048")).toBeInTheDocument();
     expect(screen.getByText("1024 × 512")).toBeInTheDocument();
+  });
+
+  it("keeps each side's action in every compare mode", async () => {
+    const action = createRawSnippet((which: () => "before" | "after") => ({ render: () => `<button>Keep ${which()}</button>` }));
+    render(ImageDiff, { before: BEFORE, after: AFTER, action });
+    await load(screen.getByAltText("HEAD"), 10, 10);
+    await load(screen.getByAltText("On disk"), 10, 10);
+    for (const mode of ["Side by side", "Swipe", "Onion"]) {
+      await fireEvent.click(screen.getByRole("radio", { name: mode }));
+      expect(screen.getAllByRole("button", { name: /^Keep / }).map((b) => b.textContent), mode).toEqual(["Keep before", "Keep after"]);
+    }
   });
 
   it("keeps the chosen mode and the version still shown when the other is replaced", async () => {

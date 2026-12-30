@@ -1,5 +1,6 @@
 import { prefs, setDensity, setTheme, toggleIgnoreWhitespace, toggleSplit } from "$lib/prefs.svelte";
 import { stepTextSize } from "$lib/textSize";
+import { openWhatsNew } from "$lib/updates/whatsNew.svelte";
 
 /** A line of the command palette: it runs, or asks for a branch first. */
 export interface PaletteCommand {
@@ -46,5 +47,6 @@ export function appCommands(app: PaletteAppActions): PaletteCommand[] {
     { id: "clone-repo", label: "Clone repository from URL…", group: "Library", git: "git clone", run: app.onclone },
     { id: "settings", label: "Open settings", group: "Application", hint: "Ctrl+,", run: app.onsettings },
     { id: "shortcuts", label: "Keyboard shortcuts", group: "Application", hint: "?", run: app.onshortcuts },
+    { id: "whats-new", label: "What's new in gitgud…", group: "Application", run: () => openWhatsNew() },
   ];
 }

@@ -56,7 +56,7 @@ describe("WorkingFileDiff", () => {
     const { onhunk } = setup({ side: "staged" });
     await screen.findByText("version 0");
 
-    expect(screen.getAllByRole("button", { name: /hunk/ }).map((b) => b.textContent)).toEqual(["Unstage hunkU"]);
+    expect(screen.getAllByRole("button", { name: /hunk/ }).map((b) => b.textContent)).toEqual(["Unstage hunk U"]);
     await fireEvent.click(screen.getByRole("button", { name: /^Unstage hunk/ }));
     expect(onhunk).toHaveBeenCalledWith("unstage", expect.objectContaining({ oldStart: 1 }));
   });

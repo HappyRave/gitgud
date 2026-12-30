@@ -248,7 +248,7 @@
                         {:else}
                           {#each hunkActions as action (action.label)}
                             <button class="xs" disabled={busy || !!action.off} title={action.off} aria-label="{action.label} {header(hunk)}" onclick={() => action.run(hunk)}
-                              ><span class="run">{action.label}{#if action.key && focused === h}<span class="k" aria-hidden="true"><GlyphText text={action.key} /></span>{/if}</span></button
+                              ><span class="run">{action.label}{#if action.key && focused === h}{" "}<span class="k" aria-hidden="true"><GlyphText text={action.key} /></span>{/if}</span></button
                             >
                           {/each}
                         {/if}

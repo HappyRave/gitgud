@@ -311,6 +311,15 @@ describe("Graph", () => {
     expect(await screen.findByText("Move camera, again")).toBeInTheDocument();
   });
 
+  it("shows no date on a plan's row that keeps its commit as it is", async () => {
+    mockCommands({});
+    const preview = () => Promise.resolve([row(0, { id: "", shortId: "", subject: "Add docs", after: "", time: 0 })]);
+    render(Graph, { repoId: 1, rowCount: 1, rows: preview, rowsVersion: 1 });
+    const ghost = (await screen.findByText("Add docs")).closest("li")!;
+    expect(ghost.querySelector(".date")).toHaveTextContent(/^$/);
+    expect(ghost.querySelector(".date")).not.toHaveAttribute("title");
+  });
+
   it("R, F, D and Shift+E on a selected commit ask for an edit; not on the working copy or an after row", async () => {
     serve(3, { 0: { wip: true, subject: "Uncommitted changes" } });
     const onedit = vi.fn();

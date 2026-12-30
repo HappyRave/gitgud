@@ -67,6 +67,12 @@
   let resultEl = $state<HTMLElement | null>(null);
   let editInput = $state<HTMLInputElement | null>(null);
 
+  /** Below this width the base moves into the property's line. */
+  const NARROW = 620;
+  let width = $state(0);
+  const narrow = $derived(width > 0 && width < NARROW);
+  const columns = $derived(narrow ? 4 : 5);
+
   $effect(() => {
     void revision;
     return table.load((err) => onfallbacktext(String(err)));
@@ -168,9 +174,11 @@
   <tr id="pm-{row.id}" class:clash={row.source === "clash"} class:active onclick={() => (table.currentId = row.id)}>
     <td class="prop">
       <div class="obj">{row.objectPath}{#if row.component}<span class="comp">{" › "}{row.component}</span>{/if}</div>
-      <div class="pname mono">{row.property}</div>
+      <div class="pname mono">{row.property}{#if narrow}{" "}<span class="was" title={row.base ?? "absent"}>· was {row.base ?? "absent"}</span>{/if}</div>
     </td>
-    <td><span class="v base" title={row.base ?? "absent"}>{row.base ?? "—"}</span></td>
+    {#if !narrow}
+      <td><span class="v base" title={row.base ?? "absent"}>{row.base ?? "—"}</span></td>
+    {/if}
     <td>{@render valueCell(row, "yours")}</td>
     <td>{@render valueCell(row, "theirs")}</td>
     <td class="res">
@@ -195,7 +203,7 @@
           <button type="button" class="sm" onmousedown={(e) => e.preventDefault()} onclick={() => table.commitEdit()}>Set</button>
         </span>
       {:else if result === null}
-        <span class="v need">pick 1 · 2{row.editable ? " · E" : ""}</span>
+        <span class="v need">{narrow ? "pick" : `pick 1 · 2${row.editable ? " · E" : ""}`}</span>
       {:else}
         <div class="made">
           <span class="v out" title={result}>{result}</span>
@@ -222,7 +230,7 @@
   </tr>
   {#if active && (row.kind === "order" || row.yoursDetail.length > 0 || row.theirsDetail.length > 0)}
     <tr class="detail">
-      <td colspan="5">
+      <td colspan={columns}>
         {#if row.kind === "order"}
           <p class="dh">Both of you added items here. Both are kept; which comes first?</p>
         {/if}
@@ -279,7 +287,7 @@
     <p class="note">Reading the three versions…</p>
   {:else}
     <div class="body" class:split={showResult}>
-      <div class="left">
+      <div class="left" class:narrow bind:clientWidth={width}>
         <div class="pills" role="group" aria-label="Show">
           {#each FILTERS as f (f.id)}
             {@const on = table.filter === f.id}
@@ -295,22 +303,22 @@
             <table class="tbl" aria-label="Changes">
               <thead>
                 <tr>
-                  <th>Object › Component › Property</th>
-                  <th>Base</th>
-                  <th class="col-yours">{yoursLabel} <span class="k">1</span></th>
-                  <th class="col-theirs">{theirsLabel} <span class="k">2</span></th>
+                  <th class="col-prop cut">{narrow ? "Property" : "Object › Component › Property"}</th>
+                  {#if !narrow}<th class="col-base">Base</th>{/if}
+                  <th class="col-yours cut" title={yoursLabel}>{narrow ? "Yours" : yoursLabel} <span class="k">1</span></th>
+                  <th class="col-theirs cut" title={theirsLabel}>{narrow ? "Theirs" : theirsLabel} <span class="k">2</span></th>
                   <th>Result <span class="k">E</span></th>
                 </tr>
               </thead>
               <tbody>
                 {#if clashes.length > 0}
-                  <tr class="grp-row"><td colspan="5">Clashes · {left} to pick</td></tr>
+                  <tr class="grp-row"><td colspan={columns}>Clashes · {left} to pick</td></tr>
                   {#each clashes as row (row.id)}
                     {@render tableRow(row)}
                   {/each}
                   {#if table.clashesHidden > 0}
                     <tr class="more">
-                      <td colspan="5">
+                      <td colspan={columns}>
                         {table.clashesHidden} more clashes
                         <button type="button" class="sm" onclick={() => table.showMoreClashes()}>Show more</button>
                       </td>
@@ -318,13 +326,13 @@
                   {/if}
                 {/if}
                 {#if oneSided.length > 0}
-                  <tr class="grp-row"><td colspan="5">Changed on one side · applied · {table.oneSidedCount}</td></tr>
+                  <tr class="grp-row"><td colspan={columns}>Changed on one side · applied · {table.oneSidedCount}</td></tr>
                   {#each oneSided as row (row.id)}
                     {@render tableRow(row)}
                   {/each}
                   {#if oneSided.length < table.oneSidedCount}
                     <tr class="more">
-                      <td colspan="5">
+                      <td colspan={columns}>
                         {table.oneSidedCount - oneSided.length} more
                         <button type="button" class="sm" onclick={() => table.showAll()}>Show all</button>
                       </td>
@@ -422,8 +430,22 @@
   }
   .tbl {
     width: 100%;
+    table-layout: fixed;
     border-collapse: collapse;
     font-size: 11.5px;
+  }
+  .col-prop {
+    width: 23%;
+  }
+  .col-base {
+    width: 14%;
+  }
+  .col-yours,
+  .col-theirs {
+    width: 21%;
+  }
+  .narrow .col-prop {
+    width: 35%;
   }
   .tbl th {
     position: sticky;
@@ -472,10 +494,15 @@
   .pname {
     color: var(--muted);
     font-size: 11px;
+    overflow-wrap: anywhere;
+  }
+  .was {
+    opacity: 0.8;
   }
   .v {
     display: inline-block;
-    max-width: 260px;
+    box-sizing: border-box;
+    max-width: calc(100% + 7px);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -556,18 +583,33 @@
   }
   .made .v {
     justify-self: start;
-    max-width: calc(100% + 7px);
   }
   .made .edit {
     grid-column: 3;
     justify-self: end;
   }
+  /* The picked value is boxed beside it, so the chip can go; E shows on the row you're on. */
+  .narrow .made {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .narrow .made .chip,
+  .narrow tr:not(.active, :hover) .edit,
+  .narrow .editrow button {
+    display: none;
+  }
+  .narrow .made .edit {
+    grid-column: 2;
+  }
+  .narrow .v.choice {
+    min-width: 0;
+    gap: 5px;
+  }
   span.chip {
     justify-self: start;
     display: inline-flex;
     align-items: center;
-    height: 12px;
-    font: 600 9.5px var(--mono);
+    height: 13px;
+    font: 600 10px var(--mono);
     padding: 0 5px;
     border-radius: 8px;
     margin-left: 4px;
@@ -593,12 +635,13 @@
     color: var(--muted);
   }
   .editrow {
-    display: inline-flex;
+    display: flex;
     align-items: center;
     gap: 6px;
   }
   .editrow input {
-    min-width: 90px;
+    flex: 1;
+    min-width: 0;
     height: 22px;
     font: 11px var(--mono);
   }

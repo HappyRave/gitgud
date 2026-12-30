@@ -1,23 +1,46 @@
-/** How well `needle` fits `text`: words found whole beat letters found in order; null when it doesn't fit. */
+const LETTER = /[\p{L}\p{N}]/u;
+
+/** Where `text`'s words start: after anything but a letter or digit, and at a capital after a small letter. */
+function startsWord(text: string, at: number): boolean {
+  const before = text[at - 1];
+  return !before || !LETTER.test(before) || (/\p{Ll}/u.test(before) && /\p{Lu}/u.test(text[at]));
+}
+
+/**
+ * How well `needle` fits `text`: words found whole beat letters found in order; null when it doesn't fit.
+ * Letters in order are the beginnings of words ("mb" is Merge Branch), never picked out of their middles.
+ */
 export function fuzzyScore(text: string, needle: string): number | null {
   const q = needle.trim().toLowerCase();
   if (!q) {
     return 0;
   }
-  const hay = text.toLowerCase();
-  const direct = hay.indexOf(q);
+  const direct = text.toLowerCase().indexOf(q);
   if (direct >= 0) {
     return direct === 0 ? 100 : 80 - direct * 0.1;
   }
-  let found = 0;
-  let score = 0;
-  for (let i = 0; i < hay.length && found < q.length; i++) {
-    if (hay[i] === q[found]) {
-      score += i === 0 || hay[i - 1] === " " ? 5 : 2;
-      found++;
+  /** The best score of the letters so far, by where the last one was found. */
+  let ends = new Map([[-1, 0]]);
+  for (const letter of q.replace(/\s+/g, "")) {
+    const next = new Map<number, number>();
+    let best: number | undefined;
+    for (let i = 0; i < text.length; i++) {
+      const running = ends.get(i - 1);
+      if (running !== undefined && (best === undefined || running > best)) {
+        best = running;
+      }
+      if (text[i].toLowerCase() !== letter) {
+        continue;
+      }
+      const start = startsWord(text, i);
+      const from = start ? best : running;
+      if (from !== undefined) {
+        next.set(i, from + (start ? 5 : 2));
+      }
     }
+    ends = next;
   }
-  return found === q.length ? score : null;
+  return ends.size ? Math.max(...ends.values()) : null;
 }
 
 /** The items that `score` finds a fit for, best first. */

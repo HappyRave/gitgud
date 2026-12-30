@@ -149,104 +149,106 @@
     onmove={(from, d) => setPaneSize("jobsHeight", clamp(from - d))}
     onreset={() => setPaneSize("jobsHeight", null)}
   />
-  <div class="list">
-    <header>
-      <b>Jobs</b>
-      <span class="count">{jobCenter.live.length} live</span>
-      <span class="sp"></span>
-      {#if endedCount}
-        <button class="bare link" onclick={() => jobCenter.dismiss()}>Clear finished</button>
-      {/if}
-    </header>
-    <div class="rows" role="list">
-      {#each jobCenter.jobs as j (j.id)}
-        <JobRow job={j} selected={j.id === jobCenter.selected} {now} onselect={() => (jobCenter.selected = j.id)} />
-      {:else}
-        <p class="empty">Nothing yet. Fetches, pulls, pushes, LFS downloads and every write show here.</p>
-      {/each}
-    </div>
-  </div>
-  <div class="detail">
-    {#if job}
+  <div class="panes">
+    <div class="list">
       <header>
-        <span class="head">
-          {#if job.root}<b>{repoName(job.root)}</b>{/if}
-          <span class="title">{job.title}</span>
-          <span class="state {job.state}">{job.state}</span>
-          {#if job.waiting}<span class="muted">· {job.waiting}</span>{/if}
-        </span>
-        <span class="seg" role="tablist">
-          <button role="tab" aria-selected={tab === "steps"} class="xs" class:on={tab === "steps"} onclick={() => (tab = "steps")}>Steps</button>
-          <button role="tab" aria-selected={tab === "files"} class="xs" class:on={tab === "files"} onclick={() => (tab = "files")}>
-            Files{shown?.files.length ? ` ${shown.files.length}` : ""}
-          </button>
-          <button role="tab" aria-selected={tab === "log"} class="xs" class:on={tab === "log"} onclick={() => (tab = "log")}>Log</button>
-        </span>
-        {#if shown?.log.length}
-          <button class="bare link copy" onclick={copyLog}>{copied === job.id ? "Copied" : "Copy log"}</button>
+        <b>Jobs</b>
+        <span class="count">{jobCenter.live.length} live</span>
+        <span class="sp"></span>
+        {#if endedCount}
+          <button class="bare link" onclick={() => jobCenter.dismiss()}>Clear finished</button>
         {/if}
-        {#if isLive(job) && job.cancellable}
-          <button class="bare link" disabled={cancelling === job.id} onclick={() => cancel(job.id)}>
-            {cancelling === job.id ? "Cancelling…" : "Cancel"}
-          </button>
-        {:else if !isLive(job)}
-          <button class="bare link" onclick={() => jobCenter.dismiss([job.id])}>Dismiss</button>
-        {/if}
-        <button class="ghost icon xs" aria-label="Close jobs" title="Close (Esc)" onclick={() => jobCenter.toggle(false)}>
-          <Icon name="close" />
-        </button>
       </header>
-      {#if job.state === "failed" && job.error}
-        <p class="err" role="alert">{jobLine(job)}</p>
-      {/if}
-      {#if actionError}
-        <p class="err" role="alert">{actionError}</p>
-      {/if}
-      <div class="body">
-        {#if !shown && tab !== "steps"}
-          <p class="empty" role={detailError ? "alert" : undefined}>{detailError ?? "Loading…"}</p>
-        {:else if tab === "steps"}
-          {#if job.steps.length}
-            <ol class="steps">
-              {#each job.steps as step (step.name)}
-                <li class={step.state}>
-                  <span class="dot"></span>
-                  <span>{step.name}</span>
-                  <span class="ms">{step.ms !== null ? duration(step.ms) : step.state === "running" ? "…" : ""}</span>
-                </li>
-              {/each}
-            </ol>
-          {:else}
-            <p class="empty">One step: {job.title}.</p>
+      <div class="rows" role="list">
+        {#each jobCenter.jobs as j (j.id)}
+          <JobRow job={j} selected={j.id === jobCenter.selected} {now} onselect={() => (jobCenter.selected = j.id)} />
+        {:else}
+          <p class="empty">Nothing yet. Fetches, pulls, pushes, LFS downloads and every write show here.</p>
+        {/each}
+      </div>
+    </div>
+    <div class="detail">
+      {#if job}
+        <header>
+          <span class="head">
+            {#if job.root}<b>{repoName(job.root)}</b>{/if}
+            <span class="title">{job.title}</span>
+            <span class="state {job.state}">{job.state}</span>
+            {#if job.waiting}<span class="muted">· {job.waiting}</span>{/if}
+          </span>
+          <span class="seg" role="tablist">
+            <button role="tab" aria-selected={tab === "steps"} class="xs" class:on={tab === "steps"} onclick={() => (tab = "steps")}>Steps</button>
+            <button role="tab" aria-selected={tab === "files"} class="xs" class:on={tab === "files"} onclick={() => (tab = "files")}>
+              Files{shown?.files.length ? ` ${shown.files.length}` : ""}
+            </button>
+            <button role="tab" aria-selected={tab === "log"} class="xs" class:on={tab === "log"} onclick={() => (tab = "log")}>Log</button>
+          </span>
+          {#if shown?.log.length}
+            <button class="bare link copy" onclick={copyLog}>{copied === job.id ? "Copied" : "Copy log"}</button>
           {/if}
-        {:else if tab === "files"}
-          {#if shown?.files.length}
-            <div class="files">
-              {#each shown.files as f (f.path)}
-                <span class="path" title={f.path}>{f.path}</span>
-                <span class="meter"><i style:width="{f.total ? Math.round((f.done / f.total) * 100) : 0}%"></i></span>
-                <span class="size">{f.total ? formatBytes(f.total) : ""}</span>
+          {#if isLive(job) && job.cancellable}
+            <button class="bare link" disabled={cancelling === job.id} onclick={() => cancel(job.id)}>
+              {cancelling === job.id ? "Cancelling…" : "Cancel"}
+            </button>
+          {:else if !isLive(job)}
+            <button class="bare link" onclick={() => jobCenter.dismiss([job.id])}>Dismiss</button>
+          {/if}
+          <button class="ghost icon xs" aria-label="Close jobs" title="Close (Esc)" onclick={() => jobCenter.toggle(false)}>
+            <Icon name="close" />
+          </button>
+        </header>
+        {#if job.state === "failed" && job.error}
+          <p class="err" role="alert">{jobLine(job)}</p>
+        {/if}
+        {#if actionError}
+          <p class="err" role="alert">{actionError}</p>
+        {/if}
+        <div class="body">
+          {#if !shown && tab !== "steps"}
+            <p class="empty" role={detailError ? "alert" : undefined}>{detailError ?? "Loading…"}</p>
+          {:else if tab === "steps"}
+            {#if job.steps.length}
+              <ol class="steps">
+                {#each job.steps as step (step.name)}
+                  <li class={step.state}>
+                    <span class="dot"></span>
+                    <span>{step.name}</span>
+                    <span class="ms">{step.ms !== null ? duration(step.ms) : step.state === "running" ? "…" : ""}</span>
+                  </li>
+                {/each}
+              </ol>
+            {:else}
+              <p class="empty">One step: {job.title}.</p>
+            {/if}
+          {:else if tab === "files"}
+            {#if shown?.files.length}
+              <div class="files">
+                {#each shown.files as f (f.path)}
+                  <span class="path" title={f.path}>{f.path}</span>
+                  <span class="meter"><i style:width="{f.total ? Math.round((f.done / f.total) * 100) : 0}%"></i></span>
+                  <span class="size">{f.total ? formatBytes(f.total) : ""}</span>
+                {/each}
+              </div>
+            {:else}
+              <p class="empty">No files counted for this job.</p>
+            {/if}
+          {:else}
+            <div class="log" bind:this={logEl} onscroll={onLogScroll}>
+              {#if shown?.logDropped}
+                <div class="dropped">… {plural(shown.logDropped, "earlier line")}</div>
+              {/if}
+              {#each shown?.log ?? [] as line, i (i)}
+                <div class="ln {line.kind}"><span class="at">{time(line.at)}</span><span>{line.kind === "command" ? "$ " : ""}{line.text}</span></div>
+              {:else}
+                <p class="empty">No output yet.</p>
               {/each}
             </div>
-          {:else}
-            <p class="empty">No files counted for this job.</p>
           {/if}
-        {:else}
-          <div class="log" bind:this={logEl} onscroll={onLogScroll}>
-            {#if shown?.logDropped}
-              <div class="dropped">… {plural(shown.logDropped, "earlier line")}</div>
-            {/if}
-            {#each shown?.log ?? [] as line, i (i)}
-              <div class="ln {line.kind}"><span class="at">{time(line.at)}</span><span>{line.kind === "command" ? "$ " : ""}{line.text}</span></div>
-            {:else}
-              <p class="empty">No output yet.</p>
-            {/each}
-          </div>
-        {/if}
-      </div>
-    {:else}
-      <p class="empty">Select a job.</p>
-    {/if}
+        </div>
+      {:else}
+        <p class="empty">Select a job.</p>
+      {/if}
+    </div>
   </div>
 </section>
 
@@ -254,12 +256,16 @@
   .drawer {
     position: relative;
     flex: none;
-    display: grid;
-    grid-template-columns: minmax(240px, 34%) minmax(0, 1fr);
+    container-type: inline-size;
     border-top: 1px solid var(--line);
     background: var(--panel);
     min-height: 0;
     font-size: 12px;
+  }
+  .panes {
+    height: 100%;
+    display: grid;
+    grid-template-columns: minmax(min(240px, 40%), 34%) minmax(0, 1fr);
   }
   .drawer :global(.jobs-split) {
     position: absolute;
@@ -277,6 +283,34 @@
   }
   .list {
     border-right: 1px solid var(--line);
+  }
+  /* Beside the inspector in a narrow window: the list goes over the job. */
+  @container (max-width: 400px) {
+    .panes {
+      grid-template: minmax(0, 2fr) minmax(0, 3fr) / minmax(0, 1fr);
+    }
+    .list {
+      border-right: 0;
+      border-bottom: 1px solid var(--line);
+    }
+  }
+  .detail {
+    container-type: inline-size;
+  }
+  /* The job's name on a line of its own, over the tabs. */
+  @container (max-width: 460px) {
+    .detail > header {
+      flex-wrap: wrap;
+      gap: 3px 8px;
+      height: auto;
+      padding-block: 4px;
+    }
+    .detail .head {
+      flex-basis: 100%;
+    }
+    .detail .seg {
+      margin-right: auto;
+    }
   }
   .link {
     color: inherit;

@@ -11,6 +11,8 @@
     onpop,
     ondrop,
     onclose,
+    foldDiff = false,
+    suspended = false,
   }: {
     repoId: number;
     index: number;
@@ -19,6 +21,8 @@
     onpop: () => void;
     ondrop: () => void;
     onclose: () => void;
+    foldDiff?: boolean;
+    suspended?: boolean;
   } = $props();
 </script>
 
@@ -48,6 +52,8 @@
     filesLabel="Stashed files"
     {onclose}
     {card}
+    {foldDiff}
+    {suspended}
   />
 {/key}
 

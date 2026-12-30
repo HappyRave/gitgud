@@ -388,8 +388,7 @@ describe("WorkingCopy layout", () => {
 
     expect(screen.getByText("No file selected")).toBeInTheDocument();
     expect(screen.getByText("Pick a file to see its diff.")).toBeInTheDocument();
-    expect(screen.getByText(/files · Space stage/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Stash…" })).toBeInTheDocument();
+    expect(screen.getByText(/^Space stage · A stage all/)).toBeInTheDocument();
   });
 
   it("puts notices in the lane, most urgent first, the rest behind +N", async () => {
@@ -400,6 +399,7 @@ describe("WorkingCopy layout", () => {
 
     expect(screen.getByRole("status")).toHaveTextContent("Missing .meta file for Assets/A.cs");
     expect(screen.queryByText(/also changed on/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "1 more notice" })).toHaveTextContent("+1 more");
     await fireEvent.click(screen.getByRole("button", { name: "1 more notice" }));
     expect(within(screen.getByRole("group", { name: "More notices" })).getByText("1 of your files also changed on origin/main")).toBeInTheDocument();
   });
@@ -473,7 +473,7 @@ describe("WorkingCopy layout", () => {
       expect(screen.getByText("main is up to date with origin/main.")).toBeInTheDocument();
       expect(screen.getByText('Last action: Commit "Tune foam" · Ctrl+Z undoes it')).toBeInTheDocument();
       expect(screen.queryByText("No file selected")).not.toBeInTheDocument();
-      expect(screen.queryByText(/files · Space stage/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/Space stage/)).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /Push|Pull|Amend/ })).not.toBeInTheDocument();
     });
 

@@ -316,7 +316,7 @@
     border-radius: 3px;
     border: 1px solid var(--line);
     background: var(--bg);
-    font: 9.5px var(--mono);
+    font: 10px var(--mono);
     color: var(--muted);
     cursor: default;
   }

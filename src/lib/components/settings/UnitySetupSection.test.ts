@@ -35,6 +35,14 @@ describe("UnitySetupSection", () => {
     expect(calls).toEqual([{ cmd: "unity_repo_setup", args: { id: 3, apply: { writeGitignore: true, writeGitattributes: false } } }]);
   });
 
+  it.each([
+    [["*.unity"], "Missing 1 standard rule"],
+    [["*.unity", "*.prefab"], "Missing 2 standard rules"],
+  ])("counts the missing .gitattributes rules: %j", (gitattributesMissing, text) => {
+    render(UnitySetupSection, { repoId: 3, setup: { ...READY, gitattributesMissing }, onerror: vi.fn() });
+    expect(screen.getByText(text)).toBeInTheDocument();
+  });
+
   it("reports a fix that failed and leaves it on offer", async () => {
     mockCommands({
       unity_repo_setup: () => {

@@ -460,7 +460,7 @@
   }
   .grp.sub {
     height: 20px;
-    font-size: 9.5px;
+    font-size: 10px;
     background: none;
     border-block: 0;
   }
@@ -504,7 +504,7 @@
     white-space: nowrap;
   }
   li {
-    padding-right: 6px;
+    padding-right: 10px;
   }
   li.selected,
   li:has(.current) {

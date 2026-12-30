@@ -65,11 +65,11 @@
     flex: none;
     display: inline-grid;
     place-items: center;
-    min-width: 18px;
-    height: 18px;
+    min-width: 19px;
+    height: 19px;
     padding: 0 3px;
-    border-radius: 9px;
-    font: 700 8.5px var(--mono);
+    border-radius: 10px;
+    font: 700 10px var(--mono);
     color: var(--on-person);
   }
 </style>

@@ -181,7 +181,7 @@
     {:else}
       <span class="ab">Shows progress, and you can cancel</span>
       <span class="sp"></span>
-      <button type="button" onclick={oncancel}>Cancel</button>
+      <button type="button" onclick={oncancel}><span class="run">Cancel <span class="k">Esc</span></span></button>
       <button type="submit" class="pri" disabled={!valid}><span class="run">Clone <span class="k"><Icon name="kEnter" /></span></span></button>
     {/if}
   {/snippet}

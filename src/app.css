@@ -684,7 +684,7 @@ button.pri > .ripple {
 }
 
 .badge {
-  font: 600 9.5px var(--mono);
+  font: 600 10px var(--mono);
   padding: 0 4px;
   border-radius: 3px;
   background: var(--hover);
@@ -798,10 +798,11 @@ button.pri > .ripple {
 
 :where(.headsup) {
   position: absolute;
-  right: calc(var(--insp-w) + 19px);
+  right: 12px;
   bottom: 12px;
   z-index: var(--z-toast);
-  width: min(440px, calc(100% - var(--insp-w) - 40px));
+  width: min(440px, calc(100% - 24px));
+  container-type: inline-size;
   display: grid;
   gap: 6px;
   padding: 10px 12px;
@@ -816,6 +817,11 @@ button.pri > .ripple {
 :where(.headsup p) {
   margin: 0;
   color: var(--muted);
+}
+@container (max-width: 300px) {
+  .headsup p {
+    display: none;
+  }
 }
 :where(.headsup .acts) {
   display: flex;

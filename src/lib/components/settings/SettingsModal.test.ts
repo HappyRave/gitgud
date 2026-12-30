@@ -231,7 +231,7 @@ describe("SettingsModal", () => {
     for (const name of ["Looking for git", "Reading SSH setup", "Reading remotes", "Measuring caches"]) {
       expect(await screen.findByLabelText(name)).toHaveAttribute("aria-busy", "true");
     }
-    expect(screen.getByRole("region", { name: "Unity Project Setup" })).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("region", { name: "Unity Setup" })).toHaveAttribute("aria-busy", "true");
     expect(screen.getByRole("button", { name: "Unity Setup" })).toBeInTheDocument();
 
     release();

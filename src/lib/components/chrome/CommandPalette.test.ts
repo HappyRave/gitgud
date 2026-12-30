@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
+import { closeWhatsNew, whatsNew } from "$lib/updates/whatsNew.svelte";
 import CommandPalette from "./CommandPalette.svelte";
 
 const mkRepo = () => ({
@@ -131,5 +132,26 @@ describe("CommandPalette", () => {
 
     const checkoutOption = screen.getByRole("option", { name: /Checkout branch/ });
     expect(checkoutOption).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("finds What's new, and nothing for a word no command has", async () => {
+    render(CommandPalette, {
+      repo: mkRepo(),
+      onopenrepo: vi.fn(),
+      onscanfolder: vi.fn(),
+      onclone: vi.fn(),
+      onquickswitch: vi.fn(),
+      onshortcuts: vi.fn(),
+      onsettings: vi.fn(),
+      onclose: vi.fn(),
+    });
+    const input = screen.getByLabelText("Filter commands");
+    await fireEvent.input(input, { target: { value: "camera" } });
+    expect(screen.queryAllByRole("option")).toHaveLength(0);
+
+    await fireEvent.input(input, { target: { value: "what's new" } });
+    await fireEvent.keyDown(input, { key: "Enter" });
+    expect(whatsNew).toMatchObject({ open: true, shown: true });
+    closeWhatsNew();
   });
 });

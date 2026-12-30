@@ -113,7 +113,7 @@ describe("start page: merge", () => {
       }),
     );
     const pick = await screen.findByRole("region", { name: "Pick a side for t.png" });
-    expect(await within(pick).findByText("4.0 KB")).toBeInTheDocument();
+    expect(await within(pick).findAllByRole("button", { name: /Keep this one/ })).toHaveLength(2);
     await fireEvent.keyDown(window, { key: "2" });
 
     await vi.waitFor(() =>

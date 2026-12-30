@@ -232,8 +232,15 @@
     color: var(--warn-ink);
     border-color: transparent;
   }
+  /* Gives way before the repo and the branch: a name a fraction of a pixel short already shows "…". */
   .undo {
+    flex-shrink: 100000000;
     max-width: 380px;
+  }
+  @container (width > 819px) {
+    .undo {
+      min-width: 92px;
+    }
   }
   .undo .run {
     min-width: 0;

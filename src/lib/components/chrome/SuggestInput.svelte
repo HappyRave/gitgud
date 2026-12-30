@@ -97,14 +97,18 @@
 
 <style>
   .suggest {
-    position: relative;
     display: grid;
+    anchor-name: --suggest;
+    anchor-scope: --suggest;
   }
+  /* Fixed, so a dialog's scrolling body doesn't cut it. */
   .menu {
-    position: absolute;
-    top: calc(100% + 4px);
-    left: 0;
-    right: 0;
+    position: fixed;
+    position-anchor: --suggest;
+    position-try-fallbacks: flip-block;
+    top: calc(anchor(bottom) + 4px);
+    left: anchor(left);
+    right: anchor(right);
     z-index: var(--z-expanded);
     max-height: 220px;
     overflow-y: auto;

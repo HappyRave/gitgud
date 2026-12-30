@@ -8,7 +8,7 @@
 </script>
 
 <script lang="ts">
-  import { onDestroy, untrack } from "svelte";
+  import { onDestroy, type Snippet, untrack } from "svelte";
   import { LFS_AUTO_FETCH_MAX_BYTES, type BinarySide } from "$lib/api";
   import { FLAT_MODES, type FlatMode, overlay, type Size } from "$lib/viewers/compare";
   import type { Channel } from "$lib/viewers/heatmap";
@@ -31,6 +31,7 @@
     beforeMeta = null,
     afterMeta = null,
     onfetch,
+    action,
   }: {
     before: ImageSide;
     after: ImageSide;
@@ -38,6 +39,8 @@
     beforeMeta?: BinarySide | null;
     afterMeta?: BinarySide | null;
     onfetch?: FetchLfs;
+    /** What can be done with a side, at the end of its caption in every mode. */
+    action?: Snippet<["before" | "after"]>;
   } = $props();
 
   const filterUid = `imgch-${++nextFilterUid}`;
@@ -359,13 +362,19 @@
 
   <div class="box" class:full={expanded}>
     <section class="imgdiff" aria-label="Image diff">
+      {#if action && mode !== "side"}
+        <div class="side">
+          <span class="caption"><span>{before.label}</span><span class="act">{@render action("before")}</span></span>
+          <span class="caption"><span>{after.label}</span><span class="act">{@render action("after")}</span></span>
+        </div>
+      {/if}
       {#if mode === "side"}
         <div class="side">
           {#each [{ which: "before" as const, side: before, meta: beforeMeta }, { which: "after" as const, side: after, meta: afterMeta }] as item (item.which)}
             {@const loadState = loaded[item.side.url]}
             {@const gated = isGated(item.meta)}
             <figure>
-              <figcaption>
+              <figcaption class="caption">
                 <span>{item.side.label}</span>
                 {#if item.meta?.lfs}
                   <span class="badge lfs">LFS</span>
@@ -373,6 +382,7 @@
                     {item.meta.hydrated === false ? "Not downloaded" : "Downloaded"}
                   </span>
                 {/if}
+                {#if action}<span class="act">{@render action(item.which)}</span>{/if}
               </figcaption>
               <!-- svelte-ignore a11y_no_static_element_interactions -->
               <div
@@ -546,12 +556,15 @@
     gap: 4px;
     min-width: 0;
   }
-  figcaption {
+  .caption {
     display: flex;
     align-items: center;
     gap: 5px;
     flex-wrap: wrap;
     font: 600 11.5px var(--body);
+  }
+  .act {
+    margin-left: auto;
   }
   .frame,
   .stack {

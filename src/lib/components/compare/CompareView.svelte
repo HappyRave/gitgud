@@ -335,7 +335,7 @@
                   class="sm"
                   disabled={busy}
                   title="Make the working copy's {path} what it is in {takeFrom}, staged (Ctrl+Z undoes it)"
-                  onclick={() => ontake(points.c.b, takeFrom, path)}>Take B's version</button
+                  onclick={() => ontake(points.c.b, takeFrom, path)}>Take B's</button
                 >
               {/if}
             {/snippet}
@@ -390,7 +390,7 @@
     color: var(--warn-ink);
   }
   .k {
-    font: 600 9.5px var(--mono);
+    font: 600 10px var(--mono);
     border: 1px solid var(--line);
     border-radius: 3px;
     padding: 0 3px;
@@ -492,10 +492,10 @@
   .ab {
     display: inline-grid;
     place-items: center;
-    width: 13px;
-    height: 13px;
+    width: 15px;
+    height: 15px;
     border-radius: 3px;
-    font: 800 8px var(--mono);
+    font: 800 10px var(--mono);
   }
   .ab.a {
     background: var(--yours);
@@ -507,7 +507,23 @@
   }
   .files h3 {
     flex: none;
-    margin-block-start: 0;
+    margin: 0;
+  }
+  .viewer {
+    container-type: inline-size;
+  }
+  /* The file's name on a line of its own, over its buttons. */
+  @container (max-width: 480px) {
+    .viewer > :global(.fbar) {
+      flex-wrap: wrap;
+      padding-block: 4px;
+    }
+    .viewer > :global(.fbar > .file) {
+      flex: 1 0 100%;
+    }
+    .viewer > :global(.fbar > .r) {
+      margin-left: 0;
+    }
   }
   .filtered {
     color: var(--l0);

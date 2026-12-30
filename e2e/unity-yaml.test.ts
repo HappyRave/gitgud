@@ -60,11 +60,11 @@ test("unity repo setup, structural prefab diff, and a prefab conflict merged by 
   await page.getByLabel("Filter objects or properties").fill("EnemyAI");
   await udiff.getByText("speed", { exact: true }).waitFor(WAIT);
 
-  // Settings -> Unity Project Setup fixes missing .gitignore / .gitattributes rules.
+  // Settings -> Unity Setup fixes missing .gitignore / .gitattributes rules.
   await page.keyboard.press("Control+,");
   const settings = page.getByRole("dialog", { name: "Settings" });
   await settings.waitFor(WAIT);
-  const setupSec = settings.getByRole("region", { name: "Unity Project Setup" });
+  const setupSec = settings.getByRole("region", { name: "Unity Setup" });
   await setupSec.waitFor(WAIT);
   await setupSec.getByRole("button", { name: "Fix Unity .gitignore / .gitattributes" }).click();
   await setupSec.getByText("Standard Unity ignores present").waitFor(WAIT);

@@ -2,8 +2,9 @@ import { prefs } from "$lib/prefs.svelte";
 
 /** The splitters' thickness (`Splitter.svelte`). */
 export const SPLIT_PX = 5;
-const CHANGES_PX = 200;
-const STAGED_PX = 120;
+const CHANGES_PX = 144;
+const STAGED_PX = 88;
+const COMMIT_LISTS_PX = 325;
 const COMMIT_PX = 124;
 const MIN_COMMIT_PX = 88;
 export const MIN_LIST_PX = 60;
@@ -18,7 +19,7 @@ export function clampCommit(h: number, inspector: number): number {
 }
 
 /** The commit view's card and file list, sized on their own (Max, 2026-12-02). */
-export const commitListsHeight = () => prefs.panes.commitListsHeight ?? CHANGES_PX + SPLIT_PX + STAGED_PX;
+export const commitListsHeight = () => prefs.panes.commitListsHeight ?? COMMIT_LISTS_PX;
 
 /** A list pane's height after a drag, leaving `rest` pixels of the inspector to everything else. */
 export function clampList(h: number, inspector: number, rest: number): number {

@@ -51,8 +51,7 @@
             onclick={() => onselect(c.path)}
           >
             <span class="st" class:ok={c.resolved}>{#if c.resolved}<Icon name="check" />{:else}U{/if}</span>
-            <span class="n">{fileName(c.path)}</span>
-            <span class="in">{c.path.split("/").at(-2)}</span>
+            <span class="names"><span class="n cut">{fileName(c.path)}</span><span class="in cut">{c.path.split("/").at(-2)}</span></span>
             {#if c.resolved}
               <span class="r ok">{c.how ?? "resolved"}</span>
             {/if}
@@ -104,15 +103,22 @@
   .st.ok {
     color: var(--add-ink);
   }
+  /* One line high: a folder that doesn't fit beside its file wraps out of sight. */
+  .names {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 6px;
+    height: 24px;
+    line-height: 24px;
+    overflow: hidden;
+  }
   .n,
   .in {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    min-width: 0;
+    max-width: 100%;
   }
-  /* The folder gives way first. */
   .in {
-    flex: 0 1000000 auto;
     color: var(--muted);
   }
   .done .n {

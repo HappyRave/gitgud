@@ -14,6 +14,8 @@
     onblame,
     onclose,
     findQuery = null,
+    foldDiff = false,
+    suspended = false,
   }: {
     repoId: number;
     commit: string;
@@ -27,6 +29,8 @@
     onhistory?: (path: string) => void;
     onblame?: (path: string, rev: string) => void;
     onclose: () => void;
+    foldDiff?: boolean;
+    suspended?: boolean;
   } = $props();
 
   let fullBody = $state(false);
@@ -55,12 +59,6 @@
   </dl>
 {/snippet}
 
-{#snippet commitActions(detail: CommitDetail)}
-  {#each actions?.(detail) ?? [] as item (item.label)}
-    <button type="button" disabled={item.disabled || !!item.why} title={item.why ?? item.hint} onclick={item.run}>{item.label}</button>
-  {/each}
-{/snippet}
-
 {#key commit}
   <RevisionDetail
     {repoId}
@@ -83,7 +81,9 @@
     {onclose}
     {findQuery}
     {card}
-    actions={actions ? commitActions : undefined}
+    {actions}
+    {foldDiff}
+    {suspended}
   />
 {/key}
 

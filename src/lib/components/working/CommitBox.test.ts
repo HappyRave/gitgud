@@ -38,6 +38,14 @@ describe("CommitBox", () => {
     expect(button()).toBeDisabled();
   });
 
+  it("says what the commit still needs", async () => {
+    setup({ staged: 2 });
+    expect(screen.getByText("Write a summary to commit 2 files")).toBeInTheDocument();
+    await fireEvent.input(box(), { target: { value: "msg" } });
+    expect(screen.getByText("2 files staged")).toBeInTheDocument();
+    expect(screen.queryByText(/Write a summary/)).not.toBeInTheDocument();
+  });
+
   it("ignores a whitespace-only message", async () => {
     setup({ staged: 1 });
     await fireEvent.input(box(), { target: { value: "  \n " } });

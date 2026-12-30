@@ -134,7 +134,7 @@ describe("FilePreview", () => {
   it("opens a .meta change in its asset's viewer with a note", async () => {
     mockCommands({});
     render(FilePreview, { repoId: 1, path: "Art/Boat.fbx.meta", before: HEAD, after: DISK });
-    expect(screen.getByRole("note")).toHaveTextContent("Import settings changed in Boat.fbx.meta");
+    expect(screen.getByRole("note")).toHaveTextContent(/^Import settings changed · each side uses its own$/);
     expect(await screen.findByTestId("stub")).toHaveAttribute("data-path", "Art/Boat.fbx");
   });
 });

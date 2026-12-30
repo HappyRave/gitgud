@@ -116,7 +116,9 @@
       ? `Amending last commit${staged > 0 ? ` + ${staged} file${staged === 1 ? "" : "s"}` : ""}`
       : staged === 0
         ? "Stage files to commit them"
-        : `${staged} file${staged === 1 ? "" : "s"} staged${branch ? ` · on ${branch}` : ""}`,
+        : message.trim() === ""
+          ? `Write a summary to commit ${staged} file${staged === 1 ? "" : "s"}`
+          : `${staged} file${staged === 1 ? "" : "s"} staged${branch ? ` · on ${branch}` : ""}`,
   );
   const buttonLabel = $derived(
     amend
@@ -452,7 +454,7 @@
     height: var(--commit-h);
     max-height: 50%;
     display: grid;
-    grid-template-rows: minmax(0, 1fr) auto;
+    grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
     gap: 6px;
     padding: 8px 10px;
     border-top: 1px solid var(--line);

@@ -477,14 +477,17 @@
         <SwipeDivider value={split} onchange={(v) => (split = v)} host={() => viewport} margin={0.03} />
       {/if}
       {#if !single}
-        {@const overlayGhost = mode === "onion" || mode === "merged"}
-        <span class="lbl on-picture" class:ghost={overlayGhost} style:left="8px">{overlayGhost ? `ghost: ${before?.label}` : before?.label}</span>
-        <span
-          class="lbl on-picture"
-          style:left={mode === "side" ? "calc(50% + 8px)" : overlayGhost ? "8px" : undefined}
-          style:right={mode === "swipe" ? "8px" : undefined}
-          style:top={overlayGhost ? "32px" : undefined}>{after.label}</span
-        >
+        {#if mode === "onion" || mode === "merged"}
+          <div class="lbl both">
+            <span class="on-picture cut ghost">ghost: {before?.label}</span>
+            <span class="on-picture cut">{after.label}</span>
+          </div>
+        {:else}
+          <span class="lbl on-picture" style:left="8px">{before?.label}</span>
+          <span class="lbl on-picture" style:left={mode === "side" ? "calc(50% + 8px)" : undefined} style:right={mode === "swipe" ? "8px" : undefined}
+            >{after.label}</span
+          >
+        {/if}
       {:else}
         <span class="lbl on-picture" style:left="8px">{after.label}</span>
       {/if}
@@ -569,7 +572,14 @@
     position: absolute;
     top: 8px;
   }
-  .lbl.ghost {
+  .lbl.both {
+    left: 8px;
+    right: 8px;
+    display: flex;
+    gap: 6px;
+    pointer-events: none;
+  }
+  .ghost {
     background: var(--l1);
     color: var(--on-l1);
   }

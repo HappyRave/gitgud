@@ -3,6 +3,31 @@
 Verdicts from the lab rounds (`docs/lab/index.html`), newest first. Each entry: date, Max's words in
 quotes, what came with it, and what isn't applied yet. Feeds the decision log in `docs/spec.md`.
 
+## UI review, third pass (2026-12-30)
+
+Round: `docs/lab/ui-review-3.html`. Brief (Max): "Pull up all screenshots or renderings of the
+application and review them from any issues of readability, UX, UI, things appearing under things".
+Verdict (Max, 2026-12-30): "Go with your picks", "I build all 9 picks and 21 fixes; your slot heights
+stay placeholders".
+
+- **Decided (Claude's picks):** U24 A (merge by property: the columns share the width, Base joins the
+  name in a narrow pane), U25 A (in a short window a commit's diff opens over its list, Esc comes back),
+  U26 B (the jobs drawer stops at the inspector), U27 A (smaller Staged and Changes slots, so the diff
+  is bigger), U28 A (the line beside Commit says what's missing), U29 A (each side's button sits on its
+  picture), U30 A (Undo's text gives way before the repo's and branch's names), U31 A (four key hints
+  that fit, one Stash button), U32 A (nothing under 10 px).
+- **Decided (Claude's answers to the open questions, same verdict):** the drawer stops at the inspector
+  in every window; 10 px is the floor everywhere; gitgud is held to 853 × 533 (150 % text in the default
+  window), with an e2e test; the README's and the website's pictures are retaken after the fixes.
+- **Placeholder:** U27's heights, 88 px for Staged and 144 px for Changes. Not Max's numbers yet.
+- **Not chosen:** U24 B (Result pinned), U25 B (the card folds), U26 A (the diff folds away), U27 B (a
+  bigger default window), U28 B (a live button), U29 B (slim cards), U30 B (Undo without its text),
+  U31 B (keycaps and "?"), U32 B (plain dots).
+- **Built:** the 9 redesigns and the format fixes F41–F61.
+- **Claude's calls, built:** with less than 400 px for the jobs drawer, its list goes over the selected
+  job. A window that shows one pane at a time or stacks them, a merge and Compare keep the drawer across
+  the whole width: they have no inspector beside it. A picture with no preview keeps the cards of U29.
+
 ## R25 · Undo after outside changes (2026-12-28)
 
 Round: `docs/lab/undo.html`. Brief (Max): "when I'm using it, I often get 'Repo modified outside

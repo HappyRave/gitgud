@@ -187,6 +187,8 @@
   /** A stopped merge, rebase step or cherry-pick: the conflict view replaces graph and inspector. */
   const conflicted = $derived(conflicts.view);
   const planning = $derived(edits.planning);
+  /** The inspector stands beside the history, so the jobs open beside it too, not under both. */
+  const docksJobs = $derived(!!opened && !!status && !conflicted && !nav.comparing && (layout === "full" || layout === "drawer"));
   /** The job whose failure the banner tells. */
   const failedJob = $derived(jobCenter.get(session.error?.job ?? null));
   const tabSuspended = $derived(!active || suspended || nav.dialogOpen);
@@ -340,6 +342,14 @@
     {/if}
   {/snippet}
 
+  {#snippet jobs()}
+    {#if active && jobCenter.open}
+      <PaneGuard what="The jobs" class="jobs-broken">
+        <JobsDrawer />
+      </PaneGuard>
+    {/if}
+  {/snippet}
+
   {#if opened && status}
     <RepoBanners />
     {#if layout === "switch" && !conflicted && !nav.comparing}
@@ -354,6 +364,7 @@
       class="body"
       bind:this={bodyEl}
       class:merging={!!conflicted || !!nav.comparing}
+      class:docked={docksJobs && jobCenter.open}
       class:drawered={layout !== "full"}
       class:side-open={nav.sideOpen}
       data-layout={layout}
@@ -486,6 +497,9 @@
           />
         </aside>
       {/if}
+      {#if docksJobs}
+        {@render jobs()}
+      {/if}
       {#if !conflicted && !nav.comparing}
         <RepoHeadsUp />
       {/if}
@@ -529,10 +543,8 @@
     </div>
   {/if}
 
-  {#if active && jobCenter.open}
-    <PaneGuard what="The jobs" class="jobs-broken">
-      <JobsDrawer />
-    </PaneGuard>
+  {#if !docksJobs}
+    {@render jobs()}
   {/if}
   <StatusStrip
     {repoId}
@@ -573,7 +585,29 @@
   .body.merging {
     grid-template-columns: minmax(150px, var(--side-w)) 5px minmax(260px, 1fr);
   }
-  .app > :global(.jobs-broken) {
+  /* The jobs open under the sidebar and the history: the inspector keeps its height, and Commit its place. */
+  .body.docked {
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+  .body.docked > :global(:is(.drawer, .jobs-broken)) {
+    grid-area: 2 / 1 / auto / span 3;
+  }
+  .body.docked > :global(.insp-split) {
+    grid-area: 1 / 4 / span 2;
+  }
+  .body.docked > .inspector {
+    grid-area: 1 / 5 / span 2;
+  }
+  .body.docked[data-layout="drawer"] > :global(:is(.drawer, .jobs-broken)) {
+    grid-column-end: auto;
+  }
+  .body.docked[data-layout="drawer"] > :global(.insp-split) {
+    grid-column-start: 2;
+  }
+  .body.docked[data-layout="drawer"] > .inspector {
+    grid-column-start: 3;
+  }
+  .app :global(.jobs-broken) {
     flex: none;
     border-top: 1px solid var(--line);
   }
@@ -616,6 +650,12 @@
   .body[data-layout="switch"][data-shown="history"] > .inspector,
   .body[data-layout="switch"][data-shown="inspector"] > .center {
     display: none;
+  }
+  .body[data-layout="full"] > :global(.headsup) {
+    grid-area: 1 / 3 / 2 / 4;
+  }
+  .body[data-layout="drawer"] > :global(.headsup) {
+    grid-area: 1 / 1 / 2 / 2;
   }
   .body:not([data-layout="full"]) > :global(.headsup) {
     top: 12px;

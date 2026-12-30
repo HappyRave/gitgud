@@ -433,10 +433,7 @@
   {/if}
   <StatusLane {notices}>
     {#if !clean}
-      <span class="keys"
-        ><Icon name="kUpDown" /> files · Space stage / unstage · A stage all · Shift+<Icon name="kBackspace" /> discard · C message</span
-      >
-      <button class="stashbtn xxs" disabled={busy} onclick={nav.openStash}>Stash…</button>
+      <span class="keys">Space stage · A stage all · Shift+<Icon name="kBackspace" /> discard · C message</span>
     {/if}
   </StatusLane>
   <CommitBox
@@ -547,9 +544,6 @@
   }
   .fold.open > .diffbox {
     min-height: 0;
-  }
-  .stashbtn {
-    flex: none;
   }
   /* Ultrawide (R1, decided): lists, lane and commit box | diff. */
   @media (min-width: 2400px) {
