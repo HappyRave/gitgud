@@ -1,8 +1,8 @@
 name: E2E
 
 # The tests that drive the real window over WebView2, so Windows only, and what the Rust tests
-# cover. Too slow for every push: nightly on dev, or by hand. GitHub reads the schedule from the
-# default branch (main) only.
+# cover. Too slow for every push: nightly on dev when it has something new, or by hand. A night that
+# passes starts a Dev build. GitHub reads the schedule from the default branch (main) only.
 on:
   schedule:
     - cron: '23 1 * * *'
@@ -11,6 +11,10 @@ on:
       ref:
         description: Branch, tag or commit to test
         default: dev
+      dev-build:
+        description: Start a Dev build if it passes, as the nightly does (dev only)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -20,7 +24,44 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      statuses: read
+    outputs:
+      sha: ${{ steps.changes.outputs.sha }}
+      code: ${{ steps.changes.outputs.code }}
+      run: ${{ steps.changes.outputs.run }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || 'dev' }}
+          fetch-depth: 0
+
+      # A Dev build's own commit only adds its notes, so the one before it is what counts.
+      - name: Look for something new to test
+        id: changes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          code=$(git log -1 --first-parent --invert-grep --grep='^Dev build ' --format=%H)
+          tested=$(gh api "repos/$GITHUB_REPOSITORY/commits/$code/statuses" --jq 'map(select(.context == "E2E")) | length')
+          run=true
+          if [ "$GITHUB_EVENT_NAME" = schedule ] && [ "$tested" -gt 0 ]; then
+            run=false
+            echo "$code was tested already." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          {
+            echo "sha=$(git rev-parse HEAD)"
+            echo "code=$code"
+            echo "run=$run"
+          } >> "$GITHUB_OUTPUT"
+
   e2e:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
     runs-on: windows-latest
     timeout-minutes: 90
 
@@ -28,7 +69,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.ref || 'dev' }}
+          ref: ${{ needs.changes.outputs.sha }}
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v6
@@ -72,6 +113,8 @@ jobs:
 
   # Nightly too: an instrumented build shares nothing with CI's.
   rust-coverage:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
     runs-on: windows-latest
     timeout-minutes: 90
 
@@ -79,7 +122,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.ref || 'dev' }}
+          ref: ${{ needs.changes.outputs.sha }}
 
       - name: Setup Rust
         run: |
@@ -106,3 +149,48 @@ jobs:
         env:
           NEXTEST_PROFILE: ci
         run: cargo llvm-cov nextest --workspace --summary-only --fail-under-lines 85
+
+  # The status `changes` looks for: passed or failed, the same code isn't tested again at night.
+  record:
+    needs: [changes, e2e, rust-coverage]
+    if: ${{ !cancelled() && needs.changes.outputs.run == 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      statuses: write
+    steps:
+      - name: Put the result on the commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CODE: ${{ needs.changes.outputs.code }}
+          STATE: ${{ needs.e2e.result == 'success' && needs.rust-coverage.result == 'success' && 'success' || 'failure' }}
+        run: >-
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$CODE" --silent
+          -f state="$STATE" -f context=E2E -f description="E2E and Rust coverage"
+          -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+
+  dev-build:
+    needs: [changes, e2e, rust-coverage]
+    if: github.event_name == 'schedule' || inputs.dev-build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - name: Checkout dev
+        uses: actions/checkout@v7
+        with:
+          ref: dev
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Commit the notes and start the Dev build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          node scripts/release/devBuild.ts --remote --nightly --sha ${{ needs.changes.outputs.sha }}
