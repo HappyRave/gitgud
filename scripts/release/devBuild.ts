@@ -22,6 +22,14 @@ export function draftNotes(items: readonly string[], headline: string): string {
   return `${headline ? `${headline}\n\n` : ""}${list}\n`;
 }
 
+/** Why the nightly has no dev build to make from `head`, `null` when it has one. */
+export function nightlySkips(head: string, tested: string, items: readonly string[]): string | null {
+  if (head !== tested) {
+    return `dev moved on to ${head} while ${tested} was tested`;
+  }
+  return items.length ? null : "nothing new since the last dev build";
+}
+
 function since(): string | null {
   const reachable = (v: string) => tryOut("git", ["merge-base", "--is-ancestor", `v${v}`, "HEAD"]) !== null;
   const pick = newest([...devTags(), ...releaseTags()].filter(reachable));
@@ -59,20 +67,34 @@ async function main() {
   const { flags, values } = args();
   const local = flags.has("local");
   const remote = flags.has("remote");
+  const nightly = flags.has("nightly");
   const dryRun = flags.has("dry-run");
   if (local === remote) {
     fail("say where to build: pnpm dev-build --local, or pnpm dev-build --remote (add --dry-run to only check)");
   }
+  if (nightly && (local || !values.has("sha"))) {
+    fail("a nightly needs --remote and --sha <the commit tested>");
+  }
   preflight();
+  const from = since();
+  const items = draftItems(out("git", ["log", "--reverse", "--format=%s", ...(from ? [`${from}..HEAD`] : ["-20"])]).split("\n"));
+  if (nightly) {
+    const skipped = nightlySkips(out("git", ["rev-parse", "HEAD"]), values.get("sha") ?? "", items);
+    if (skipped) {
+      console.log(`No dev build tonight: ${skipped}.`);
+      return;
+    }
+  }
   const version = devVersion(fileVersion(), releaseTags(), commitCount() + 1);
   console.log(`Dev build ${version} (${local ? "local" : "remote"})`);
 
   if (!existsSync(NEXT)) {
-    const from = since();
-    const subjects = out("git", ["log", "--reverse", "--format=%s", ...(from ? [`${from}..HEAD`] : ["-20"])]).split("\n");
     mkdirSync(DEV_DIR, { recursive: true });
-    writeFileSync(NEXT, draftNotes(draftItems(subjects), values.get("notes") ?? ""));
-    fail(`drafted ${NEXT} from the commits since ${from ?? "the start"}. Read it, edit it, run again.`);
+    writeFileSync(NEXT, draftNotes(items, values.get("notes") ?? ""));
+    // Nobody is there to read a nightly's.
+    if (!nightly) {
+      fail(`drafted ${NEXT} from the commits since ${from ?? "the start"}. Read it, edit it, run again.`);
+    }
   }
   const body = frontMatter(readFileSync(NEXT, "utf8")).body;
   if (!summaryOf(body) && itemsOf(body).length === 0) {

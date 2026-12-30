@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { absoluteImages, frontMatter, imagePaths, parseAll, parseEntry, withFrontMatter } from "./changelog.ts";
-import { draftItems, draftNotes } from "./devBuild.ts";
+import { draftItems, draftNotes, nightlySkips } from "./devBuild.ts";
 import { popupNotes, releaseBody } from "./notes.ts";
 import { devChannelTakes, manifest, prunable } from "./publish.ts";
 import { bumpVersion, notesProblems, VERSION_FILES } from "./release.ts";
@@ -133,6 +133,14 @@ describe("notes", () => {
     const items = draftItems(["Fix the chip", "Dev build 0.9.2-dev.40", "Release v0.9.1", "Merge branch 'main' into dev", ""]);
     expect(items).toEqual(["Fix the chip"]);
     expect(draftNotes(items, "Try the chip")).toBe("Try the chip\n\n- Fix the chip\n");
+  });
+});
+
+describe("nightly", () => {
+  it("builds only the commit that was tested, and only with something new in it", () => {
+    expect(nightlySkips("aaa", "aaa", ["Fix the chip"])).toBeNull();
+    expect(nightlySkips("aaa", "aaa", [])).toMatch(/nothing new/);
+    expect(nightlySkips("bbb", "aaa", ["Fix the chip"])).toMatch(/moved on to bbb while aaa/);
   });
 });
 

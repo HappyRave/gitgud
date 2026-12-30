@@ -116,6 +116,12 @@ default, req. 3):
    fixed prerelease `channel-dev` (`releases/download/channel-dev/latest.json`); prunes old dev
    releases (req. 17); triggers the Pages build.
 
+**Nightly**: at 01:23 UTC `e2e.yml` tests `dev`, unless its newest commit (a Dev build's notes aside)
+carries the `E2E` status of an earlier run, passed or failed. When E2E and the Rust coverage pass, it
+runs `pnpm dev-build --remote --nightly --sha <the commit tested>`: the same Dev build, with the notes
+left as drafted unless `next.md` is committed. No build if `dev` moved on during the tests or has
+nothing new since the last dev build. By hand: `gh workflow run e2e.yml -f dev-build=true`.
+
 ### Release
 
 1. `pnpm release -Version 0.10.0` on `dev`: preflight; checks `docs/changelog/next.md` (summary
