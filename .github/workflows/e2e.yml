@@ -35,7 +35,7 @@ jobs:
       run: ${{ steps.changes.outputs.run }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ inputs.ref || 'dev' }}
           fetch-depth: 0
@@ -67,17 +67,17 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ needs.changes.outputs.sha }}
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v6
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with:
           version: 12
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
           cache: pnpm
@@ -86,7 +86,7 @@ jobs:
         run: rustup toolchain install --no-self-update
 
       - name: Cache Rust build
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: e2e
           cache-on-failure: true
@@ -100,12 +100,16 @@ jobs:
         continue-on-error: true
         run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
 
+      # The runner has no NSIS, and the installer test compiles gitgud's hooks with it.
+      - name: Install NSIS
+        run: choco install nsis --version=3.11.0 --yes --no-progress
+
       - name: Build and run E2E tests
         run: pnpm e2e
 
       - name: Upload screenshots
         if: failure()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: e2e-out
           path: e2e/out
@@ -120,7 +124,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ needs.changes.outputs.sha }}
 
@@ -130,13 +134,13 @@ jobs:
           rustup component add llvm-tools
 
       - name: Cache Rust build
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: coverage
           cache-on-failure: true
 
       - name: Install nextest and cargo-llvm-cov
-        uses: taiki-e/install-action@v2
+        uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2
         with:
           tool: nextest,cargo-llvm-cov
 
@@ -170,27 +174,28 @@ jobs:
 
   dev-build:
     needs: [changes, e2e, rust-coverage]
-    if: github.event_name == 'schedule' || inputs.dev-build
+    if: github.event_name == 'schedule' || (inputs.dev-build && (inputs.ref == 'dev' || inputs.ref == ''))
     runs-on: ubuntu-latest
     permissions:
       contents: write
       actions: write
     steps:
       - name: Checkout dev
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: dev
           fetch-depth: 0
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
 
       - name: Commit the notes and start the Dev build
         env:
           GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.changes.outputs.sha }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          node scripts/release/devBuild.ts --remote --nightly --sha ${{ needs.changes.outputs.sha }}
+          node scripts/release/devBuild.ts --remote --nightly --sha "$SHA"
