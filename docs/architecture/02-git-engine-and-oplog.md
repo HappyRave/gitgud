@@ -12,7 +12,8 @@
 - **Git binary resolution (`git.rs`, `git_choice.rs`):** Supports `Auto` (system `git` >= `2.45.2`, else bundled MinGit), `System`, `Embedded`, and `Custom`. `git::locate_cached()` caches `(GitChoice, GitInfo)` so repeated fallback checks avoid spawning `git --version`.
 - **Locale & errors (`cli.rs`, `failure.rs`):** Every `git` invocation sets `LC_MESSAGES=C` and `LANGUAGE=C` so `failure.rs` classifies Git errors reliably into typed `Failure` variants (`kind`). The frontend (`src/lib/errors.ts`) switches on `kind`, never message text.
 - **Argument & path safety:** Paths pass via `--pathspec-from-file=-` on stdin with `--literal-pathspecs` and NUL termination. Option-bearing refs use `--end-of-options` / `--`.
-- **Bulk staging (`prewarm.rs`):** Staging >= 100 non-LFS paths (`<= 32 MiB`) streams their git-converted blobs into one pack via `git fast-import --quiet` before `git add`, avoiding thousands of Windows loose-object file creates. Workers share one `repo.cached_index()` instead of re-parsing `.git/index` per thread.
+- **Bulk staging (`prewarm.rs`):** Staging >= 100 non-LFS paths (`<= 4 MiB`) streams their git-converted blobs into one pack via `git fast-import --quiet` before `git add`, avoiding thousands of Windows loose-object file creates. Workers share one `repo.cached_index()` instead of re-parsing `.git/index` per thread. Snapshots of many files get the same head start (`prewarm::head_start`).
+- **Index comparisons (`index_diff.rs`):** One merge-walk over two sorted indexes finds the paths staged differently, for the op log and for a status patched after a write (`Repo::restaged_since`).
 
 ## Caching & Bounded Reads
 

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/svelte";
+import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ClipCurves, CurveKey } from "$lib/api";
 import { prefs, setViewerChoice, viewerChoice } from "$lib/prefs.svelte";
@@ -47,7 +47,7 @@ describe("CurveViewer", () => {
 
     await fireEvent.click(screen.getByRole("checkbox", { name: /Rotation\.x/ }));
     expect(screen.getByLabelText("Curves").querySelectorAll("path.after")).toHaveLength(3);
-    expect(screen.getByRole("radio", { name: "3D" })).toBeDisabled();
+    await waitFor(() => expect(screen.getByRole("radio", { name: "3D" })).toBeDisabled());
   });
 
   it("says why the earlier version can't load instead of showing the clip as new", async () => {
@@ -61,7 +61,7 @@ describe("CurveViewer", () => {
     mockCommands({ clip_curves: () => clip, asset_users: () => ["Prefabs/Skiff.prefab", "Prefabs/Tug.prefab"] });
     render(CurveViewer, { repoId: 1, path: "Anims/Bob.anim", before: HEAD, after: DISK });
     await fireEvent.click(await screen.findByRole("radio", { name: "3D" }));
-    expect(screen.getByTestId("stub")).toHaveAttribute("data-path", "Prefabs/Skiff.prefab");
+    expect(await screen.findByTestId("stub")).toHaveAttribute("data-path", "Prefabs/Skiff.prefab");
     expect(viewerChoice("Other.anim", "curves", CURVE_MODES)).toBe("3d");
     await fireEvent.change(screen.getByLabelText("Prefab that plays this clip"), { target: { value: "Prefabs/Tug.prefab" } });
     expect(screen.getByTestId("stub")).toHaveAttribute("data-path", "Prefabs/Tug.prefab");
@@ -82,6 +82,7 @@ describe("CurveViewer", () => {
     };
     mockCommands({ clip_curves: () => removedClip, asset_users: () => [] });
     render(CurveViewer, { repoId: 1, path: "Anims/Gone.anim", before: HEAD, after: DISK });
+    await waitFor(() => expect(screen.getByRole("radio", { name: "3D" })).toBeDisabled());
     const plot = await screen.findByLabelText("Curves");
     expect(plot.querySelectorAll("path.before")).toHaveLength(1);
     expect(plot.querySelectorAll("path.after")).toHaveLength(0);

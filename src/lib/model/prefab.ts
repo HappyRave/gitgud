@@ -37,7 +37,7 @@ import type { Step } from "./progress";
 import { type LoadTexture, MISSING_COLOR, materialFrom } from "./materials";
 import { meshFileKind } from "./source";
 import { unityFileId } from "./unityId";
-import { framingCamera } from "./runtime";
+import { framingCamera } from "./framing";
 
 export interface PrefabContext {
   modelUrl: (path: string) => string;

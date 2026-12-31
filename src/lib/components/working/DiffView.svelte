@@ -3,11 +3,12 @@
   import { hunkHeader, type DiffLine, type FileDiff, type Hunk, type LineSelect } from "$lib/api";
   import type { FetchLfs } from "$lib/lfs/fetch.svelte";
   import { detectLanguage, highlightLine, mergeInline, type StyledSegment } from "$lib/diff/highlight";
-  import { pairHunkLines, type InlineSpan } from "$lib/diff/intraline";
+  import { counterpart, pairHunkLines, type InlineSpan } from "$lib/diff/intraline";
   import { blockOfHunk, diffRows } from "$lib/diff/rows";
   import { blocks, DrawnBlocks } from "$lib/drawnBlocks.svelte";
   import ImageDiff, { type ImageSide } from "$lib/components/viewers/ImageDiff.svelte";
   import GlyphText from "$lib/components/chrome/GlyphText.svelte";
+  import LongText, { LONG_TEXT } from "$lib/components/chrome/LongText.svelte";
   import LfsBinaryCard from "$lib/components/lfs/LfsBinaryCard.svelte";
 
   export interface LineAction {
@@ -182,10 +183,13 @@
   }
 </script>
 
-{#snippet text(line: DiffLine, inline: InlineSpan[] | undefined)}{#each styledText(line.text, inline) as seg, si (si)}<span
-      class="tok-{seg.kind}"
-      class:chg={seg.changed}>{seg.text}</span
-    >{/each}{/snippet}
+{#snippet text(line: DiffLine, h: number, index: number)}{#if line.text.length > LONG_TEXT}<LongText
+      text={line.text}
+      other={counterpart(diff.hunks[h].lines, index)}
+    />{:else}{#each styledText(line.text, pairsOf(h).get(index)) as seg, si (si)}<span
+        class="tok-{seg.kind}"
+        class:chg={seg.changed}>{seg.text}</span
+      >{/each}{/if}{/snippet}
 
 {#snippet half(h: number, line: DiffLine | null, index: number | null, num: number | null | undefined)}
   {@const selectable = lineActions.length > 0 && line !== null && line.kind !== "context"}
@@ -201,7 +205,7 @@
     tabindex={selectable ? 0 : undefined}
     onclick={click}
     onkeydown={selectable ? (e) => onLineKey(h, index!, line!, e) : undefined}
-    >{#if line}{@render text(line, index !== null ? pairsOf(h).get(index) : undefined)}{/if}</td
+    >{#if line && index !== null}{@render text(line, h, index)}{/if}</td
   >
 {/snippet}
 
@@ -277,7 +281,7 @@
                 >
                   <td class="num">{line.old ?? ""}</td>
                   <td class="num">{line.new ?? ""}</td>
-                  <td class="text"><span class="sign">{SIGN[line.kind]}</span>{@render text(line, pairsOf(h).get(i))}</td>
+                  <td class="text"><span class="sign">{SIGN[line.kind]}</span>{@render text(line, h, i)}</td>
                 </tr>
               {/if}
             {/each}

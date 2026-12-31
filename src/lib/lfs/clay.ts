@@ -5,7 +5,7 @@ import { imageUrl, protocolUrl } from "$lib/images";
 import type { ShadingKit } from "$lib/model/materials";
 import { assemblePrefab } from "$lib/model/prefab";
 import { modelUrl, refUrl } from "$lib/model/source";
-import { FOV, framingCamera } from "$lib/model/runtime";
+import { FOV, framingCamera } from "$lib/model/framing";
 import { raceAbort } from "$lib/model/shared";
 
 /** A card picture's size in CSS pixels; drawn at twice that. */

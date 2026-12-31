@@ -11,7 +11,7 @@
   import { setShaderBase, setViewerChoice, shaderBase, viewerChoice } from "$lib/prefs.svelte";
   import { fileName, plural } from "$lib/text";
   import { diffMaterial, type MaterialShape, materialPill, SHAPE_LABEL, SHAPES } from "$lib/viewers/material";
-  import { whileFresh } from "$lib/whileFresh";
+  import { whileFreshAfter } from "$lib/whileFresh";
   import LfsBinaryCard from "$lib/components/lfs/LfsBinaryCard.svelte";
   import LoadingBar from "$lib/components/chrome/LoadingBar.svelte";
   import Seg from "$lib/components/chrome/Seg.svelte";
@@ -29,7 +29,8 @@
   }: ViewerProps = $props();
 
   const pair = new VersionPair<MaterialView>((side) => materialView(repoId, side.path ?? path, toVersion(side.at)));
-  let users = $state<string[]>([]);
+  /** Null while the search for them runs. */
+  let users = $state<string[] | null>(null);
   let user = $state<string | null>(null);
   let usersError = $state<string | null>(null);
   let shape = $state<MaterialShape>(untrack(() => viewerChoice(path, "shape", SHAPES)));
@@ -38,17 +39,22 @@
   $effect(() => {
     void versionKey(repoId, path, bust, before, after);
     return untrack(() => {
-      users = [];
+      users = null;
       usersError = null;
       showAll = false;
       void pair.load(before, after);
-      return whileFresh(
-        materialUsers(repoId, after.path ?? path, toVersion(after.at)),
+      // A search through the whole repo: not for a file only passed over, unless its mesh shows first.
+      return whileFreshAfter(
+        shape === "mesh" ? 0 : 200,
+        () => materialUsers(repoId, after.path ?? path, toVersion(after.at)),
         (u) => {
           users = u;
-          user = u[0] ?? null;
+          user = user && u.includes(user) ? user : (u[0] ?? null);
         },
-        (e) => (usersError = `Couldn't search for usages: ${e}`),
+        (e) => {
+          users = [];
+          usersError = `Couldn't search for usages: ${e}`;
+        },
       );
     });
   });
@@ -99,13 +105,9 @@
   <Seg
     label="Preview shape"
     options={SHAPES.map((value) => {
-      const unused = value === "mesh" && users.length === 0;
-      return {
-        value,
-        label: SHAPE_LABEL[value],
-        disabled: unused,
-        title: unused ? (usersError ?? "No prefab or model in the repo uses this material") : undefined,
-      };
+      const off = value === "mesh" && !user;
+      const why = users ? "No prefab or model in the repo uses this material" : "Searching for what uses this material…";
+      return { value, label: SHAPE_LABEL[value], disabled: off, title: off ? (usersError ?? why) : undefined };
     })}
     value={shown}
     onpick={pick}
@@ -123,7 +125,7 @@
       </select></label
     >
   {/if}
-  {#if shown === "mesh" && users.length > 1}
+  {#if shown === "mesh" && users && users.length > 1}
     <select class="users" aria-label="Mesh that uses this material" bind:value={user}>
       {#each users as u (u)}<option value={u}>{fileName(u)}</option>{/each}
     </select>

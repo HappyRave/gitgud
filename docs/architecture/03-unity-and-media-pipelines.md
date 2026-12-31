@@ -48,7 +48,7 @@ flowchart LR
 ### Asset Info & Model Extraction
 
 - `asset_info::unity_asset_info` (moved from `gitgud-media`) streams the first `64 KiB` to detect binary assets without loading multi-hundred-MB `TerrainData` blobs, counts `GameObject` documents across chunk boundaries, and reads the first object's class ID.
-- `model/terrain.rs` hashes terrain assets with `xxhash_rust::xxh64`. `model/guids.rs::read_meta_guid_head` stops after 32 lines or `guid:` on work-tree `.meta` files. `model/users.rs` uses case-insensitive pathspecs (`:(icase)`).
+- `model/terrain.rs` hashes terrain assets with `xxhash_rust::xxh64`. `model/guids.rs` takes work-tree GUIDs from `GuidIndex` and opens only the `.meta` files it lacks, where `read_meta_guid_head` stops after 32 lines or `guid:`. `model/users.rs` uses case-insensitive pathspecs (`:(icase)`).
 
 ### Partial LFS (`partial_lfs/`)
 

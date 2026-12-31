@@ -69,16 +69,19 @@ export function describePicks(picks: Iterable<Pick>): string {
 
 /**
  * How much of an unchanged run to show around conflicts: `context` lines next
- * to each conflict, the middle folded when it would hide more than 2 lines.
+ * to each conflict, the middle folded when it would hide more than 2 lines. `opened`
+ * lines of the middle show too, from its top.
  */
 export function foldSame(
   count: number,
   conflictBefore: boolean,
   conflictAfter: boolean,
+  opened = 0,
   context = 3,
 ): { head: number; hidden: number; tail: number } {
-  const head = conflictBefore ? Math.min(context, count) : 0;
-  const tail = conflictAfter ? Math.min(context, count - head) : 0;
+  const near = conflictBefore ? Math.min(context, count) : 0;
+  const tail = conflictAfter ? Math.min(context, count - near) : 0;
+  const head = Math.min(near + opened, count - tail);
   const hidden = count - head - tail;
   if (hidden <= 2) {
     return { head: count, hidden: 0, tail: 0 };

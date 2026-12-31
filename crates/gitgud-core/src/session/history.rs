@@ -2,12 +2,14 @@ use std::sync::Arc;
 
 use serde::Serialize;
 
+use super::write::Touched;
 use super::{Opened, Session, lock};
 use crate::blame::{BlameLine, FileCommit};
+use crate::cli::GitCli;
 use crate::graph::Row;
 use crate::history::{Action, HistoryPlan, PlanPrediction, Step};
 use crate::oplog::{
-    KEEP_ENTRIES, KEEP_SECONDS, OpEntry, OpLog, OpLogStats, label_amend, label_commit,
+    KEEP_ENTRIES, KEEP_SECONDS, OpEntry, OpLog, OpLogStats, Stepped, label_amend, label_commit,
 };
 use crate::ops::{CommitOptions, ResetMode};
 use crate::reflog::ReflogEntry;
@@ -268,15 +270,7 @@ impl Session {
     /// # Errors
     /// See [`OpLog::undo`].
     pub fn undo(&self, id: u32) -> Result<Reverted, Error> {
-        let (action, proposal_id) = self.exclusive(id, "Undo", |open, git| {
-            OpLog::for_repo(&open.repo).undo_detailed(&open.repo, git)
-        })?;
-        self.clear_drafts(id);
-        Ok(Reverted {
-            opened: self.refresh(id)?,
-            action,
-            proposal_id,
-        })
+        self.step(id, "Undo", OpLog::undo_detailed)
     }
 
     /// Redoes the oldest undone action.
@@ -284,14 +278,29 @@ impl Session {
     /// # Errors
     /// See [`OpLog::redo`].
     pub fn redo(&self, id: u32) -> Result<Reverted, Error> {
-        let (action, proposal_id) = self.exclusive(id, "Redo", |open, git| {
-            OpLog::for_repo(&open.repo).redo_detailed(&open.repo, git)
+        self.step(id, "Redo", OpLog::redo_detailed)
+    }
+
+    fn step(
+        &self,
+        id: u32,
+        title: &str,
+        step: impl FnOnce(&OpLog, &Repo, &GitCli) -> Result<Stepped, Error>,
+    ) -> Result<Reverted, Error> {
+        let stepped = self.exclusive_job(id, title, false, |open, git| {
+            let stepped = step(&OpLog::for_repo(&open.repo), &open.repo, git)?;
+            let touched = if stepped.files {
+                Touched::Unknown
+            } else {
+                Touched::Index { restored: true }
+            };
+            Ok((stepped, touched))
         })?;
         self.clear_drafts(id);
         Ok(Reverted {
             opened: self.refresh(id)?,
-            action,
-            proposal_id,
+            action: stepped.action,
+            proposal_id: stepped.proposal_id,
         })
     }
 
@@ -311,7 +320,7 @@ impl Session {
         } else {
             label_commit(message)
         };
-        self.write(id, &action, |repo, git| {
+        self.write_index(id, &action, |repo, git| {
             if !options.undo_commits {
                 let undone = repo.commits_undone(git, options.amend)?;
                 if !undone.is_empty() {

@@ -2,6 +2,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
@@ -47,6 +48,8 @@ pub struct GuidIndex {
     metas: HashMap<String, MetaStamp>,
     /// How many `.meta` files the last update had to read.
     pub reread: usize,
+    /// Whether it follows a link, behind which no file event tells what moved.
+    linked: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -69,9 +72,13 @@ impl GuidIndex {
     pub fn update(project_root: &Path, previous: Option<&GuidIndex>) -> Self {
         let mut metas = HashMap::new();
         let mut reread = 0;
+        let linked = AtomicBool::new(false);
         for folder in ["Assets", "Packages"] {
             let dir = project_root.join(folder);
             if dir.is_dir() {
+                if fs::symlink_metadata(&dir).is_ok_and(|m| m.is_symlink()) {
+                    linked.store(true, Ordering::Relaxed);
+                }
                 let mut ancestors = Vec::new();
                 if let Ok(c) = fs::canonicalize(&dir) {
                     ancestors.push(c);
@@ -81,6 +88,7 @@ impl GuidIndex {
                     &dir,
                     previous.map(|p| &p.metas),
                     &ancestors,
+                    &linked,
                     &mut metas,
                     &mut reread,
                 );
@@ -103,6 +111,7 @@ impl GuidIndex {
             guid_to_path,
             metas,
             reread,
+            linked: linked.into_inner(),
         }
     }
 
@@ -178,6 +187,7 @@ impl GuidIndex {
             guid_to_path: HashMap::new(),
             metas,
             reread: 0,
+            linked: false,
         })
     }
 
@@ -187,6 +197,12 @@ impl GuidIndex {
         self.guid_to_path
             .get(&guid.to_ascii_lowercase())
             .map(String::as_str)
+    }
+
+    /// The GUID in the `.meta` file at project-relative `meta`, when the index read one there.
+    #[must_use]
+    pub fn guid_in(&self, meta: &str) -> Option<&str> {
+        self.metas.get(meta)?.guid.as_deref()
     }
 
     /// Resolves a 32-hex GUID to its asset file stem or script name (e.g. `PlayerController.cs`).
@@ -214,6 +230,7 @@ fn walk_metas(
     dir: &Path,
     previous: Option<&HashMap<String, MetaStamp>>,
     ancestors: &[PathBuf],
+    linked: &AtomicBool,
     out: &mut HashMap<String, MetaStamp>,
     reread: &mut usize,
 ) {
@@ -235,6 +252,7 @@ fn walk_metas(
         if kind.is_dir() || (kind.is_symlink() && path.is_dir()) {
             // Only a link needs the disk to tell where it leads.
             let real = if kind.is_symlink() {
+                linked.store(true, Ordering::Relaxed);
                 fs::canonicalize(&path).ok()
             } else {
                 ancestors.last().map(|a| a.join(entry.file_name()))
@@ -281,7 +299,7 @@ fn walk_metas(
         .map(|(d, next)| {
             let mut out = HashMap::new();
             let mut reread = 0;
-            walk_metas(root, d, previous, next, &mut out, &mut reread);
+            walk_metas(root, d, previous, next, linked, &mut out, &mut reread);
             (out, reread)
         })
         .collect();
@@ -350,6 +368,15 @@ pub fn clear_guid_index(repo: &Repo) -> Result<(), Error> {
 pub fn forget_guid_index(repo: &Repo) {
     if let Some(slot) = repo.caches.peek::<GuidIndexCache>() {
         lock(&slot).stale = true;
+    }
+}
+
+/// As [`forget_guid_index`], for a refresh that saw no `.meta` file move: only an index that
+/// follows links can be out of date then.
+pub fn forget_linked_guid_index(repo: &Repo) {
+    if let Some(slot) = repo.caches.peek::<GuidIndexCache>() {
+        let mut cached = lock(&slot);
+        cached.stale |= cached.index.as_ref().is_some_and(|i| i.linked);
     }
 }
 
@@ -594,6 +621,32 @@ mod tests {
         assert_eq!(now.resolve_guid(c), Some("Assets/a.png"));
         assert_eq!(now.resolve_guid(b), Some("Assets/New/b.png"));
         assert_eq!(now.resolve_guid(d), None);
+    }
+
+    #[test]
+    fn an_index_behind_a_link_is_read_again_without_a_file_event() {
+        let (repo, shared) = (
+            crate::testing::TestRepo::init(),
+            crate::testing::TestRepo::init(),
+        );
+        repo.write(
+            "ProjectSettings/ProjectVersion.txt",
+            "m_EditorVersion: 6000.0.1f1\n",
+        )
+        .write("Assets/plain.txt", "x");
+        let r = crate::repo::open(repo.path()).unwrap();
+        let plain = repo_guid_index(&r);
+        forget_linked_guid_index(&r);
+        assert!(Arc::ptr_eq(&plain, &repo_guid_index(&r)), "no link");
+
+        crate::testing::link_dir(&repo.path().join("Assets/Shared"), shared.path());
+        forget_guid_index(&r);
+        repo_guid_index(&r);
+        let a = "aaaa0000000000000000000000000001";
+        shared.write("a.png.meta", &format!("guid: {a}\n"));
+        forget_linked_guid_index(&r);
+        let now = repo_guid_index(&r);
+        assert_eq!(now.resolve_guid(a), Some("Assets/Shared/a.png"));
     }
 
     #[test]

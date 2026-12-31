@@ -20,7 +20,7 @@ mod write;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, RwLock};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, RwLock};
 use std::time::Instant;
 
 use serde::Serialize;
@@ -35,7 +35,7 @@ use crate::paths::folder_key;
 use crate::repo::{self, Error, Repo, Status};
 use crate::repo_state::RepoState;
 use crate::sync::lock;
-use crate::watch::RepoWatcher;
+use crate::watch::{RepoWatcher, WatchDirty};
 
 use keeper::Shown;
 use slot::RepoSlot;
@@ -194,13 +194,17 @@ impl Session {
             None => (repo.is_dirty()?, None),
         };
         let status_pending = on_change.is_some();
+        let dirty: Arc<OnceLock<Arc<Mutex<WatchDirty>>>> = Arc::default();
         let (graph, watched) = std::thread::scope(|s| {
             let watcher = on_change.map(|on_change| {
                 let repo = repo.clone();
+                let seen = dirty.clone();
                 s.spawn(move || {
                     RepoWatcher::start_paused(repo, move || {
                         if let Some(current) = lock(&folder.live).upgrade() {
-                            crate::caches::invalidate_worktree_caches(&current);
+                            // Only looked at: the refresh that follows takes it, for its own repo.
+                            let moved = seen.get().is_none_or(|d| lock(d).metas_moved());
+                            crate::caches::invalidate_worktree_caches(&current, moved);
                         }
                         on_change(id);
                     })
@@ -216,7 +220,10 @@ impl Session {
             Ok::<_, Error>((graph, watched))
         })?;
         let (watcher, opening_pause) = match watched {
-            Some((w, p)) => (Some(w), Some(p)),
+            Some((w, p)) => {
+                dirty.get_or_init(|| w.dirty());
+                (Some(w), Some(p))
+            }
             None => (None, None),
         };
         *lock(&slot.watcher) = watcher;
@@ -262,7 +269,7 @@ impl Session {
     fn reuse_or_open(&self, path: impl AsRef<Path>) -> Result<Arc<Repo>, Error> {
         let (repo, reused) = self.lookup_open_or_fresh(path, true)?;
         if reused {
-            crate::caches::invalidate_worktree_caches(&repo);
+            crate::caches::invalidate_worktree_caches(&repo, true);
         }
         Ok(repo)
     }
@@ -310,19 +317,36 @@ impl Session {
 
     /// As [`Session::repo_state`], leaving the files for later when `status_pending`.
     fn read_state(&self, id: u32, status_pending: bool) -> Result<RepoState, Error> {
-        let read = self.state_reads.fetch_add(1, Ordering::Relaxed) + 1;
-        let open = self.get(id)?;
-        let log = OpLog::for_repo(&open.repo);
-        let (undo, redo) = log.undo_redo_labels()?;
+        let read = self.next_state_read();
         let status = if status_pending {
+            let repo = self.get(id)?.repo;
             Status {
-                root: open.repo.root().to_owned(),
-                head: open.repo.head()?,
+                root: repo.root().to_owned(),
+                head: repo.head()?,
                 entries: Vec::new(),
             }
         } else {
             self.repo_status(id)?
         };
+        self.state_with(id, read, status, status_pending)
+    }
+
+    /// The number of a state read about to start.
+    fn next_state_read(&self) -> u32 {
+        self.state_reads.fetch_add(1, Ordering::Relaxed) + 1
+    }
+
+    /// The state of repo `id` around `status`, whose read was numbered `read` before it began.
+    fn state_with(
+        &self,
+        id: u32,
+        read: u32,
+        status: Status,
+        status_pending: bool,
+    ) -> Result<RepoState, Error> {
+        let open = self.get(id)?;
+        let log = OpLog::for_repo(&open.repo);
+        let (undo, redo) = log.undo_redo_labels()?;
         let undo_drift = log.undo_drift(&open.repo, (!status_pending).then_some(&status));
         Ok(RepoState {
             read,

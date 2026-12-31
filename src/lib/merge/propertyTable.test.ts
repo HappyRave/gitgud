@@ -83,6 +83,16 @@ describe("PropertyTable", () => {
     expect(table.clashes.length).toBe(400);
   });
 
+  it("shows one-sided rows in steps, counting them all in the result", async () => {
+    const { table } = await setup(Array.from({ length: 900 }, (_, i) => taken(`r${i}`)));
+    expect([table.oneSided.length, table.oneSidedCount]).toEqual([400, 900]);
+    table.showMoreOneSided();
+    expect(table.oneSided.length).toBe(800);
+    table.showMoreOneSided();
+    expect(table.oneSided.length).toBe(900);
+    expect(table.kept.theirs).toBe(900);
+  });
+
   it("stays inside the list at both ends", async () => {
     const { table } = await setup([clash("a"), taken("c")]);
     expect(table.move(-1)).toBe("a");

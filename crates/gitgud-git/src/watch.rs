@@ -35,6 +35,8 @@ pub struct WatchDirty {
     epoch: u64,
     full_rescan_epoch: u64,
     paths: HashMap<String, u64>,
+    /// Whether Unity's `.meta` files may have changed since [`WatchDirty::take_metas_moved`].
+    metas_moved: bool,
 }
 
 impl WatchDirty {
@@ -43,7 +45,21 @@ impl WatchDirty {
         self.epoch
     }
 
+    #[must_use]
+    pub fn metas_moved(&self) -> bool {
+        self.metas_moved
+    }
+
+    pub fn take_metas_moved(&mut self) -> bool {
+        std::mem::take(&mut self.metas_moved)
+    }
+
     pub fn mark_full(&mut self) -> u64 {
+        self.metas_moved = true;
+        self.mark_full_but_metas()
+    }
+
+    fn mark_full_but_metas(&mut self) -> u64 {
         self.epoch += 1;
         self.full_rescan_epoch = self.epoch;
         self.paths.clear();
@@ -202,7 +218,8 @@ enum Msg {
     PauseEnded,
     NewTopLevel(PathBuf),
     WatchDir(PathBuf),
-    GitignoreChanged,
+    /// The top-level folders git ignores may not be the same: the rules or the index changed.
+    IgnoredChanged,
     Stop,
 }
 
@@ -246,7 +263,7 @@ impl RepoWatcher {
         let common = gix.common_dir().to_owned();
         let common_dir = (common != git_dir).then_some(common);
         let dirs = top_level_dirs(&root)?;
-        let ignored = ignored_top_level(&repo, &dirs)?;
+        let ignored = ignored_top_level(&repo, &dirs);
         let pause = Arc::new(Mutex::new(PauseState {
             paused: usize::from(initially_paused),
             ..PauseState::default()
@@ -480,6 +497,7 @@ impl Filter {
             if let Ok(rel) = path.strip_prefix(&self.git_dir) {
                 if rel == Path::new("index") {
                     self.ignored.forget();
+                    let _ = tx.send(Msg::IgnoredChanged);
                 }
                 if matches!(event.kind, EventKind::Create(_))
                     && rel.components().count() == 1
@@ -526,7 +544,7 @@ impl Filter {
             }
             if top_level && is_gitignore_name(top.as_os_str()) {
                 self.mark_full();
-                let _ = tx.send(Msg::GitignoreChanged);
+                let _ = tx.send(Msg::IgnoredChanged);
             }
             let new_top_dir = top_level
                 && matches!(
@@ -537,7 +555,12 @@ impl Filter {
             if new_top_dir {
                 let _ = tx.send(Msg::NewTopLevel(path.clone()));
             }
-            if !self.ignored.covers(rel) {
+            let ignored = self.ignored.covers(rel);
+            let in_project = rel
+                .components()
+                .any(|c| c.as_os_str() == "Assets" || c.as_os_str() == "Packages");
+            self.note_metas(&event.kind, path, !ignored || in_project);
+            if !ignored {
                 let is_rename = matches!(event.kind, EventKind::Modify(ModifyKind::Name(_)));
                 if !new_top_dir
                     && !is_rename
@@ -546,10 +569,23 @@ impl Filter {
                 {
                     self.mark_path(git_path);
                 } else {
-                    self.mark_full();
+                    lock(&self.dirty).mark_full_but_metas();
                 }
                 self.report(tx, paused);
             }
+        }
+    }
+
+    /// Notes a `.meta` file that changed, or, where a folder can hold some, one that may have
+    /// come or gone.
+    fn note_metas(&self, kind: &EventKind, path: &Path, holds_metas: bool) {
+        if lock(&self.dirty).metas_moved {
+            return;
+        }
+        let edit = matches!(kind, EventKind::Modify(kind) if !matches!(kind, ModifyKind::Name(_)));
+        if path.extension().is_some_and(|e| e == "meta") || holds_metas && !edit && !path.is_file()
+        {
+            lock(&self.dirty).metas_moved = true;
         }
     }
 }
@@ -628,7 +664,7 @@ fn debounce_with(
             }
             Msg::NewTopLevel(dir) => {
                 if let Some(w) = watcher.upgrade()
-                    && matches!(is_ignored_dir_at(root, &dir), Ok(false))
+                    && crate::repo::open(root).is_ok_and(|repo| !is_ignored_dir(&repo, &dir))
                 {
                     let mut guard = lock(&w);
                     // Deleted and made again: the old watch died with the old folder.
@@ -647,12 +683,12 @@ fn debounce_with(
                 }
                 false
             }
-            Msg::GitignoreChanged => {
+            Msg::IgnoredChanged => {
                 if let Ok(repo) = crate::repo::open(root)
                     && let Ok(dirs) = top_level_dirs(root)
-                    && let Ok(new_ignored) = ignored_top_level(&repo, &dirs)
                     && let Some(w) = watcher.upgrade()
                 {
+                    let new_ignored = ignored_top_level(&repo, &dirs);
                     let mut guard = lock(&w);
                     let drop_dirs: Vec<PathBuf> = watched_top
                         .iter()
@@ -681,15 +717,24 @@ fn debounce_with(
         if matches!(first, Msg::Stop) {
             return;
         }
-        let mut pause_ended = matches!(first, Msg::PauseEnded);
-        let mut changed = handle(first);
+        let mut pause_ended = false;
+        let mut ignored_changed = false;
+        let mut changed = false;
+        let mut take = |msg: Msg| match msg {
+            // Reads the index: once a burst is enough.
+            Msg::IgnoredChanged => ignored_changed = true,
+            msg => {
+                pause_ended |= matches!(msg, Msg::PauseEnded);
+                changed |= handle(msg);
+            }
+        };
+        take(first);
         let burst = Instant::now();
         loop {
             match rx.recv_timeout(quiet) {
                 Ok(Msg::Stop) => return,
                 Ok(msg) => {
-                    pause_ended |= matches!(msg, Msg::PauseEnded);
-                    changed |= handle(msg);
+                    take(msg);
                     if burst.elapsed() >= max_wait {
                         break;
                     }
@@ -698,6 +743,9 @@ fn debounce_with(
                 Err(RecvTimeoutError::Disconnected) => return,
             }
         }
+        if ignored_changed {
+            handle(Msg::IgnoredChanged);
+        }
         if pause_ended {
             changed |= held.swap(false, Ordering::SeqCst);
         }
@@ -705,11 +753,6 @@ fn debounce_with(
             on_change();
         }
     }
-}
-
-fn is_ignored_dir_at(root: &Path, dir: &Path) -> Result<bool, Error> {
-    let repo = crate::repo::open(root)?;
-    is_ignored_dir(&repo, dir)
 }
 
 fn top_level_dirs(root: &Path) -> Result<Vec<PathBuf>, Error> {
@@ -723,37 +766,17 @@ fn top_level_dirs(root: &Path) -> Result<Vec<PathBuf>, Error> {
     Ok(dirs)
 }
 
-fn ignored_top_level(repo: &Repo, dirs: &[PathBuf]) -> Result<HashSet<OsString>, Error> {
-    let mut ignored = HashSet::new();
-    let gix = repo.gix();
-    let index = repo.cached_index()?;
-    let mut excludes = gix
-        .excludes(&index, None, Default::default())
-        .map_err(read_err)?;
-    for dir in dirs {
-        let rel = dir.strip_prefix(repo.root()).unwrap_or(dir);
-        let excluded = excludes
-            .at_path(rel, Some(gix::index::entry::Mode::DIR))
-            .map_err(read_err)?
-            .is_excluded();
-        if excluded && let Some(name) = dir.file_name() {
-            ignored.insert(name.to_owned());
-        }
-    }
-    Ok(ignored)
+/// The names of those in `dirs` that git ignores and follows no file in.
+fn ignored_top_level(repo: &Repo, dirs: &[PathBuf]) -> HashSet<OsString> {
+    let mut known = IgnoredDirs::new(repo.gix());
+    dirs.iter()
+        .filter(|dir| known.covers(dir.strip_prefix(repo.root()).unwrap_or(dir)))
+        .filter_map(|dir| dir.file_name().map(ToOwned::to_owned))
+        .collect()
 }
 
-fn is_ignored_dir(repo: &Repo, dir: &Path) -> Result<bool, Error> {
-    let gix = repo.gix();
-    let index = repo.cached_index()?;
-    let mut excludes = gix
-        .excludes(&index, None, Default::default())
-        .map_err(read_err)?;
-    let rel = dir.strip_prefix(repo.root()).unwrap_or(dir);
-    let platform = excludes
-        .at_path(rel, Some(gix::index::entry::Mode::DIR))
-        .map_err(read_err)?;
-    Ok(platform.is_excluded())
+fn is_ignored_dir(repo: &Repo, dir: &Path) -> bool {
+    IgnoredDirs::new(repo.gix()).covers(dir.strip_prefix(repo.root()).unwrap_or(dir))
 }
 
 #[cfg(test)]
@@ -946,6 +969,64 @@ mod tests {
                 WatchDelta::FullRescan,
                 "{rel}"
             );
+        }
+    }
+
+    #[test]
+    fn only_what_can_move_a_meta_file_says_so() {
+        use notify::event::{CreateKind, RemoveKind, RenameMode};
+
+        let repo = TestRepo::init();
+        repo.write(".gitignore", "Assets/Vendor/\n")
+            .write("Assets/Room.unity", "x")
+            .write("Assets/Art/a.png", "x")
+            .write("Assets/Vendor/lib.dll", "x")
+            .write("Assets/Vendor/Moved/b.png", "x");
+        let root = repo.path().to_owned();
+        let dirty = Arc::new(Mutex::new(WatchDirty::default()));
+        let mut filter = Filter {
+            root: root.clone(),
+            git_dir: root.join(".git"),
+            common_dir: None,
+            ignored: IgnoredDirs::new(crate::repo::open(&root).unwrap().gix()),
+            dirty: dirty.clone(),
+            held: Arc::default(),
+        };
+        let (tx, _rx) = mpsc::channel();
+        let mut moves = |kind: EventKind, rel: &str| {
+            let event = Event {
+                kind,
+                paths: vec![root.join(rel)],
+                attrs: Default::default(),
+            };
+            filter.route(&event, &tx, PauseState::default());
+            lock(&dirty).take_metas_moved()
+        };
+        let edit = EventKind::Modify(ModifyKind::Any);
+        let create = EventKind::Create(CreateKind::Any);
+        let remove = EventKind::Remove(RemoveKind::Any);
+        let rename = EventKind::Modify(ModifyKind::Name(RenameMode::To));
+        for (kind, rel) in [
+            (edit, "Assets/Room.unity"),
+            (edit, "Assets/Art"),
+            (create, "Assets/Room.unity"),
+            (rename, "Assets/Room.unity"),
+            (create, "Assets/Vendor/lib.dll"),
+        ] {
+            assert!(!moves(kind, rel), "{kind:?} {rel}");
+        }
+        for (kind, rel) in [
+            (edit, "Assets/Room.unity.meta"),
+            (remove, "Assets/Room.unity.meta"),
+            (create, "Assets/Art"),
+            (rename, "Assets/Art"),
+            (remove, "Assets/Old"),
+            (create, "Assets/Vendor/lib.dll.meta"),
+            (rename, "Assets/Vendor/Moved"),
+            (remove, "Assets/Vendor/Old"),
+            (edit, ".git/index"),
+        ] {
+            assert!(moves(kind, rel), "{kind:?} {rel}");
         }
     }
 

@@ -37,7 +37,12 @@ pub(super) struct StatusKey {
 impl StatusKey {
     /// Whether HEAD is on the same commit and branch in both; the index may differ.
     pub(super) fn same_head(&self, other: &Self) -> bool {
-        self.head == other.head && self.head_name == other.head_name
+        self.head == other.head && self.same_branch(other)
+    }
+
+    /// Whether HEAD is on the same branch in both, or detached in both.
+    pub(super) fn same_branch(&self, other: &Self) -> bool {
+        self.head_name == other.head_name
     }
 }
 
@@ -285,7 +290,7 @@ impl Session {
                     let mut patched = cached.status;
                     let (fresh, has_stale_stats) = repo.status_entries_of_checked(&paths)?;
                     patch_status_entries(&mut patched.entries, &paths, fresh);
-                    if lock(&dirty_arc).epoch() == epoch_before && status_key(repo) == key {
+                    if status_key(repo) == key {
                         let kept = CachedStatus {
                             epoch: epoch_before,
                             key,
@@ -305,8 +310,9 @@ impl Session {
         Ok(status)
     }
 
-    /// Caches `scan` unless something moved since it began; stale stat data is
-    /// refreshed when `refresh_stats`, else left marked for the next read.
+    /// Caches `scan` as of when it began, unless HEAD moved: the next read looks again at what
+    /// was edited since. Stale stat data is refreshed when `refresh_stats` and nothing was,
+    /// else left marked for the next read.
     pub(super) fn keep_status(
         &self,
         open: &OpenRepo,
@@ -321,12 +327,15 @@ impl Session {
             status,
             stale_stats,
         } = scan;
-        if lock(&dirty).epoch() != epoch || !after.same_head(&before) {
+        if !after.same_head(&before) {
             return;
         }
+        // An index that moved along with edits was moved by someone else: its new stamp
+        // mustn't vouch for this scan.
+        let edited = lock(&dirty).epoch() != epoch;
         let kept = CachedStatus {
             epoch,
-            key: after,
+            key: if edited { before } else { after },
             status,
             stale_stats,
         };
@@ -342,9 +351,16 @@ impl Session {
     ) {
         let (epoch, stale) = (kept.epoch, kept.stale_stats);
         let key = kept.key.clone();
+        if lock(&dirty).changes_since(epoch) == WatchDelta::FullRescan {
+            return;
+        }
         *lock(&open.slot.status) = Some(kept);
-        lock(&dirty).prune_through(epoch);
-        if stale && refresh_stats {
+        let edited = {
+            let mut dirty = lock(&dirty);
+            dirty.prune_through(epoch);
+            dirty.epoch() != epoch
+        };
+        if stale && refresh_stats && !edited {
             self.maybe_refresh_index_stats(open, dirty, epoch, key);
         }
     }
@@ -446,6 +462,7 @@ impl Session {
 mod tests {
     use std::time::Duration;
 
+    use super::super::write::Touched;
     use super::*;
 
     #[test]
@@ -613,6 +630,275 @@ mod tests {
             "info/exclude changes what status shows"
         );
         assert!(session.repo_status(id).unwrap().entries.is_empty());
+    }
+
+    /// Reads the status until it's kept and nothing more comes from the watcher.
+    fn settle(session: &Session, id: u32) {
+        let slot = session.get(id).unwrap().slot;
+        let dirty = slot.watch(RepoWatcher::dirty).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            session.repo_status(id).unwrap();
+            let kept = || {
+                lock(&slot.status)
+                    .as_ref()
+                    .map(|c| (c.epoch, c.stale_stats))
+            };
+            let before = kept();
+            std::thread::sleep(Duration::from_millis(150));
+            if before.is_some_and(|(epoch, stale)| !stale && epoch == lock(&dirty).epoch())
+                && lock(&session.index_stat_refreshes).is_empty()
+                && kept() == before
+            {
+                return;
+            }
+            assert!(Instant::now() < deadline, "the status never settles");
+        }
+    }
+
+    #[test]
+    fn a_commit_or_its_undo_leaves_the_status_a_full_scan_gives() {
+        use crate::ops::CommitOptions;
+        use crate::repo::Repo;
+
+        type Write = fn(&crate::testing::TestRepo, &Repo, &crate::cli::GitCli);
+        fn commit(repo: &Repo, git: &crate::cli::GitCli, amend: bool) {
+            let options = CommitOptions {
+                amend,
+                ..CommitOptions::default()
+            };
+            repo.commit_with(git, "more", &options).unwrap();
+        }
+        let writes: [(&str, Write); 5] = [
+            ("a commit", |_, repo, git| commit(repo, git, false)),
+            ("an amend", |_, repo, git| commit(repo, git, true)),
+            ("a commit whose hook stages a file", |t, repo, git| {
+                t.write(".git/hooks/pre-commit", "#!/bin/sh\ngit add edited.txt\n");
+                commit(repo, git, false);
+            }),
+            ("a commit undone", |t, _, _| {
+                t.git(&["commit", "-q", "-m", "elsewhere"]);
+                t.git(&["reset", "-q", "--soft", "HEAD~"]);
+            }),
+            ("everything unstaged", |t, _, _| {
+                t.git(&["reset", "-q"]);
+            }),
+        ];
+        for (what, write) in writes {
+            let repo = crate::testing::TestRepo::init();
+            repo.write("staged.txt", "1\n")
+                .write("both.txt", "1\n")
+                .write("edited.txt", "1\n")
+                .write("gone.txt", "1\n")
+                .commit_all("init")
+                .write("first.txt", "1\n")
+                .commit_all("second");
+            repo.write("staged.txt", "2\n")
+                .write("both.txt", "2\n")
+                .write("new.txt", "n\n")
+                .remove("gone.txt");
+            repo.git(&["add", "-A"]);
+            repo.write("both.txt", "3\n")
+                .write("edited.txt", "2\n")
+                .write("untracked.txt", "u\n");
+            let session = Session::default();
+            let id = session.open_watched(repo.path(), |_| {}).unwrap().id;
+            settle(&session, id);
+
+            session
+                .exclusive_job(id, what, false, |open, git| {
+                    write(&repo, &open.repo, git);
+                    Ok(((), Touched::Index { restored: false }))
+                })
+                .unwrap();
+            let open = session.get(id).unwrap();
+            let kept = lock(&open.slot.status).clone();
+            let kept = kept.unwrap_or_else(|| panic!("{what} drops the status"));
+            assert_eq!(kept.status, open.repo.status().unwrap(), "{what}");
+            assert_eq!(kept.status.entries, repo.cli_status(), "{what}");
+        }
+    }
+
+    #[test]
+    fn undo_and_redo_of_a_commit_show_what_git_does() {
+        let repo = crate::testing::TestRepo::init();
+        repo.write("a.txt", "1\n");
+        let session = Session::default();
+        let id = session.open_watched(repo.path(), |_| {}).unwrap().id;
+        let check = |what: &str, state: Option<crate::repo_state::RepoState>| {
+            let slot = session.get(id).unwrap().slot;
+            assert!(lock(&slot.status).is_some(), "{what} drops the status");
+            let status = state.unwrap().status;
+            assert_eq!(status.entries, repo.cli_status(), "{what}");
+            let head = session.get(id).unwrap().repo.head().unwrap();
+            assert_eq!(status.head, head, "{what}");
+        };
+        let options = crate::ops::CommitOptions::default;
+        settle(&session, id);
+        check("stage", session.stage(id, &["a.txt".into()]).unwrap().state);
+        settle(&session, id);
+        let first = session.commit_with(id, "first", options()).unwrap();
+        check("the first commit", first.state);
+        for i in 0..3 {
+            repo.write("a.txt", &format!("{i}{i}\n"))
+                .write("b.txt", &format!("{i}\n"));
+            settle(&session, id);
+            let staged = session
+                .stage(id, &["a.txt".into(), "b.txt".into()])
+                .unwrap();
+            check("stage", staged.state);
+            repo.write("b.txt", "edited since\n");
+            settle(&session, id);
+            let commit = session.commit_with(id, "next", options()).unwrap();
+            check("commit", commit.state);
+            settle(&session, id);
+            check("undo", session.undo(id).unwrap().opened.state);
+            check("undo the stage", session.undo(id).unwrap().opened.state);
+            check("redo the stage", session.redo(id).unwrap().opened.state);
+            settle(&session, id);
+            check("redo", session.redo(id).unwrap().opened.state);
+        }
+    }
+
+    #[test]
+    fn a_commit_shows_what_moved_where_no_file_event_tells() {
+        let options = crate::ops::CommitOptions::default;
+        let library = crate::testing::TestRepo::init();
+        library.write("lib.txt", "1\n").commit_all("one");
+        let repo = crate::testing::TestRepo::init();
+        repo.write(".gitignore", "Build/\n")
+            .write("Build/version.txt", "1\n")
+            .write("a.txt", "1\n");
+        repo.git(&["add", "-f", "Build/version.txt"]);
+        let url = library.path().to_str().unwrap();
+        let allow = "protocol.file.allow=always";
+        repo.git(&["-c", allow, "submodule", "-q", "add", url, "lib"]);
+        repo.commit_all("init");
+        let session = Session::default();
+        let id = session.open_watched(repo.path(), |_| {}).unwrap().id;
+        let entries = || session.repo_status(id).unwrap().entries;
+
+        repo.write("a.txt", "2\n").git(&["add", "a.txt"]);
+        settle(&session, id);
+        repo.write("Build/version.txt", "2\n");
+        settle(&session, id);
+        session.commit_with(id, "a build", options()).unwrap();
+        assert_eq!(entries(), repo.cli_status(), "an ignored folder's file");
+        assert_eq!(entries().len(), 1);
+
+        repo.write("a.txt", "3\n").git(&["add", "a.txt"]);
+        settle(&session, id);
+        let lib = repo.path().join("lib");
+        let lib = lib.to_str().unwrap();
+        repo.git(&["-C", lib, "config", "user.name", "gitgud tests"]);
+        repo.git(&["-C", lib, "config", "user.email", "tests@gitgud.invalid"]);
+        repo.git(&["-C", lib, "commit", "-q", "--allow-empty", "-m", "two"]);
+        session
+            .commit_with(id, "with a library", options())
+            .unwrap();
+        assert_eq!(entries(), repo.cli_status(), "a submodule's commit");
+        assert_eq!(entries().len(), 2);
+    }
+
+    #[test]
+    fn a_commit_whose_hook_edits_a_file_or_moves_branch_is_read_again() {
+        let repo = crate::testing::TestRepo::init();
+        repo.write("a.txt", "1\n").write("b.txt", "1\n");
+        repo.commit_all("init");
+        let session = Session::default();
+        let id = session.open_watched(repo.path(), |_| {}).unwrap().id;
+        repo.write("a.txt", "2\n").git(&["add", "a.txt"]);
+        repo.write(".git/hooks/pre-commit", "#!/bin/sh\necho hook > b.txt\n");
+        settle(&session, id);
+        session
+            .commit_with(id, "hooked", crate::ops::CommitOptions::default())
+            .unwrap();
+        settle(&session, id);
+        assert_eq!(
+            session.repo_status(id).unwrap().entries,
+            repo.cli_status(),
+            "the hook's edit shows"
+        );
+        assert_eq!(repo.cli_status().len(), 1);
+
+        session
+            .exclusive_job(id, "Elsewhere", false, |_, _| {
+                repo.git(&["symbolic-ref", "HEAD", "refs/heads/other"]);
+                Ok(((), Touched::Index { restored: false }))
+            })
+            .unwrap();
+        let slot = session.get(id).unwrap().slot;
+        assert!(lock(&slot.status).is_none(), "another branch");
+    }
+
+    #[test]
+    fn only_a_meta_file_that_moved_has_the_guid_index_read_again() {
+        use crate::unity_yaml::repo_guid_index;
+
+        let guid = "aaaa0000000000000000000000000001";
+        let repo = crate::testing::TestRepo::init();
+        repo.write(
+            "ProjectSettings/ProjectVersion.txt",
+            "m_EditorVersion: 6000.0.1f1\n",
+        )
+        .write("Assets/a.cs", "1\n");
+        repo.commit_all("init");
+        let session = Session::default();
+        let id = session.open_watched(repo.path(), |_| {}).unwrap().id;
+        settle(&session, id);
+        session.refresh(id).unwrap();
+        let open = session.get(id).unwrap();
+        let first = repo_guid_index(&open.repo);
+
+        repo.write("Assets/a.cs", "2\n");
+        settle(&session, id);
+        session.refresh(id).unwrap();
+        assert!(
+            Arc::ptr_eq(&first, &repo_guid_index(&open.repo)),
+            "a script's edit walks no folder"
+        );
+
+        repo.write("Assets/a.cs.meta", &format!("guid: {guid}\n"));
+        settle(&session, id);
+        session.refresh(id).unwrap();
+        let now = repo_guid_index(&open.repo);
+        assert_eq!(now.resolve_guid(guid), Some("Assets/a.cs"));
+    }
+
+    #[test]
+    fn a_scan_that_edits_overtake_is_kept_and_only_the_edits_read_again() {
+        let repo = crate::testing::TestRepo::init();
+        repo.write("a.txt", "1\n").write("b.txt", "1\n");
+        repo.commit_all("init");
+        let session = Session::default();
+        let id = session.open_watched(repo.path(), |_| {}).unwrap().id;
+        settle(&session, id);
+        let open = session.get(id).unwrap();
+        let dirty = open.slot.watch(RepoWatcher::dirty).unwrap();
+
+        lock(&dirty).mark_full();
+        let scan = StatusScan::read(&open.repo, &dirty).unwrap();
+        let began = scan.epoch;
+        repo.write("a.txt", "2\n");
+        lock(&dirty).mark_path("a.txt".into());
+        session.keep_status(&open, dirty.clone(), scan, false);
+        let epoch = lock(&open.slot.status).as_ref().map(|c| c.epoch);
+        assert_eq!(epoch, Some(began), "kept as of its start");
+        assert!(matches!(
+            lock(&dirty).changes_since(began),
+            WatchDelta::Paths(_)
+        ));
+        assert_eq!(session.repo_status(id).unwrap().entries, repo.cli_status());
+
+        lock(&dirty).mark_full();
+        let old = StatusScan::read(&open.repo, &dirty).unwrap();
+        *lock(&open.slot.status) = None;
+        lock(&dirty).mark_full();
+        session.keep_status(&open, dirty, old, false);
+        assert!(
+            lock(&open.slot.status).is_none(),
+            "a scan from before a full change is worth nothing"
+        );
     }
 
     #[test]

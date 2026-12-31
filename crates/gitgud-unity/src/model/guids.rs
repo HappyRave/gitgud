@@ -49,7 +49,7 @@ pub(crate) fn short(guid: &str) -> String {
 /// How many commit trees' `.meta` scans a repo keeps.
 const KEPT_TREES: usize = 8;
 /// Cap on cached `.meta` blob GUID lookups per repo.
-const MAX_META_BLOB_GUIDS: usize = 50_000;
+const MAX_META_BLOB_GUIDS: usize = 200_000;
 
 impl<'a> Guids<'a> {
     pub fn new(files: &'a Files<'a>) -> Self {
@@ -221,17 +221,24 @@ impl<'a> Guids<'a> {
         Ok(out)
     }
 
-    /// The index's or work tree's `.meta` GUIDs, the files read in parallel, and only up to
-    /// their `guid:` in the work tree.
+    /// The index's or work tree's `.meta` GUIDs, the files read in parallel. In the work tree
+    /// only those the GUID index lacks, and only up to their `guid:`.
     fn scan_live(&self) -> Result<HashMap<String, String>, Error> {
         use rayon::prelude::*;
         let paths: Vec<String> = self.meta_files().map(|(_, p)| p.to_owned()).collect();
         let guids: Vec<Option<String>> = if *self.files.version == crate::image::Version::Worktree {
             let root = self.files.repo.root();
+            let (index, prefix) = (&self.index, &self.prefix);
             crate::sync::io_pool().install(|| {
                 paths
                     .par_iter()
-                    .map(|p| read_meta_guid_head(&root.join(p)))
+                    .map(|p| {
+                        let known = p.strip_prefix(prefix).and_then(|p| index.guid_in(p));
+                        known.map_or_else(
+                            || read_meta_guid_head(&root.join(p)),
+                            |guid| Ok(Some(guid.to_owned())),
+                        )
+                    })
                     .collect::<Result<_, _>>()
             })?
         } else {
@@ -382,6 +389,32 @@ mod tests {
         std::fs::create_dir(repo.path().join("Assets/hull.png.meta")).unwrap();
         let err = scan().unwrap_err().to_string();
         assert!(err.contains("hull.png.meta"), "{err}");
+    }
+
+    #[test]
+    fn a_work_tree_scan_only_opens_the_metas_the_index_lacks() {
+        let repo = TestRepo::init();
+        repo.write(
+            "Game/ProjectSettings/ProjectVersion.txt",
+            "m_EditorVersion: 6000.0.1f1\n",
+        )
+        .write("Game/Assets/hull.png.meta", &format!("guid: {A}\n"))
+        .write("Tools/deck.png.meta", &format!("guid: {B}\n"))
+        .commit_all("one");
+        let r = crate::repo::open(repo.path()).unwrap();
+        let files = Files::new(&r, &Version::Worktree).unwrap();
+        let guids = Guids::new(&files);
+        // Unreadable now, which only opening it would tell.
+        repo.remove("Game/Assets/hull.png.meta");
+        std::fs::create_dir(repo.path().join("Game/Assets/hull.png.meta")).unwrap();
+
+        let found = guids.scan_live().unwrap();
+        assert_eq!(found.get(A).unwrap(), "Game/Assets/hull.png");
+        assert_eq!(
+            found.get(B).unwrap(),
+            "Tools/deck.png",
+            "outside the project"
+        );
     }
 
     #[test]

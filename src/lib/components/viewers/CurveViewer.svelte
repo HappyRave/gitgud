@@ -8,7 +8,7 @@
   import { VersionLoad, versionKey } from "$lib/viewers/sides.svelte";
   import { setViewerChoice, viewerChoice } from "$lib/prefs.svelte";
   import { byObject, CURVE_MODES, type CurveMode, curveCaption, curvePath, initialSelection, range, trackId } from "$lib/viewers/curves";
-  import { whileFresh } from "$lib/whileFresh";
+  import { whileFreshAfter } from "$lib/whileFresh";
   import LoadingBar from "$lib/components/chrome/LoadingBar.svelte";
   import Seg from "$lib/components/chrome/Seg.svelte";
   import CaptionParts from "./CaptionParts.svelte";
@@ -54,11 +54,13 @@
           selected = initialSelection(c.tracks);
         }
       });
-      return whileFresh(
-        clipUsers(repoId, path, toVersion(after.at)),
+      // A search through the whole repo: not for a file only passed over, unless its 3D view shows first.
+      return whileFreshAfter(
+        mode === "3d" ? 0 : 200,
+        () => clipUsers(repoId, path, toVersion(after.at)),
         (u) => {
           users = u;
-          user = u[0] ?? null;
+          user = user && u.includes(user) ? user : (u[0] ?? null);
         },
         (e) => {
           users = [];
@@ -72,7 +74,7 @@
 
   const facts = $derived(clip ? [{ text: `${clip.duration.toFixed(2)} s${clip.looping ? " · loop" : ""}` }] : []);
   const compare = $derived(!!clip && clip.keysBefore !== null);
-  const effectiveMode = $derived<CurveMode>(mode === "3d" && users !== null && users.length === 0 ? "curves" : mode);
+  const effectiveMode = $derived<CurveMode>(mode === "3d" && !user ? "curves" : mode);
   const plotted = $derived(clip ? clip.tracks.filter((t) => selected.has(trackId(t))) : []);
   const MAX_KEY_DOTS = 200;
   function sampledKeys(t: CurveTrack): CurveKey[] {
@@ -124,12 +126,12 @@
 </script>
 
 {#snippet modes()}
-  {@const unused = users?.length === 0}
+  {@const why = users ? "No Animator uses this clip" : "Searching for what uses this clip…"}
   <Seg
     label="Show"
     options={CURVE_MODES.map((m) =>
       m === "3d"
-        ? { value: m, label: "3D", disabled: unused, title: unused ? (usersError ?? "No Animator uses this clip") : undefined }
+        ? { value: m, label: "3D", disabled: !user, title: user ? undefined : (usersError ?? why) }
         : { value: m, label: "Curves" },
     )}
     value={effectiveMode}

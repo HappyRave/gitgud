@@ -14,6 +14,7 @@ Each open tab maps to an integer `id` holding an `OpenRepo`:
 ### Write Serialization (`session/write.rs`, `session/tasks.rs`)
 
 - Every mutating call passes through `Session::write*` (or `exclusive_no_files` for metadata-only ops like removing an unreadable proposal or pruning the op log).
+- A write that moves HEAD and the index but no file (a commit, or undoing or redoing one) patches the kept status with the paths the index moved, and the submodules, instead of reading every file again.
 - `Tasks::wait_turn` serializes per-repo foreground tasks against a `Condvar`. It **drops the `Session::tasks` mutex before calling `job.waiting(...)`** and suppresses duplicate reason notifications so IPC/taskbar updates never run under lock.
 - Background tasks yield automatically when a foreground task arrives for the same repo.
 
@@ -46,9 +47,9 @@ flowchart LR
 
 ## File Watching (`watch.rs`, `ignored_dirs.rs`, `sync.rs`)
 
-- Watches the repo root, non-ignored top-level folders, `.git` (`HEAD`, `index`, `refs`), and sequencer directories (`rebase-merge`, `rebase-apply`, `sequencer`).
+- Watches the repo root, top-level folders that aren't ignored or that hold a file git follows, `.git` (`HEAD`, `index`, `refs`), and sequencer directories (`rebase-merge`, `rebase-apply`, `sequencer`).
 - `PauseState` tracks nested pause counts during gitgud's own writes; `Filter::git_change` ignores internal churn when `paused > 0`.
-- Debounces bursts (`100 ms`, max `1 s`) and tracks bounded dirty paths (`MAX_PATCH_PATHS = 64`) for incremental status patching.
+- Debounces bursts (`100 ms`, max `1 s`) and tracks bounded dirty paths (`MAX_PATCH_PATHS = 64`) for incremental status patching. `metas_moved` says when a `.meta` file or a folder moved: only then, or when it follows a link, is the GUID index read again.
 - `Coalesced` ensures at most one status-count worker runs per repo at a time, with one trailing pass if new events arrived mid-run (guarded by `FinishRun` drop guard).
 - `IgnoredDirs` caches up to `4096` known ignored folders and an `Option<gix::worktree::Index>` cleared on `forget()`.
 - `watch::RepoWatcher` stops cleanly via `Msg::Stop` + `JoinHandle::join()` on `Drop`.

@@ -208,6 +208,27 @@ describe("ModelViewer", () => {
     expect(stages[0].dim).toBe(true);
   });
 
+  it("lists 200 changes at first, then 200 more per click", async () => {
+    const many = (dx: number) => {
+      const root = new Group();
+      for (let i = 0; i < 250; i++) {
+        const m = new Mesh(new BoxGeometry(1, 1, 1), new MeshStandardMaterial());
+        m.name = `Buoy_${i}`;
+        m.position.x = i + dx;
+        root.add(m);
+      }
+      return { root, clips: [], approximated: [], missing: [] } as LoadedModel;
+    };
+    opened.set("HEAD", { model: many(0), error: null });
+    opened.set("On disk", { model: many(1), error: null });
+    render(ModelViewer, { repoId: 1, path: "Scenes/Harbour.unity", before: HEAD, after: DISK, merged: true });
+    await screen.findByText("On disk");
+    await fireEvent.click(screen.getByRole("radio", { name: "Changes" }));
+    expect(screen.getAllByTitle(/^Fly to Buoy_/)).toHaveLength(200);
+    await fireEvent.click(screen.getByRole("button", { name: "50 more · Show more" }));
+    expect(screen.getAllByTitle(/^Fly to Buoy_/)).toHaveLength(250);
+  });
+
   it("frames a scene again once its meshes are in, unless the camera was moved meanwhile", async () => {
     const growing = (): Opened => {
       const model = boat(0, false);

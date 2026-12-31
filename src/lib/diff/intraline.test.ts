@@ -1,6 +1,19 @@
 import { describe, expect, it } from "vitest";
 import type { Hunk } from "$lib/api";
-import { intralineDiff, pairHunkLines } from "./intraline";
+import { counterpart, intralineDiff, pairHunkLines } from "./intraline";
+
+describe("counterpart", () => {
+  const lines: Hunk["lines"] = [" a", "-r1", "-r2", "+a1", " b", "+a2", "-r3", "+a3", "+a4"].map((l) => ({
+    kind: l[0] === "-" ? "removed" : l[0] === "+" ? "added" : "context",
+    old: null,
+    new: null,
+    text: l.slice(1),
+  }));
+
+  it("is the line at the same place on the other side of the change, or none", () => {
+    expect(lines.map((_, i) => counterpart(lines, i))).toEqual([null, "a1", null, "r1", null, null, "a3", "r3", null]);
+  });
+});
 
 describe("intralineDiff", () => {
   it("highlights only changed tokens and preserves full text on both sides", () => {

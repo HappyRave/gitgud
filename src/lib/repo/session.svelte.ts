@@ -21,6 +21,7 @@ import {
   type Status,
   type TaskOp,
 } from "$lib/api";
+import { sameData } from "$lib/util";
 
 export interface ShowHooks {
   /** Before a read is shown; the session still holds the previous state. */
@@ -174,7 +175,10 @@ export class RepoSession {
     this.#shownRead = state.read;
     this.#hooks.before?.(next, state);
     this.opened = next;
-    this.status = state.status;
+    // The lists redraw for a new object, and most saves are of a file already listed.
+    if (!sameData(this.status, state.status)) {
+      this.status = state.status;
+    }
     this.reading = state.statusPending;
     this.merging = state.merge;
     this.rebasing = state.rebase;

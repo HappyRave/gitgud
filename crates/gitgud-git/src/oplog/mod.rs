@@ -116,6 +116,17 @@ pub struct OpEntry {
     pub reachable: bool,
 }
 
+/// What an undo or redo did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Stepped {
+    /// The label of the action undone or redone.
+    pub action: String,
+    /// The approved proposal, when the action was approving one.
+    pub proposal_id: Option<String>,
+    /// Whether it may have written work-tree files.
+    pub files: bool,
+}
+
 /// Disk footprint and prunable count of a repository's op log.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -592,18 +603,14 @@ impl OpLog {
     /// gitgud since (then undoing could lose that change), or another git holds
     /// the index lock; [`Error::Command`] when git can't move a ref.
     pub fn undo(&self, repo: &Repo, git: &GitCli) -> Result<String, Error> {
-        Ok(self.undo_detailed(repo, git)?.0)
+        Ok(self.undo_detailed(repo, git)?.action)
     }
 
-    /// As [`OpLog::undo`], also returning the approved proposal id when the entry was one.
+    /// As [`OpLog::undo`], saying more about what was undone.
     ///
     /// # Errors
     /// As [`OpLog::undo`].
-    pub fn undo_detailed(
-        &self,
-        repo: &Repo,
-        git: &GitCli,
-    ) -> Result<(String, Option<String>), Error> {
+    pub fn undo_detailed(&self, repo: &Repo, git: &GitCli) -> Result<Stepped, Error> {
         self.step(repo, git, true)
     }
 
@@ -643,18 +650,14 @@ impl OpLog {
     /// # Errors
     /// As [`OpLog::undo`].
     pub fn redo(&self, repo: &Repo, git: &GitCli) -> Result<String, Error> {
-        Ok(self.redo_detailed(repo, git)?.0)
+        Ok(self.redo_detailed(repo, git)?.action)
     }
 
-    /// As [`OpLog::redo`], also returning the approved proposal id when the entry was one.
+    /// As [`OpLog::redo`], saying more about what was redone.
     ///
     /// # Errors
     /// As [`OpLog::undo`].
-    pub fn redo_detailed(
-        &self,
-        repo: &Repo,
-        git: &GitCli,
-    ) -> Result<(String, Option<String>), Error> {
+    pub fn redo_detailed(&self, repo: &Repo, git: &GitCli) -> Result<Stepped, Error> {
         self.step(repo, git, false)
     }
 
@@ -694,12 +697,7 @@ impl OpLog {
     /// Undoes (`undo`) or redoes one entry. Everything that can refuse runs before
     /// anything moves: the index lock is taken first and held until the index is
     /// written, and refs that can't all move go back, so a refusal changes nothing.
-    fn step(
-        &self,
-        repo: &Repo,
-        git: &GitCli,
-        undo: bool,
-    ) -> Result<(String, Option<String>), Error> {
+    fn step(&self, repo: &Repo, git: &GitCli, undo: bool) -> Result<Stepped, Error> {
         let _one_gitgud = self.lock()?;
         self.recover_locked(repo, git)?;
         let mut entries = self.load_packed()?;
@@ -710,14 +708,18 @@ impl OpLog {
         };
         let verb = if undo { "undo" } else { "redo" };
         let pos = found.ok_or_else(|| Error::Refused(format!("nothing to {verb}")))?;
-        let proposal_id = entries[pos]
-            .after
+        let Entry { before, after, .. } = &entries[pos];
+        let proposal_id = after
             .review
             .as_ref()
-            .or(entries[pos].before.review.as_ref())
+            .or(before.review.as_ref())
             .map(|r| r.id().to_owned());
-        let action = self.step_and_save(repo, git, &mut entries, pos, undo)?;
-        Ok((action, proposal_id))
+        let files = before.worktree.is_some() || after.worktree.is_some();
+        Ok(Stepped {
+            action: self.step_and_save(repo, git, &mut entries, pos, undo)?,
+            proposal_id,
+            files,
+        })
     }
 
     /// As [`OpLog::step_entry`], written down first as an action of its own: dying halfway

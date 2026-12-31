@@ -30,6 +30,20 @@ describe("RepoSession", () => {
     expect(calls).toEqual([]);
   });
 
+  it("keeps the status object while the files are the same, so the lists don't redraw", async () => {
+    mockCommands({});
+    const session = new RepoSession();
+    await session.present({ ...opened(), state: state("main", null, 1) });
+    const first = session.status;
+
+    await session.present({ ...opened(), state: state("main", null, 2) });
+    expect(session.status).toBe(first);
+    expect(session.revision).toBe(2);
+
+    await session.present({ ...opened(), state: state("other", null, 3) });
+    expect(session.status?.head).toMatchObject({ name: "other" });
+  });
+
   it("calls the hooks around each shown read, the old state still in place before", async () => {
     mockCommands({ repo_state: () => state("main") });
     const seen: string[] = [];

@@ -18,7 +18,7 @@ $lfsSha256 = "5BB771C12B3DACC535E912D0270A010C209D4DA2E63819C5918E3547C2DEFED9"
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $targetDir = Join-Path $repoRoot "src-tauri\resources\git"
 $markerPath = Join-Path $targetDir ".gitgud-bundle-version"
-$expectedMarker = "mingit=$minGitVersion;git-lfs=$lfsVersion"
+$expectedMarker = "mingit=$minGitVersion;git-lfs=$lfsVersion;fscache"
 $gitExe = Join-Path $targetDir "cmd\git.exe"
 
 if (-not $Force -and (Test-Path $markerPath) -and (Test-Path $gitExe)) {
@@ -80,6 +80,12 @@ try {
     $gitCoreDir = Join-Path $targetDir "mingw64\libexec\git-core"
     if (Test-Path $gitCoreDir) {
         Copy-Item -Path $lfsExe.FullName -Destination (Join-Path $gitCoreDir "git-lfs.exe") -Force
+    }
+
+    # Git for Windows' installer turns this on, MinGit doesn't: a reset of 87,000 files takes 0.8 s instead of 0.1 s.
+    & $gitExe config --file (Join-Path $targetDir "etc\gitconfig") core.fscache true
+    if ($LASTEXITCODE -ne 0) {
+        throw "Couldn't turn on core.fscache in the bundled git"
     }
 
     Set-Content -Path $markerPath -Value $expectedMarker -NoNewline -Encoding UTF8

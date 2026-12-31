@@ -112,10 +112,16 @@ pub(crate) fn parse(path: &str, base: &str, ours: &str, theirs: &str) -> Result<
         tree::parse_exact(text)
             .map_err(|e| Error::Refused(format!("{path}: can't merge {which} by property: {e}")))
     };
+    let apart = ours.len().min(theirs.len()) >= crate::unity_yaml::PARSE_APART;
+    let (b, (o, t)) = crate::sync::join(
+        apart,
+        || one(base, "the common version"),
+        || crate::sync::join(apart, || one(ours, "yours"), || one(theirs, "theirs")),
+    );
     Ok(Parsed {
-        b: one(base, "the common version")?,
-        o: one(ours, "yours")?,
-        t: one(theirs, "theirs")?,
+        b: b?,
+        o: o?,
+        t: t?,
     })
 }
 

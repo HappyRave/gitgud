@@ -1,5 +1,5 @@
 use std::borrow::Cow;
-use std::collections::{BTreeSet, HashSet};
+use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
 
@@ -11,6 +11,7 @@ use super::{Entry, OpLog};
 use crate::branches::local_branches;
 use crate::cli::GitCli;
 use crate::index_copy::read_index_copy;
+use crate::index_diff::{moved_paths, same_content};
 use crate::paths::read_present;
 use crate::proposals::Review;
 use crate::repo::{Error, Repo, read_err};
@@ -437,18 +438,8 @@ pub(super) fn index_changes(
 pub(super) fn staged_differently<'a>(
     then: &'a gix::index::State,
     now: &'a gix::index::State,
-) -> BTreeSet<&'a gix::bstr::BStr> {
-    fn staged(index: &gix::index::State) -> HashSet<(&gix::bstr::BStr, gix::ObjectId, u32, u32)> {
-        index
-            .entries()
-            .iter()
-            .map(|e| (e.path(index), e.id, e.mode.bits(), e.stage_raw()))
-            .collect()
-    }
-    staged(then)
-        .symmetric_difference(&staged(now))
-        .map(|(path, ..)| *path)
-        .collect()
+) -> Vec<&'a gix::bstr::BStr> {
+    moved_paths(then, now, same_content)
 }
 
 /// What an index stages, ignoring the stat data `git status` rewrites.

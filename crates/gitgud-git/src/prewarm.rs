@@ -9,8 +9,19 @@ use crate::repo::{Error, Repo, read_err};
 /// own loose objects are quick enough, and `fast-import` would explode a small pack into loose
 /// objects anyway (`fastimport.unpackLimit`, 100).
 pub(crate) const PREWARM_MIN: usize = 100;
-/// Larger files are left to `git add`; they are few, and held in memory here.
-const PREWARM_MAX_FILE: u64 = 32 << 20;
+/// Larger files are left to `git add`: up to 40 are held in memory here at once, and a loose
+/// object costs them nothing next to reading them.
+const PREWARM_MAX_FILE: u64 = 4 << 20;
+
+/// [`prewarm_blobs`] for a git command about to hash `paths` itself, which writes whatever is
+/// missing: few paths need no head start, and a failed one only makes git slower.
+pub(crate) fn head_start(git: &GitCli, repo: &Repo, paths: &[String]) {
+    if paths.len() >= PREWARM_MIN
+        && let Err(e) = prewarm_blobs(git, repo, paths)
+    {
+        eprintln!("gitgud: writing blobs ahead of git failed, going the slow way: {e}");
+    }
+}
 
 /// Writes the blobs `git add` is about to write for `paths` into one pack with
 /// `git fast-import`, so `git add` finds them present instead of creating one loose object

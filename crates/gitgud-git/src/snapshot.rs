@@ -6,6 +6,7 @@ use gix::object::tree::EntryKind;
 use crate::cli::GitCli;
 use crate::file_lock::FileLock;
 use crate::paths::{folder_key, is_repo_path, symlink_git_bytes};
+use crate::repo::EntryKind::Untracked;
 use crate::repo::{Error, Repo, read_err};
 
 const MAX_SCOPED_DIRTY: usize = 500;
@@ -161,12 +162,8 @@ impl Snapshots {
         if paths.is_empty() {
             return pin_tree(repo, head_tree_id);
         }
-        let status = if path_set.len() <= 64 {
-            let unique: Vec<String> = path_set.iter().map(|p| (*p).to_owned()).collect();
-            repo.status_of(&unique)?
-        } else {
-            repo.status()?
-        };
+        let unique: Vec<String> = path_set.iter().map(|p| (*p).to_owned()).collect();
+        let status = repo.status_covering(&unique)?;
         let mut dirty: Vec<&str> = status
             .entries
             .iter()
@@ -175,7 +172,16 @@ impl Snapshots {
             .collect();
         let ignored = ignored_files(repo, &path_set, &dirty)?;
         dirty.extend(&ignored);
-        let take_all = || self.take(repo, git, &ignored);
+        let take_all = || {
+            let edited: Vec<String> = status
+                .entries
+                .iter()
+                .filter(|e| e.kind == Untracked || e.worktree.is_some())
+                .map(|e| e.path.clone())
+                .collect();
+            crate::prewarm::head_start(git, repo, &edited);
+            self.take(repo, git, &ignored)
+        };
 
         if dirty.is_empty() {
             return pin_tree(repo, head_tree_id);
@@ -224,6 +230,8 @@ impl Snapshots {
 
         let mut hashed_oids: Vec<gix::ObjectId> = Vec::with_capacity(to_hash.len());
         if !to_hash.is_empty() {
+            let paths: Vec<String> = to_hash.iter().map(|(p, _)| (*p).to_owned()).collect();
+            crate::prewarm::head_start(git, repo, &paths);
             let mut stdin = String::new();
             for (path, _) in &to_hash {
                 stdin.push_str(path);

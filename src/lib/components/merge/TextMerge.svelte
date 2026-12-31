@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { SvelteSet } from "svelte/reactivity";
+  import { SvelteMap } from "svelte/reactivity";
   import { tick, untrack, type Snippet } from "svelte";
   import { conflictText, type Chunk, type ConflictText } from "$lib/api";
   import { failure } from "$lib/failure";
@@ -8,10 +8,12 @@
   import { conflictIndices, describePicks, foldSame, pickLines, resultText, type Pick } from "$lib/merge/resolve";
   import { blocks, DrawnBlocks } from "$lib/drawnBlocks.svelte";
   import { getRepoProgress } from "$lib/repo/activity";
+  import { plural } from "$lib/text";
   import { sameData } from "$lib/util";
   import { whileFresh } from "$lib/whileFresh";
   import FileName from "$lib/components/chrome/FileName.svelte";
   import Icon from "$lib/components/chrome/Icon.svelte";
+  import LongText, { LONG_TEXT } from "$lib/components/chrome/LongText.svelte";
 
   let {
     repoId,
@@ -51,8 +53,12 @@
   let error = $state<string | null>(null);
   const repoProgress = getRepoProgress();
   const picks = $derived(held.picks);
-  /** Folded runs the user opened, by chunk index. */
-  const unfolded = new SvelteSet<number>();
+  /** Lines a first click adds to a folded run, and lines a conflict's side shows at first: a chunk can be the whole file. */
+  const STEP = 400;
+  /** Lines the user added to a chunk, by chunk index: its three columns grow together, ten times further per click. */
+  const opened = new SvelteMap<number, number>();
+  const nextStep = (chunk: number) => (opened.get(chunk) ?? 0) * 9 || STEP;
+  const open = (chunk: number) => opened.set(chunk, (opened.get(chunk) ?? 0) + nextStep(chunk));
   const CHUNK_BLOCK = 80;
   const chunkBlocks = $derived(text ? blocks(text.chunks.map((chunk, i) => ({ chunk, i })), CHUNK_BLOCK) : []);
   const chunksShown = new DrawnBlocks();
@@ -103,7 +109,7 @@
       if (fileKey !== loadedKey) {
         loadedKey = fileKey;
         text = null;
-        unfolded.clear();
+        opened.clear();
         editing = null;
         current = 0;
       }
@@ -113,7 +119,7 @@
       (t) => {
         if (!sameData(held.on, t)) {
           picks.clear();
-          unfolded.clear();
+          opened.clear();
           editing = null;
           current = 0;
           held.on = t;
@@ -230,8 +236,23 @@
 
 {#snippet lines(list: string[], first: number | null, tone = "")}
   {#each list as line, i (i)}
-    <div class="ln {tone}"><span class="no">{first === null ? "" : first + i}</span><code>{line || " "}</code></div>
+    <div class="ln {tone}"><span class="no">{first === null ? "" : first + i}</span><code>{#if line.length > LONG_TEXT}<LongText text={line} />{:else}{line || " "}{/if}</code></div>
   {/each}
+{/snippet}
+
+{#snippet conflictLines(list: string[], first: number | null, chunk: number)}
+  {@const shown = STEP + (opened.get(chunk) ?? 0)}
+  {@render lines(list.slice(0, shown), first)}
+  {#if list.length > shown}
+    {@render foldButton(chunk, list.length - shown, "more")}
+  {/if}
+{/snippet}
+
+{#snippet foldButton(chunk: number, hidden: number, what: "more" | "unchanged")}
+  {@const step = nextStep(chunk)}
+  <button class="bare fold" onmousedown={(e) => e.preventDefault()} onclick={() => open(chunk)}
+    >⋯ {plural(hidden, `${what} line`)}{hidden > step ? ` · Show ${step.toLocaleString("en-US")}` : ""}</button
+  >
 {/snippet}
 
 <section class="tm" aria-label="Merge {path}">
@@ -279,14 +300,12 @@
         {#if chunksShown.drawn.has(b)}
           {#each block as { chunk, i } (i)}
             {#if chunk.kind === "same"}
-              {@const fold = unfolded.has(i)
-                ? { head: chunk.lines.length, hidden: 0, tail: 0 }
-                : foldSame(chunk.lines.length, i > 0, i < text.chunks.length - 1)}
+              {@const fold = foldSame(chunk.lines.length, i > 0, i < text.chunks.length - 1, opened.get(i))}
               {#each [null, starts[i], null] as first, col (col)}
                 <div class="cell same">
                   {@render lines(chunk.lines.slice(0, fold.head), first)}
                   {#if fold.hidden}
-                    <button class="bare fold" onclick={() => unfolded.add(i)}>⋯ {fold.hidden} unchanged lines</button>
+                    {@render foldButton(i, fold.hidden, "unchanged")}
                     {@render lines(chunk.lines.slice(chunk.lines.length - fold.tail), first === null ? null : first + fold.head + fold.hidden)}
                   {/if}
                 </div>
@@ -296,7 +315,7 @@
               {@const pick = picks.get(i)}
               <div class="cell side yours" class:cur={pos === current} class:dim={pick && pick.kind === "theirs"} data-conflict={pos}>
                 <button class="bare arrow" title="Use yours (Alt+←)" aria-label="Use yours" onmousedown={(e) => e.preventDefault()} onclick={() => choose({ kind: "yours" }, pos)}><Icon name="kRight" /></button>
-                {@render lines(chunk.yours, null)}
+                {@render conflictLines(chunk.yours, null, i)}
                 {#if chunk.yours.length === 0}<div class="gone">deleted these lines</div>{/if}
               </div>
               <div class="cell res" class:cur={pos === current} class:open={!pick}>
@@ -312,7 +331,7 @@
                 {:else if pick}
                   {@const result = pickLines(chunk, pick)}
                   <div class="from {SOURCE[pick.kind]}">
-                    {@render lines(result, starts[i])}
+                    {@render conflictLines(result, starts[i], i)}
                     {#if result.length === 0}<div class="gone">no lines</div>{/if}
                   </div>
                 {:else}
@@ -323,7 +342,7 @@
               </div>
               <div class="cell side theirs" class:cur={pos === current} class:dim={pick && pick.kind === "yours"}>
                 <button class="bare arrow" title="Use theirs (Alt+→)" aria-label="Use theirs" onmousedown={(e) => e.preventDefault()} onclick={() => choose({ kind: "theirs" }, pos)}><Icon name="kLeft" /></button>
-                {@render lines(chunk.theirs, null)}
+                {@render conflictLines(chunk.theirs, null, i)}
                 {#if chunk.theirs.length === 0}<div class="gone">deleted these lines</div>{/if}
               </div>
             {/if}

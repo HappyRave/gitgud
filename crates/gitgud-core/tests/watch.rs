@@ -193,6 +193,25 @@ fn ignored_top_level_folders_are_not_watched() {
 }
 
 #[test]
+fn an_ignored_top_level_folder_is_watched_while_git_follows_a_file_in_it() {
+    let repo = unity_like();
+    repo.write("Temp/version.txt", "1");
+    repo.git(&["add", "-f", "Temp/version.txt"]);
+    repo.commit_all("a file git follows");
+    let (_w, rx) = watch(&repo);
+
+    repo.write("Temp/version.txt", "2");
+    assert!(fires(&rx), "followed when the watch started");
+    while !stays_quiet(&rx) {}
+
+    repo.git(&["add", "-f", "Library/cache.bin"]);
+    assert!(fires(&rx));
+    while !stays_quiet(&rx) {}
+    repo.write("Library/cache.bin", "2");
+    assert!(fires(&rx), "followed since");
+}
+
+#[test]
 fn ignored_folders_deeper_in_the_tree_dont_fire() {
     let repo = TestRepo::init();
     repo.write(".gitignore", "Library/\n")

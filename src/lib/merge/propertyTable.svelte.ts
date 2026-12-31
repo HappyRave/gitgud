@@ -15,8 +15,9 @@ import type { PropertyPicks } from "./heldPicks";
 import { type Choice, type Filter, choiceOf, matches, picksSince, toPicks } from "./property";
 import { ResultDraft } from "./resultDraft.svelte";
 
-/** One-sided rows shown before "Show all", and clashes per "Show more". */
-const SHOWN = 400;
+/** One-sided rows shown at first, doubled per "Show more". */
+const ONE_SIDED = 400;
+/** Clashes shown at first, and added per "Show more". */
 const CLASH_STEP = 200;
 /** Picks made in a row are checked once. */
 const CHECK_AFTER_MS = 250;
@@ -37,7 +38,7 @@ export class PropertyTable {
   check = $state.raw<MergeCheck | null>(null);
   checkError = $state<string | null>(null);
   resultOpen = $state(false);
-  #showAll = $state(false);
+  #oneSidedLimit = $state(ONE_SIDED);
   #clashLimit = $state(CLASH_STEP);
 
   readonly rows = $derived(this.merge?.rows ?? []);
@@ -52,7 +53,7 @@ export class PropertyTable {
   });
   readonly clashesHidden = $derived(this.#allClashes.length - this.clashes.length);
   readonly oneSidedCount = $derived(this.#allOneSided.length);
-  readonly oneSided = $derived(this.#showAll ? this.#allOneSided : this.#allOneSided.slice(0, SHOWN));
+  readonly oneSided = $derived(this.#allOneSided.slice(0, this.#oneSidedLimit));
   readonly #navigable = $derived([...this.clashes, ...this.oneSided]);
   readonly current = $derived(this.#navigable.find((r) => r.id === this.currentId) ?? null);
   /** Clashes without a pick. */
@@ -116,7 +117,7 @@ export class PropertyTable {
     this.editing = null;
     this.merge = null;
     this.filter = "all";
-    this.#showAll = false;
+    this.#oneSidedLimit = ONE_SIDED;
     this.#clashLimit = CLASH_STEP;
     this.currentId = null;
     this.check = null;
@@ -207,8 +208,8 @@ export class PropertyTable {
     return this.currentId;
   }
 
-  showAll() {
-    this.#showAll = true;
+  showMoreOneSided() {
+    this.#oneSidedLimit *= 2;
   }
 
   showMoreClashes() {

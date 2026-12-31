@@ -9,7 +9,9 @@ use crate::model::guids::{MetaBlobGuidsCache, TreeGuidsCache};
 use crate::model::tree::ListingsCache;
 use crate::repo::{Error, IgnoredCache, Repo};
 use crate::sync::lock;
-use crate::unity_yaml::{GuidIndexCache, clear_guid_index, forget_guid_index, guid_index_file};
+use crate::unity_yaml::{
+    GuidIndexCache, clear_guid_index, forget_guid_index, forget_linked_guid_index, guid_index_file,
+};
 
 /// What gitgud keeps for a repo to go faster, for Settings › Caches.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
@@ -165,10 +167,14 @@ pub fn clear_preview_cache(repo: &Repo) -> Result<(), Error> {
         .map_err(|e| Error::Read(format!("cannot clear the preview cache: {e}")))
 }
 
-/// Invalidates live work-tree caches after edits or refreshes (GUID index, live model
-/// infos, ignored files, inline sources, and non-commit tree listings).
-pub(crate) fn invalidate_worktree_caches(repo: &Repo) {
-    forget_guid_index(repo);
+/// Invalidates live work-tree caches after edits or refreshes (live model infos, ignored
+/// files, inline sources, non-commit tree listings, and the GUID index if `metas_moved`).
+pub(crate) fn invalidate_worktree_caches(repo: &Repo, metas_moved: bool) {
+    if metas_moved {
+        forget_guid_index(repo);
+    } else {
+        forget_linked_guid_index(repo);
+    }
     if let Some(infos) = repo.caches.peek::<InfoCache>() {
         lock(&infos).forget_live();
     }

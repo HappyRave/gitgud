@@ -23,6 +23,7 @@ pub mod history;
 pub mod ignore;
 mod ignored_dirs;
 mod index_copy;
+mod index_diff;
 pub mod job;
 pub mod jobs;
 pub use jobs::history as job_history;

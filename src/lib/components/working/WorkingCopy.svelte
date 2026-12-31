@@ -47,7 +47,10 @@
     view,
     query: filter.query,
     exts: filter.exts,
-    stats: extras.stats,
+    // A getter: only a list that shows or sorts by the line counts is made again when they come in.
+    get stats() {
+      return extras.stats;
+    },
     folds: filter.folds,
     foldMeta: true,
   });

@@ -16,6 +16,10 @@ use crate::cache_bag::CacheBag;
 use crate::reversions::Reversion;
 use crate::sync::lock;
 
+/// Reading the status of more paths than this costs more than reading all of it (87,000 files:
+/// 64 paths 70 ms, 500 paths 320 ms, 2,000 paths 1.2 s, everything 330 ms).
+const MAX_SPECS: usize = 400;
+
 /// Gitignored disk files seen per repo path, cached until the next refresh.
 #[derive(Default)]
 pub struct IgnoredCache(pub HashMap<String, bool>);
@@ -206,12 +210,92 @@ impl Repo {
         })
     }
 
+    /// As [`Repo::status_of`], but the whole status when `paths` are many: gix matches each of
+    /// them against every index entry.
+    ///
+    /// # Errors
+    /// As [`Repo::status`].
+    pub fn status_covering(&self, paths: &[String]) -> Result<Status, Error> {
+        if paths.len() > MAX_SPECS {
+            self.status()
+        } else {
+            self.status_of(paths)
+        }
+    }
+
     pub fn status_entries_of_checked(&self, paths: &[String]) -> Result<(Vec<Entry>, bool), Error> {
         let specs = paths
             .iter()
             .map(|p| gix::bstr::BString::from(format!(":(literal){p}")))
             .collect();
         self.entries_in_checked(specs)
+    }
+
+    /// The paths whose index entry isn't the one `before` had, stat data aside, and the
+    /// submodules, whose own commits no file event tells. `None` when a path isn't UTF-8.
+    ///
+    /// # Errors
+    /// [`Error::Read`] when the index can't be read.
+    pub fn restaged_since(&self, before: &gix::index::File) -> Result<Option<Vec<String>>, Error> {
+        let now = self.cached_index()?;
+        let submodules = now
+            .entries()
+            .iter()
+            .filter(|e| e.mode == gix::index::entry::Mode::COMMIT)
+            .map(|e| e.path(&now));
+        Ok(crate::index_diff::restaged_paths(before, &now)
+            .into_iter()
+            .chain(submodules)
+            .map(|p| str::from_utf8(p).ok().map(str::to_owned))
+            .collect())
+    }
+
+    /// Compares the index with HEAD again in `entries`, a status read before HEAD moved. What
+    /// the work tree has against the index is kept as it is.
+    ///
+    /// # Errors
+    /// [`Error::Read`] when HEAD or the index can't be read.
+    pub fn restage_entries(&self, entries: &mut Vec<Entry>) -> Result<(), Error> {
+        let gix = self.gix();
+        let index = self.cached_index()?;
+        let mut by_path: BTreeMap<String, Entry> = std::mem::take(entries)
+            .into_iter()
+            .map(|e| (e.path.clone(), Entry { index: None, ..e }))
+            .collect();
+        let tree = gix.head_tree_id_or_empty().map_err(read_err)?;
+        // Without one, gix looks only under the folder gitgud was started from.
+        let mut everything = gix
+            .pathspec(
+                false,
+                None::<&str>,
+                false,
+                &index,
+                gix::worktree::stack::state::attributes::Source::IdMapping,
+            )
+            .map_err(read_err)?;
+        let mut staged = Vec::new();
+        gix.tree_index_status(
+            &tree,
+            &index,
+            Some(&mut everything),
+            TrackRenames::Disabled,
+            |change, _, _| {
+                staged.push((change.location().to_owned(), staged_change(&change)));
+                Ok(std::ops::ControlFlow::Continue(()))
+            },
+        )
+        .map_err(read_err)?;
+        for (path, change) in staged {
+            let e = entry(&mut by_path, path.as_ref());
+            if e.kind != EntryKind::Conflicted {
+                e.index = Some(change?);
+            }
+        }
+        *entries = by_path
+            .into_values()
+            .filter(|e| e.kind != EntryKind::Tracked || e.index.or(e.worktree).is_some())
+            .collect();
+        self.mark_lfs(entries)
     }
 
     /// Whether anything is staged, changed or untracked; stops at the first change.
@@ -250,27 +334,7 @@ impl Repo {
         for item in &mut iter {
             match item.map_err(read_err)? {
                 Item::TreeIndex(change) => {
-                    let kind = match &change {
-                        ChangeRef::Addition { .. } => Change::Added,
-                        ChangeRef::Deletion { .. } => Change::Deleted,
-                        ChangeRef::Modification {
-                            previous_entry_mode,
-                            entry_mode,
-                            ..
-                        } if previous_entry_mode != entry_mode
-                            && !(is_regular_file(*previous_entry_mode)
-                                && is_regular_file(*entry_mode)) =>
-                        {
-                            Change::TypeChange
-                        }
-                        ChangeRef::Modification { .. } => Change::Modified,
-                        ChangeRef::Rewrite { .. } => {
-                            return Err(Error::Read(
-                                "rename reported with renames disabled".into(),
-                            ));
-                        }
-                    };
-                    entry(&mut by_path, change.location()).index = Some(kind);
+                    entry(&mut by_path, change.location()).index = Some(staged_change(&change)?);
                 }
                 Item::IndexWorktree(item) => {
                     let Some(summary) = item.summary() else {
@@ -356,6 +420,26 @@ impl Repo {
         }
         Ok(out)
     }
+}
+
+fn staged_change(change: &ChangeRef<'_, '_>) -> Result<Change, Error> {
+    Ok(match change {
+        ChangeRef::Addition { .. } => Change::Added,
+        ChangeRef::Deletion { .. } => Change::Deleted,
+        ChangeRef::Modification {
+            previous_entry_mode,
+            entry_mode,
+            ..
+        } if previous_entry_mode != entry_mode
+            && !(is_regular_file(*previous_entry_mode) && is_regular_file(*entry_mode)) =>
+        {
+            Change::TypeChange
+        }
+        ChangeRef::Modification { .. } => Change::Modified,
+        ChangeRef::Rewrite { .. } => {
+            return Err(Error::Read("rename reported with renames disabled".into()));
+        }
+    })
 }
 
 fn is_regular_file(mode: gix::index::entry::Mode) -> bool {

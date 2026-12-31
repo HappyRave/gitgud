@@ -7,8 +7,8 @@ use crate::prefab_override::PrefabOverride;
 use crate::repo::{Error, Repo};
 use crate::scene_labels::{DocLabel, SceneLabels};
 pub use crate::unity_meta::{
-    GuidIndex, GuidIndexCache, clear_guid_index, forget_guid_index, guid_index_file,
-    repo_guid_index,
+    GuidIndex, GuidIndexCache, clear_guid_index, forget_guid_index, forget_linked_guid_index,
+    guid_index_file, repo_guid_index,
 };
 pub use crate::unity_scan::is_unity_yaml_path;
 pub use crate::unity_scan::parse_doc_header;
@@ -136,6 +136,9 @@ pub struct UnityYamlDiff {
     pub objects: Vec<UnityObjectChange>,
 }
 
+/// Texts of at least this many bytes are worth a thread each to parse.
+pub(crate) const PARSE_APART: usize = 128 << 10;
+
 /// Computes a structural diff between optional `before` and `after` Unity YAML texts.
 #[must_use]
 pub fn diff_unity_yaml(
@@ -144,12 +147,16 @@ pub fn diff_unity_yaml(
     after: Option<&str>,
     guids: &GuidIndex,
 ) -> UnityYamlDiff {
-    let b_scene = before
-        .filter(|s| s.contains("--- !u!"))
-        .map(UnityScene::parse);
-    let a_scene = after
-        .filter(|s| s.contains("--- !u!"))
-        .map(UnityScene::parse);
+    let parse = |text: Option<&str>| {
+        text.filter(|s| s.contains("--- !u!"))
+            .map(UnityScene::parse)
+    };
+    let size = |text: Option<&str>| text.map_or(0, str::len);
+    let (b_scene, a_scene) = crate::sync::join(
+        size(before).min(size(after)) >= PARSE_APART,
+        || parse(before),
+        || parse(after),
+    );
     diff_scenes(path, b_scene.as_ref(), a_scene.as_ref(), guids)
 }
 
@@ -198,6 +205,7 @@ pub(crate) fn diff_scenes(
                 removed_objects += 1;
                 (UnityChangeKind::Removed, b_ref)
             }
+            (Some(b), Some(a)) if b.props == a.props => continue,
             (Some(_), Some(_)) => (UnityChangeKind::Modified, a_ref),
             (None, None) => continue,
         };
@@ -229,9 +237,6 @@ pub(crate) fn diff_scenes(
             });
         }
 
-        if kind == UnityChangeKind::Modified && changes.is_empty() {
-            continue;
-        }
         modified_properties += changes.len();
         objects.push(UnityObjectChange {
             file_id,

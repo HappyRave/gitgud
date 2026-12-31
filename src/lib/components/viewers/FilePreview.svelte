@@ -54,16 +54,19 @@
   const isPrefab = $derived(/\.prefab$/i.test(target));
   const probes = $derived(kind === "asset" || kind === "material" || kind === "curves" || kind === "scene" || isPrefab);
 
-  let probed = $state<{ key: string; before: UnityAssetInfo | null; after: UnityAssetInfo | null } | null>(null);
+  let probed = $state<{ file: string; before: UnityAssetInfo | null; after: UnityAssetInfo | null } | null>(null);
   let probeError = $state.raw<Failure | null>(null);
 
   // A string, so a parent passing equal versions as new objects doesn't re-probe (and remount the viewer).
-  const probeKey = $derived(`${repoId}:${target}:${JSON.stringify(before)}:${JSON.stringify(after)}:${bust}`);
-  // Keyed, so the previous file's result never decides this file's view, not even for one frame.
-  const info = $derived(probed?.key === probeKey ? probed : null);
+  const fileKey = $derived(`${repoId}:${target}:${JSON.stringify(before)}:${JSON.stringify(after)}`);
+  const probeKey = $derived(`${fileKey}:${bust}`);
+  // Keyed, so the previous file's result never decides this file's view, not even for one frame. A
+  // file saved again keeps its own until the new one is read: the viewer reloads in place.
+  const info = $derived(probed?.file === fileKey ? probed : null);
 
   $effect(() => {
     const key = probeKey;
+    const file = fileKey;
     probeError = null;
     if (!probes) {
       return;
@@ -75,7 +78,7 @@
       Promise.all([before ? read(before).catch(() => null) : null, read(after)]).then(
         ([b, a]) => {
           if (key === probeKey) {
-            probed = { key, before: b, after: a };
+            probed = { file, before: b, after: a };
           }
         },
         (err) => {

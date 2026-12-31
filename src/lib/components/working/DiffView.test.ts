@@ -37,6 +37,33 @@ const rows = () =>
     ]);
 
 describe("DiffView", () => {
+  it("cuts a huge line, and showing more of it doesn't pick the line", async () => {
+    const line = { kind: "added" as const, old: null, new: 1, text: "x".repeat(5_000) };
+    const diff: FileDiff = { ...DIFF, hunks: [{ oldStart: 0, oldLines: 0, newStart: 1, newLines: 1, lines: [line] }] };
+    render(DiffView, { diff, lineActions: [{ label: "Stage lines", run: vi.fn() }] });
+    const more = screen.getByRole("button", { name: "Show more" });
+    const row = more.closest("tr")!;
+    expect(row).toHaveTextContent("[3,000 characters hidden]");
+    expect(row.textContent!.length).toBeLessThan(2_100);
+    expect(await fireEvent.keyDown(more, { key: "Enter" })).toBe(true);
+    await fireEvent.click(more);
+    expect(row.textContent).toContain(line.text);
+    expect(row).toHaveAttribute("aria-selected", "false");
+  });
+
+  it.each([false, true])("brings a change far into a huge line into view (split: %s)", (split) => {
+    const at = (kind: "removed" | "added", word: string) => ({
+      kind,
+      old: kind === "removed" ? 1 : null,
+      new: kind === "added" ? 1 : null,
+      text: `${"x".repeat(3_000)}${word}${"y".repeat(3_000)}`,
+    });
+    const lines = [at("removed", "before"), at("added", "after")];
+    render(DiffView, { diff: { ...DIFF, hunks: [{ oldStart: 1, oldLines: 1, newStart: 1, newLines: 1, lines }] }, split });
+    expect(screen.getByText(/xbeforey/)).toBeInTheDocument();
+    expect(screen.getByText(/xaftery/)).toBeInTheDocument();
+  });
+
   it("shows hunk headers and every line with its numbers and sign", () => {
     render(DiffView, { diff: DIFF });
 

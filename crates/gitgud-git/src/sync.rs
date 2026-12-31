@@ -75,6 +75,23 @@ impl Coalesced {
     }
 }
 
+/// Both results, `b` on a thread of its own when `apart`: unlike [`rayon::join`], nothing
+/// queued on a shared pool holds it up. A panic in either goes on to the caller.
+pub fn join<A, B: Send>(
+    apart: bool,
+    a: impl FnOnce() -> A,
+    b: impl FnOnce() -> B + Send,
+) -> (A, B) {
+    if !apart {
+        return (a(), b());
+    }
+    std::thread::scope(|s| {
+        let b = s.spawn(b);
+        let a = a();
+        (a, b.join().unwrap_or_else(|p| std::panic::resume_unwind(p)))
+    })
+}
+
 /// `f` of every item, at most `threads` at a time and in the items' order: for work that
 /// waits on processes, disks or servers. A panic in `f` goes on to the caller.
 pub fn map_bounded<T: Sync, R: Send>(
@@ -123,6 +140,20 @@ mod tests {
         assert_eq!(out, items.iter().map(|n| n * 2).collect::<Vec<_>>());
         assert!((1..=3).contains(&most.into_inner()));
         assert!(map_bounded(&[] as &[u64], 3, |n| *n).is_empty());
+    }
+
+    #[test]
+    fn joins_on_this_thread_or_apart_and_passes_a_panic_on() {
+        let here = std::thread::current().id();
+        let thread = || std::thread::current().id();
+        assert_eq!(join(false, thread, thread), (here, here));
+        let (a, b) = join(true, thread, thread);
+        assert_eq!(a, here);
+        assert_ne!(b, here);
+
+        let joined = std::panic::catch_unwind(|| join(true, || (), || panic!("the second")));
+        let why = joined.unwrap_err().downcast::<&str>().unwrap();
+        assert_eq!(*why, "the second");
     }
 
     #[test]

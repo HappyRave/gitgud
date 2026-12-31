@@ -61,6 +61,8 @@ The colour bar beside the stats shows your repo's languages. Click it for the fu
 - LFS files are recognised with git's own rules, and found in a custom LFS folder.
 - A repository opens on its history at once and reads your changes right after. At launch, last session's other tabs open in the background, one at a time.
 - Big repositories open faster, line counts update faster after a change, and long history plans are predicted faster.
+- Staging, unstaging and discarding thousands of files, undoing a commit, and refreshing with many changes take about half the time. Unity scene and prefab diffs and merges are faster too.
+- Huge conflicts, property lists and very long lines show their first part at once, say how much is hidden, and show more in a click.
 - A Unity project in a subfolder no longer keeps gitgud refreshing.
 - Shallow clones (made with `git clone --depth`) now open, and show more history once you fetch it.
 - Approving an agent's proposal now stages its files and fills in the commit message, so you commit it yourself. Tick **Commit right away** to do both at once. Undoing an approval puts the proposal back in the Inbox.

@@ -71,6 +71,22 @@ fn status_of_some_paths_and_the_dirty_check_agree_with_the_full_status() {
     assert!(r.is_dirty().unwrap(), "a staged change alone is dirty");
 }
 
+#[test]
+fn a_status_covering_many_paths_has_every_one_of_them() {
+    let repo = committed();
+    let paths: Vec<String> = (0..450).map(|i| format!("many/f{i}.txt")).collect();
+    for path in &paths {
+        repo.write(path, "new\n");
+    }
+    repo.write("a.txt", "changed\n");
+    let r = repo::open(repo.path()).unwrap();
+    let few = r.status_covering(&paths[..3]).unwrap();
+    assert_eq!(few, r.status_of(&paths[..3]).unwrap());
+    let many = r.status_covering(&paths).unwrap();
+    assert_eq!(many, r.status().unwrap());
+    assert_eq!(many.entries.len(), 451);
+}
+
 /// Checked against `git check-attr` by `status`.
 #[test]
 fn says_which_files_git_stores_through_lfs() {

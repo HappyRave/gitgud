@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
+import { tick } from "svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Failure } from "$lib/failure";
 import { AUTO_3D_DEFAULT, prefs, setAuto3dLimit, viewModeFor } from "$lib/prefs.svelte";
@@ -82,6 +83,22 @@ describe("FilePreview", () => {
     await view.rerender({ repoId: 1, path: "Scenes/Harbour.unity", before: { ...HEAD }, after: { ...DISK } });
     expect(screen.getByTestId("stub")).toBe(stub);
     expect(calls.filter((c) => c.cmd === "unity_asset_info")).toHaveLength(2);
+  });
+
+  it("keeps the viewer of a file saved again, and turns to the card when it grew past the limit", async () => {
+    let objects = 10;
+    const calls = mockCommands({ unity_asset_info: () => ({ binary: false, classId: 29, size: 900, objects }) });
+    const view = render(FilePreview, { repoId: 1, path: "Scenes/Harbour.unity", before: HEAD, after: DISK, bust: 1 });
+    const stub = await screen.findByTestId("stub");
+    await view.rerender({ bust: 2 });
+    expect(screen.getByTestId("stub")).toBe(stub);
+    await vi.waitFor(() => expect(calls.filter((c) => c.cmd === "unity_asset_info")).toHaveLength(4));
+    await tick();
+    expect(screen.getByTestId("stub")).toBe(stub);
+
+    objects = 8_000;
+    await view.rerender({ bust: 3 });
+    expect(await screen.findByText("8,000 objects")).toBeInTheDocument();
   });
 
   it("never opens a big scene in 3D on the previous file's probe", async () => {

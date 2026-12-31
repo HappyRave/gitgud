@@ -335,7 +335,7 @@
                     <tr class="more">
                       <td colspan={columns}>
                         {table.oneSidedCount - oneSided.length} more
-                        <button type="button" class="sm" onclick={() => table.showAll()}>Show all</button>
+                        <button type="button" class="sm" onclick={() => table.showMoreOneSided()}>Show more</button>
                       </td>
                     </tr>
                   {/if}

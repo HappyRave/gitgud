@@ -26,8 +26,8 @@
 
   let query = $state("");
   const repoProgress = getRepoProgress();
-  let textRows = $state<number[]>([]);
-  let fileRows = $state<number[]>([]);
+  let textRows = $state.raw<number[]>([]);
+  let fileRows = $state.raw<number[]>([]);
   /** Changed files still being searched. */
   let scanning = $state(false);
   /** Index into `matches`; -1 when nothing is revealed (after a rebuild). */

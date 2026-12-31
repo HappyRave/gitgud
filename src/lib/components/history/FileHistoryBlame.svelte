@@ -12,6 +12,7 @@
   import ChangeBadge from "$lib/components/chrome/ChangeBadge.svelte";
   import FileDiffPane from "$lib/components/working/FileDiffPane.svelte";
   import Icon from "$lib/components/chrome/Icon.svelte";
+  import LongText, { LONG_TEXT } from "$lib/components/chrome/LongText.svelte";
   import Splitter from "$lib/components/chrome/Splitter.svelte";
 
   let {
@@ -265,7 +266,9 @@
                     {/if}
                   </td>
                   <td class="ln mono">{line.lineNo}</td>
-                  <td class="code mono">{#each highlightLine(line.text, lang) as tok, t (t)}<span class="tok-{tok.kind}">{tok.text}</span>{/each}</td>
+                  <td class="code mono"
+                    >{#if line.text.length > LONG_TEXT}<LongText text={line.text} />{:else}{#each highlightLine(line.text, lang) as tok, t (t)}<span class="tok-{tok.kind}">{tok.text}</span>{/each}{/if}</td
+                  >
                 </tr>
               {/each}
             </tbody>

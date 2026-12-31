@@ -270,7 +270,9 @@ impl TestRepo {
     /// # Panics
     /// When git fails or prints a record this parser doesn't know.
     pub fn cli_status(&self) -> Vec<Entry> {
+        // Writing the index back would tell a watcher that something moved.
         let out = self.git(&[
+            "--no-optional-locks",
             "status",
             "--porcelain=v2",
             "-z",

@@ -77,6 +77,11 @@ describe("foldSame", () => {
     expect(foldSame(8, true, true)).toEqual({ head: 8, hidden: 0, tail: 0 });
     expect(foldSame(2, false, true)).toEqual({ head: 2, hidden: 0, tail: 0 });
   });
+
+  it("opens the middle from its top, the lines before the next conflict still shown", () => {
+    expect(foldSame(1000, true, true, 400)).toEqual({ head: 403, hidden: 594, tail: 3 });
+    expect(foldSame(1000, true, true, 1200)).toEqual({ head: 1000, hidden: 0, tail: 0 });
+  });
 });
 
 describe("conflictIndices", () => {

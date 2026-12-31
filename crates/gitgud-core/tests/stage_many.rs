@@ -86,6 +86,37 @@ fn staging_many_files_gives_the_index_plain_git_add_gives() {
     ours.git(&["fsck", "--no-progress"]);
 }
 
+/// Both ways a snapshot is written: hashing the files it names (up to 500), or `git add`.
+#[test]
+fn discarding_many_files_packs_their_snapshot_and_undo_brings_every_byte_back() {
+    for count in [150, 600] {
+        let repo = TestRepo::init();
+        for i in 0..count {
+            repo.write(&format!("f{i}.txt"), &format!("{i}\n"));
+        }
+        repo.commit_all("base");
+        let edited = |i: usize| format!("{i}\r\nedited\n");
+        for i in 0..count {
+            repo.write(&format!("f{i}.txt"), &edited(i));
+        }
+        let session = Session::default();
+        let id = session.open(repo.path()).unwrap().id;
+        let paths: Vec<String> = (0..count).map(|i| format!("f{i}.txt")).collect();
+        let before = loose(&repo);
+        session.discard(id, &paths).unwrap();
+        assert_eq!(repo.git(&["status", "--porcelain"]), "");
+        let added = loose(&repo) - before;
+        assert!(added < 10, "{count} files left {added} loose objects");
+
+        session.undo(id).unwrap();
+        for i in 0..count {
+            let bytes = std::fs::read(repo.path().join(format!("f{i}.txt"))).unwrap();
+            assert_eq!(bytes, edited(i).as_bytes(), "f{i}.txt of {count}");
+        }
+        repo.git(&["fsck", "--no-progress"]);
+    }
+}
+
 #[test]
 fn staging_a_few_files_stays_plain_git_add() {
     let repo = TestRepo::init();

@@ -11,7 +11,7 @@ use crate::cli::GitCli;
 use crate::config;
 use crate::jobs::{self, JobKind, JobSpec};
 use crate::oplog::OpLog;
-use crate::repo::{self, Error, Repo};
+use crate::repo::{self, Error, Repo, Status};
 use crate::watch::{self, RepoWatcher, WatchDelta};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -24,6 +24,11 @@ pub(super) enum RefreshKind {
 /// Only explicit [`Touched::None`] allows reusing a cached status when rules/HEAD match.
 pub(super) enum Touched {
     None,
+    /// HEAD and the index at most: git wrote no work-tree file itself. An index `restored` from
+    /// a copy may have stat data to catch up.
+    Index {
+        restored: bool,
+    },
     Paths(Vec<String>),
     Unknown,
 }
@@ -36,8 +41,13 @@ impl Session {
     /// # Errors
     /// [`Error::UnknownRepo`], or a read error.
     pub fn refresh(&self, id: u32) -> Result<Opened, Error> {
-        let mut opened = self.refresh_inner(id, RefreshKind::Full, false)?;
-        opened.state = Some(self.repo_state(id)?);
+        let slot = self.get(id)?.slot;
+        let (mut opened, status) = self.refresh_slot(id, &slot, RefreshKind::Full, false)?;
+        slot.wake(Wake::Changed);
+        opened.state = Some(match status {
+            Some((read, status)) => self.state_with(id, read, status, false)?,
+            None => self.repo_state(id)?,
+        });
         Ok(opened)
     }
 
@@ -48,18 +58,20 @@ impl Session {
         force_reload: bool,
     ) -> Result<Opened, Error> {
         let slot = self.get(id)?.slot;
-        let opened = self.refresh_slot(id, &slot, kind, force_reload)?;
+        let (opened, _) = self.refresh_slot(id, &slot, kind, force_reload)?;
         slot.wake(Wake::Changed);
         Ok(opened)
     }
 
+    /// Also answers the status it read, with the number that read has among the
+    /// [`crate::repo_state::RepoState`]s.
     fn refresh_slot(
         &self,
         id: u32,
         slot: &Arc<RepoSlot>,
         kind: RefreshKind,
         force_reload: bool,
-    ) -> Result<Opened, Error> {
+    ) -> Result<(Opened, Option<(u32, Status)>), Error> {
         let started = Instant::now();
         if kind == RefreshKind::Full {
             slot.watch(RepoWatcher::catch_up);
@@ -68,8 +80,8 @@ impl Session {
         // Read after the lock: a refresh that just finished may have swapped it.
         let open = self.get(id)?;
         if kind == RefreshKind::Full {
-            open.repo.invalidate_index_cache();
-            crate::caches::invalidate_worktree_caches(&open.repo);
+            let metas_moved = slot.watch(|w| lock(&w.dirty()).take_metas_moved());
+            crate::caches::invalidate_worktree_caches(&open.repo, metas_moved.unwrap_or(true));
         }
         let stamp = config_stamp(&open.repo);
         let stamp_changed = stamp != open.config_stamp;
@@ -89,10 +101,14 @@ impl Session {
         } else {
             open.repo.clone()
         };
+        let mut status = None;
         let dirty = match kind {
             RefreshKind::Full => {
                 if slot.watched() {
-                    !self.read_status_cached(&open, &repo)?.entries.is_empty()
+                    let read = self.next_state_read();
+                    let (_, read_status) =
+                        status.insert((read, self.read_status_cached(&open, &repo)?));
+                    !read_status.entries.is_empty()
                 } else {
                     repo.is_dirty()?
                 }
@@ -110,9 +126,9 @@ impl Session {
                 };
                 let mut opened = self.replace(id, updated)?;
                 opened.refs_moved = stamp_changed;
-                return Ok(opened);
+                return Ok((opened, status));
             }
-            return Ok(opened(id, &open));
+            return Ok((opened(id, &open), status));
         };
         let (final_stamp, final_hash) = if reload {
             (config_stamp(&repo), config::config_meaningful_hash(&repo))
@@ -140,7 +156,7 @@ impl Session {
             },
             started,
         );
-        Ok(opened)
+        Ok((opened, status))
     }
 
     /// Runs a git write on repository `id` with the watcher paused, records it in
@@ -172,6 +188,23 @@ impl Session {
             OpLog::for_repo(&open.repo).record(&open.repo, git, action, || op(&open.repo, git))?;
             Ok(action)
         })
+    }
+
+    /// As [`Session::write`], for an action that moves HEAD and the index and no file, as a
+    /// commit does. Files its hooks write are seen by the watcher.
+    pub(super) fn write_index(
+        &self,
+        id: u32,
+        action: &str,
+        op: impl FnOnce(&Repo, &GitCli) -> Result<(), Error>,
+    ) -> Result<Opened, Error> {
+        let started = Instant::now();
+        self.exclusive_job(id, action, false, |open, git| {
+            OpLog::for_repo(&open.repo).record(&open.repo, git, action, || op(&open.repo, git))?;
+            Ok(((), Touched::Index { restored: false }))
+        })?;
+        self.record_timing(action, started);
+        self.refresh(id)
     }
 
     pub(super) fn write_paths(
@@ -339,7 +372,7 @@ impl Session {
         open.values().map(|o| o.slot.folder.clone()).collect()
     }
 
-    fn exclusive_job<T>(
+    pub(super) fn exclusive_job<T>(
         &self,
         id: u32,
         title: &str,
@@ -381,6 +414,11 @@ impl Session {
         } else {
             None
         };
+        // Only worth it when it's the index the kept status was read against.
+        let index_before = prev_cache
+            .as_ref()
+            .and_then(|_| open.repo.cached_index().ok())
+            .filter(|_| status_key(&open.repo) == key_before);
         let (mut invalidate, enter_epoch) = InvalidateOnDrop::new(&slot.status, dirty.clone());
         let (value, touched) = f(&open, &git).inspect_err(|_| {
             // git moved something before failing: the view has to look. Changed files
@@ -390,12 +428,21 @@ impl Session {
             }
         })?;
         let mut refresh_stats = None;
+        if !matches!(touched, Touched::None) {
+            open.repo.invalidate_index_cache();
+        }
+        // Before anything is read: a move meanwhile leaves a key that no longer matches.
+        let key_after = status_key(&open.repo);
+        let same_rules = || status_rules_stamp(&open.repo) == rules_before;
+        let restored = matches!(touched, Touched::Index { restored: true });
+        let may_move_head = matches!(touched, Touched::Index { .. });
         let candidate = match touched {
             Touched::Unknown => None,
             Touched::Paths(paths) if paths.is_empty() => None,
-            Touched::None => (status_key(&open.repo) == key_before
-                && status_rules_stamp(&open.repo) == rules_before)
-                .then_some(Vec::new()),
+            Touched::None => (key_after == key_before && same_rules()).then_some(Vec::new()),
+            Touched::Index { .. } => index_before
+                .filter(|_| same_rules())
+                .and_then(|before| open.repo.restaged_since(&before).ok().flatten()),
             Touched::Paths(paths) => Some(paths),
         };
         if let (Some(mut cached), Some(dirty_arc), Some(mut patched_paths)) =
@@ -404,10 +451,15 @@ impl Session {
             && patched_paths.len() <= watch::MAX_PATCH_PATHS
             && patched_paths.iter().all(|p| watch::is_incremental_path(p))
         {
-            open.repo.invalidate_index_cache();
-            let key_after = status_key(&open.repo);
+            let head_moved = !key_after.same_head(&cached.key);
+            let head_followed = !head_moved
+                || may_move_head
+                    && key_after.same_branch(&cached.key)
+                    && follow_head(&open.repo, &mut cached.status).is_ok();
             // An empty pathspec would scan everything: nothing to patch then.
-            let patched = if patched_paths.is_empty() {
+            let patched = if !head_followed {
+                None
+            } else if patched_paths.is_empty() {
                 Some(false)
             } else {
                 open.repo
@@ -418,9 +470,7 @@ impl Session {
                         has_stale_stats
                     })
             };
-            if key_after.same_head(&cached.key)
-                && let Some(has_stale_stats) = patched
-            {
+            if let Some(has_stale_stats) = patched.map(|stale| stale || restored) {
                 let mut d = lock(&dirty_arc);
                 if d.epoch() == seen_epoch {
                     let exit_epoch = d.mark_full();
@@ -444,6 +494,12 @@ impl Session {
         }
         Ok(value)
     }
+}
+
+/// Makes a status read before HEAD moved say what's staged against the new HEAD.
+fn follow_head(repo: &Repo, status: &mut Status) -> Result<(), Error> {
+    status.head = repo.head()?;
+    repo.restage_entries(&mut status.entries)
 }
 
 #[cfg(test)]

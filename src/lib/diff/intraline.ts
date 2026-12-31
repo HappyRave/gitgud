@@ -116,6 +116,26 @@ export function intralineDiff(oldLine: string, newLine: string): { left: InlineS
   return { left, right };
 }
 
+/** The text a removed or added line stands against: the line at the same place in the run on the other side. */
+export function counterpart(lines: Hunk["lines"], index: number): string | null {
+  const { kind } = lines[index];
+  if (kind === "context") {
+    return null;
+  }
+  const edge = (from: number, step: 1 | -1, of: string) => {
+    let i = from;
+    while (lines[i + step]?.kind === of) {
+      i += step;
+    }
+    return i;
+  };
+  const start = edge(index, -1, kind);
+  const across = kind === "removed" ? edge(index, 1, kind) + 1 : edge(start, -1, "removed");
+  const at = across + index - start;
+  const reached = kind === "removed" ? at <= edge(across - 1, 1, "added") : at < start;
+  return reached ? lines[at].text : null;
+}
+
 /** Maps line index in `hunk.lines` to its intra-line spans when removed/added lines pair up cleanly. */
 export function pairHunkLines(hunk: Hunk): Map<number, InlineSpan[]> {
   const map = new Map<number, InlineSpan[]>();

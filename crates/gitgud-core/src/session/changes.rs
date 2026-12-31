@@ -248,7 +248,7 @@ impl Session {
         }
         self.write_with_paths(id, verb, |open, git| {
             let (expanded, action) = if unity::find_unity_root(open.repo.root()).is_some() {
-                let status = open.repo.status_of(&with_meta_partners(paths))?;
+                let status = open.repo.status_covering(&with_meta_partners(paths))?;
                 let (expanded, paired) = unity::expand_meta_pairs_for(&status, paths, mode);
                 let action = label_paths_meta(verb, paths, &expanded, &paired);
                 (expanded, action)

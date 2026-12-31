@@ -246,6 +246,7 @@
     loading = true;
     filling = false;
     filter = "";
+    changesShown = CHANGES_STEP;
     notesOpen = false;
     status = { label: "Loading model…", value: null };
     run?.abort();
@@ -391,6 +392,9 @@
   const shown = $derived((single && !sources) || chrome ? "textured" : prefs.modelShading);
   /** The change list gets a filter box past this many entries (a scene's hierarchy). */
   const FILTER_FROM = 8;
+  /** Changes listed at first, and added by "Show more". */
+  const CHANGES_STEP = 200;
+  let changesShown = $state(CHANGES_STEP);
   const filtered = $derived(filter.trim() ? changes.filter((c) => c.name.toLowerCase().includes(filter.trim().toLowerCase())) : changes);
   const sym = { added: "+", removed: "−", modified: "~" } as const;
   const ready = $derived(!loading && !errors.after);
@@ -505,11 +509,14 @@
           {#if changes.length > FILTER_FROM}
             <input class="filter" type="search" placeholder="Filter {changes.length} changes" aria-label="Filter changes" bind:value={filter} />
           {/if}
-          {#each filtered as c, i (i)}
+          {#each filtered.slice(0, changesShown) as c, i (i)}
             <button type="button" title="Fly to {c.name}" onclick={() => stage?.frame(c.obj)}>
               <span class="dot" style:background={TINT[c.kind]}></span><b>{sym[c.kind]}</b>{c.name}<span class="why">{c.note}</span>
             </button>
           {/each}
+          {#if filtered.length > changesShown}
+            <button type="button" onclick={() => (changesShown += CHANGES_STEP)}>{(filtered.length - changesShown).toLocaleString("en-US")} more · Show more</button>
+          {/if}
         </div>
       {/if}
 

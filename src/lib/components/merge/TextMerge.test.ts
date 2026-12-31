@@ -77,6 +77,50 @@ describe("TextMerge", () => {
     expect(screen.getAllByText("top1")).toHaveLength(3);
   });
 
+  it("opens a long unchanged run by steps", async () => {
+    setup({ text: { finalNewline: true, chunks: [{ kind: "same", lines: long("top", 1000) }, TEXT.chunks[1]] } });
+    await fireEvent.click((await screen.findAllByRole("button", { name: "⋯ 997 unchanged lines · Show 400" }))[1]);
+    expect(screen.getAllByText("top400")).toHaveLength(3);
+    expect(screen.queryByText("top401")).toBeNull();
+    expect(screen.getAllByText("top1000")).toHaveLength(3);
+    await fireEvent.click(screen.getAllByRole("button", { name: "⋯ 597 unchanged lines" })[0]);
+    expect(screen.getAllByText("top999")).toHaveLength(3);
+    expect(screen.queryByRole("button", { name: /unchanged lines/ })).toBeNull();
+  });
+
+  it("shows the first 400 lines of a huge conflict and says how many are hidden, but saves them all", async () => {
+    const { onsave } = setup({
+      text: { finalNewline: false, chunks: [{ kind: "conflict", yours: long("y", 900), base: [], theirs: long("t", 401) }] },
+    });
+    await screen.findByText("Conflict 1 of 1");
+    expect(screen.getByText("y400")).toBeInTheDocument();
+    expect(screen.queryByText("y401")).toBeNull();
+    expect(screen.getByRole("button", { name: "⋯ 1 more line" })).toBeInTheDocument();
+
+    await fireEvent.click(screen.getByRole("button", { name: "⋯ 500 more lines · Show 400" }));
+    expect(screen.getByText("y800")).toBeInTheDocument();
+    expect(screen.getByText("t401")).toBeInTheDocument();
+
+    await key({ key: "ArrowLeft", altKey: true });
+    expect(screen.getAllByText("y800")).toHaveLength(2);
+    expect(screen.queryByText("y801")).toBeNull();
+    await key({ key: "Enter", ctrlKey: true });
+    expect(onsave).toHaveBeenCalledWith(long("y", 900).join("\n"), "keep yours");
+  });
+
+  it("showing hidden lines leaves an open edit box alone", async () => {
+    setup({ text: { finalNewline: true, chunks: [{ kind: "conflict", yours: long("y", 900), base: [], theirs: ["x".repeat(3000)] }] } });
+    await screen.findByText("Conflict 1 of 1");
+    await key({ key: "e" });
+    for (const name of [/more lines/, "Show more"]) {
+      // A press that isn't prevented moves the focus, which commits the edit.
+      expect(await fireEvent.mouseDown(screen.getByRole("button", { name }))).toBe(false);
+      await fireEvent.click(screen.getByRole("button", { name }));
+    }
+    expect(screen.getByLabelText("Edit result")).toBeInTheDocument();
+    expect(screen.getByText("0 of 1 resolved")).toBeInTheDocument();
+  });
+
   it("Alt+← / Alt+→ pick per hunk, move to the next open one, and Ctrl+Enter saves", async () => {
     const { onsave } = setup();
     await screen.findByText("Conflict 1 of 2");

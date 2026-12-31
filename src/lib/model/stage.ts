@@ -29,7 +29,7 @@ import { disposeLoadedModel } from "./cache";
 import type { LoadedModel } from "./load";
 import { type Instanced, instance, shownInScene } from "./instancing";
 import { ShadingKit, textureEvents } from "./materials";
-import { FOV, fitDistance, framingCamera } from "./runtime";
+import { FOV, fitDistance, framingCamera } from "./framing";
 
 /** "merged": the newer version only, with the older one's changed objects as amber wire ghosts. */
 export type CompareMode = "side" | "swipe" | "onion" | "merged";
@@ -384,6 +384,9 @@ export class ModelStage {
 
   /** Tints the shown model by merge source (`null`: compare the sides as usual). */
   setSources(sources: Map<string, MergeSource> | null) {
+    if (sources === this.sources) {
+      return;
+    }
     this.sources = sources;
     const [before, after] = this.sides;
     if (after) {

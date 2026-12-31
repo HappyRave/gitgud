@@ -8,11 +8,13 @@ use serde::Serialize;
 use crate::cli::GitCli;
 use crate::diff::is_binary;
 use crate::repo::{Change, EntryKind, Error, Repo, Status, read_err};
-use crate::sync::lock;
+use crate::sync::{lock, map_bounded};
 
 /// Untracked text files larger than this aren't counted: an agent's dumps or logs
 /// would cost a full read for one number.
 const COUNT_MAX: u64 = 4 << 20;
+/// How many untracked files are worth counting on several threads.
+const THREADS_FROM: usize = 64;
 /// Characters of paths per `git diff` call, well under Windows' command-line limit.
 const ARGS_CHARS: usize = 20_000;
 /// git matches each path it is given against every index entry: past this many, diffing
@@ -54,8 +56,9 @@ pub(crate) struct Counted {
     unstaged: Counts,
 }
 
-/// Each file's count with what it was counted from; `None` when git has nothing to show for it.
-type Counts = BTreeMap<String, (Key, Option<FileStat>)>;
+/// A file's count with what it was counted from; `None` when git has nothing to show for it.
+type Count = (Key, Option<FileStat>);
+type Counts = BTreeMap<String, Count>;
 
 /// A file's blob and mode in the index, and its size and time on disk.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -143,20 +146,29 @@ pub fn change_stats(git: &GitCli, repo: &Repo, status: &Status) -> Result<Change
         };
         Some((e.path.as_str(), e.worktree?, key))
     });
-    let mut new = BTreeMap::new();
-    for e in &status.entries {
-        if e.kind == EntryKind::Untracked && !e.lfs {
-            let key = Key {
-                index: None,
-                file: stamp(&repo.root().join(&e.path)),
-            };
-            let stat = match last.unstaged.remove(&e.path) {
-                Some((k, stat)) if k == key => stat,
-                _ => untracked_stat(repo.root(), &e.path),
-            };
-            new.insert(e.path.clone(), (key, stat));
-        }
-    }
+    let new: Vec<(&str, Option<Count>)> = status
+        .entries
+        .iter()
+        .filter(|e| e.kind == EntryKind::Untracked && !e.lfs)
+        .map(|e| (e.path.as_str(), last.unstaged.remove(&e.path)))
+        .collect();
+    let count_new = |(path, counted): &(&str, Option<Count>)| {
+        let key = Key {
+            index: None,
+            file: stamp(&repo.root().join(path)),
+        };
+        let stat = match counted {
+            Some((k, stat)) if *k == key => stat.clone(),
+            _ => untracked_stat(repo.root(), path),
+        };
+        ((*path).to_owned(), (key, stat))
+    };
+    // Threads of its own: the shared pools can be busy for minutes.
+    let mut new: Counts = if new.len() < THREADS_FROM {
+        new.iter().map(count_new).collect()
+    } else {
+        map_bounded(&new, 6, count_new).into_iter().collect()
+    };
     let mut unstaged = count(git, repo.root(), &["diff"], edited, last.unstaged)?;
     unstaged.append(&mut new);
     let list = |counts: &Counts| {
@@ -564,6 +576,29 @@ mod tests {
 
         let first = commit_stats(&git, &repo, &root).unwrap();
         assert_eq!(get(&first, "code.cs").added, 2);
+    }
+
+    #[test]
+    fn counts_many_new_files_while_the_shared_pool_is_busy() {
+        let t = TestRepo::init();
+        for i in 0..THREADS_FROM {
+            t.write(&format!("new{i}.txt"), &"line\n".repeat(i));
+        }
+        let (free, busy) = std::sync::mpsc::channel::<()>();
+        let busy = std::sync::Arc::new(std::sync::Mutex::new(busy));
+        let pool = crate::sync::io_pool();
+        for _ in 0..pool.current_num_threads() {
+            let busy = busy.clone();
+            pool.spawn(move || {
+                let _ = lock(&busy).recv();
+            });
+        }
+        let counted = stats(&t).unstaged;
+        drop(free);
+        assert_eq!(counted.len(), THREADS_FROM);
+        for i in 0..THREADS_FROM {
+            assert_eq!(get(&counted, &format!("new{i}.txt")).added, i as u32);
+        }
     }
 
     #[test]

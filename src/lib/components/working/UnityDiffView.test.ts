@@ -43,6 +43,27 @@ const SAMPLE: UnityYamlDiff = {
 };
 
 describe("UnityDiffView", () => {
+  it("shows a card's first 200 properties, then twice as many per click, for that card only", async () => {
+    const properties = Array.from({ length: 450 }, (_, i) => ({ ...SAMPLE.objects[0].properties[0], property: `points[${i}]` }));
+    const objects = SAMPLE.objects.map((o) => ({ ...o, properties }));
+    render(UnityDiffView, { diff: { ...SAMPLE, objects } });
+
+    expect(screen.getAllByText("points[199]")).toHaveLength(2);
+    expect(screen.queryByText("points[200]")).toBeNull();
+    expect(screen.getAllByText(/250 more properties/)).toHaveLength(2);
+    await fireEvent.click(screen.getAllByRole("button", { name: "Show more" })[0]);
+    expect(screen.getAllByText("points[399]")).toHaveLength(1);
+    expect(screen.getByText(/^50 more properties/)).toBeInTheDocument();
+  });
+
+  it("cuts a huge value and its tooltip", () => {
+    const huge = "f".repeat(9_000);
+    const objects = [{ ...SAMPLE.objects[0], properties: [{ property: "_typelessdata", before: null, after: huge, beforeDisplay: null, afterDisplay: huge }] }];
+    render(UnityDiffView, { diff: { ...SAMPLE, objects } });
+    const cell = screen.getByText(/7,000 characters hidden/).closest("td")!;
+    expect(cell.title).toHaveLength(2000);
+  });
+
   it("shows object hierarchy, component script names, and filters properties", async () => {
     render(UnityDiffView, { diff: SAMPLE });
 
