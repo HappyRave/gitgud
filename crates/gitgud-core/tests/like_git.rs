@@ -811,6 +811,69 @@ fn an_action_stopped_halfway_is_taken_back_once_its_files_are_free() {
     });
 }
 
+/// Its entry still knows the files it changed, so Undo finishes the job later.
+#[cfg(windows)]
+#[test]
+fn an_action_that_couldnt_be_taken_back_is_undone_whole_later() {
+    let repo = base();
+    repo.git(&["checkout", "-q", "behind"]);
+    let session = Session::default();
+    let id = session.open(repo.path()).unwrap().id;
+    let before = look(&repo, true);
+    let paths = [&all()[..], &["gone.txt".into(), "dir/added.txt".into()]].concat();
+    let mut held = None;
+    let error = session
+        .write_destructive(id, "Update", &paths, |r, g| {
+            let blocks = hold(&repo, "c.txt", FILE_SHARE_READ);
+            let ran = r.checkout(g, "other");
+            drop(blocks);
+            held = Some(hold(&repo, "a.txt", FILE_SHARE_READ));
+            ran
+        })
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("couldn't all be put back"), "{error}");
+    drop(held);
+
+    let entry = &session.op_log(id).unwrap()[0];
+    assert_eq!(entry.action, "Update (failed)");
+    assert!(entry.paths.contains(&"a.txt".to_owned()), "{entry:?}");
+    session.undo(id).unwrap();
+    assert_eq!(look(&repo, true), before);
+}
+
+/// The refs and the index went back, then git could write no file: Undo starts from there.
+#[test]
+fn an_action_taken_back_but_for_its_files_is_undone_whole_later() {
+    let repo = base();
+    repo.git(&["checkout", "-q", "behind"]);
+    let session = Session::default();
+    let id = session.open(repo.path()).unwrap().id;
+    let before = look(&repo, true);
+    let paths = [&all()[..], &["gone.txt".into(), "dir/added.txt".into()]].concat();
+    let attributes = repo.path().join(".git/info/attributes");
+    let error = session
+        .write_destructive(id, "Update", &paths, |r, g| {
+            r.checkout(g, "other")?;
+            repo.write("c.txt", "old\n");
+            // The first file is written, and none after it.
+            repo.git(&["config", "filter.once.clean", "cat"]);
+            repo.git(&["config", "filter.once.smudge", "mkdir .git/once && cat"]);
+            repo.git(&["config", "filter.once.required", "true"]);
+            std::fs::create_dir_all(attributes.parent().unwrap()).unwrap();
+            std::fs::write(&attributes, "*.txt filter=once\n").unwrap();
+            Ok(())
+        })
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("couldn't all be put back"), "{error}");
+    assert_eq!(rev(&repo, "HEAD"), rev(&repo, "behind"), "{error}");
+    std::fs::remove_file(&attributes).unwrap();
+
+    session.undo(id).unwrap();
+    assert_eq!(look(&repo, true), before);
+}
+
 /// The op log's own ways back, which git has no word for.
 #[cfg(windows)]
 #[test]

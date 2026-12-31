@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onDestroy, onMount } from "svelte";
   import { branchTimes, type Branches } from "$lib/api";
   import { markRuns } from "$lib/changes/filter";
   import { dismissOnOutside } from "$lib/dismiss";
@@ -53,6 +53,9 @@
       (err) => console.error("branch times:", err),
     );
   });
+
+  // Its pill can go first, as when a rebase starts: the keys must not wait for a list that is gone.
+  onDestroy(() => onclose());
 
   function pick(row: PickRow | typeof NEW) {
     onclose();

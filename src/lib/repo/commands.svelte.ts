@@ -46,7 +46,7 @@ export class RepoCommands {
    * with nothing to undo git's reason shows in the banner.
    */
   can = $derived.by<Record<CommandName, boolean>>(() => {
-    const { session, conflicts, edits, nav } = this.deps;
+    const { session, conflicts, extras, edits, nav } = this.deps;
     const opened = !!session.opened;
     const pulling = session.fetching?.op === "pull";
     const conflicted = !!conflicts.view;
@@ -55,13 +55,13 @@ export class RepoCommands {
     const remote = opened && !session.writing && !conflicted && !planning;
     return {
       fetch: opened,
-      pull: remote && !!this.deps.extras.currentBranch?.upstream,
+      pull: remote && !!extras.currentBranch?.upstream,
       push: remote && session.status?.head.kind === "branch",
       stash: opened && !session.busy && !conflicted && !planning && !!session.status?.entries.length,
       undo: opened && !planning && !pulling,
       redo: opened && !planning && !pulling,
       newBranch: opened && !conflicted && !planning,
-      switchBranch: opened && !conflicted && !planning && !session.rebasing,
+      switchBranch: opened && !!extras.branchData && !conflicted && !planning && !session.rebasing,
       find: opened && !conflicted && !nav.comparing,
       sidebar: opened && nav.layout !== "full",
     };

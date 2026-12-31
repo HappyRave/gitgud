@@ -434,9 +434,31 @@ impl OpLog {
         }
     }
 
-    /// Undoes `entry` right after its action, waiting for files held for a moment only.
+    /// Undoes `entry` right after its action, waiting for files held for a moment only. When it
+    /// can't, `entry` holds what is left to undo.
     fn take_back(&self, repo: &Repo, git: &GitCli, entry: &mut Entry) -> Result<(), Error> {
-        self.split_paths(entry)?;
+        let paths = entry.paths.clone();
+        let back = self
+            .split_paths(entry)
+            .and_then(|()| self.step_back(repo, git, entry));
+        entry.paths = paths;
+        if back.is_err() && entry.undone {
+            // The refs and the index are back: only files are left.
+            match Snapshots::for_repo(repo).take_scoped(repo, git, &entry.paths) {
+                Ok(tree) => {
+                    entry.after = State {
+                        worktree: Some(tree),
+                        review: entry.after.review.take(),
+                        ..entry.before.clone()
+                    };
+                }
+                Err(e) => eprintln!("gitgud: can't tell what \"{}\" left: {e}", entry.action),
+            }
+        }
+        back
+    }
+
+    fn step_back(&self, repo: &Repo, git: &GitCli, entry: &mut Entry) -> Result<(), Error> {
         patiently(|| {
             if !entry.undone {
                 let entries = std::slice::from_mut(&mut *entry);

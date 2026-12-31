@@ -102,6 +102,7 @@ describe("FileDiffPane", () => {
   it.each([
     ["Assets/Level.unity", "unity_asset_info"],
     ["Data/Boats.csv", "data_tables"],
+    ["Assets/M/hull.mat", "unity_asset_info"],
   ])("offers to fetch %s when its LFS object isn't here", async (path, read) => {
     setViewMode(path, "visual");
     const oid = "a".repeat(64);

@@ -278,6 +278,37 @@ describe("start page: sidebar", () => {
     expect(await screen.findByRole("textbox", { name: /name/i })).toHaveValue("fix/boat");
   });
 
+  it("Ctrl+Shift+K does nothing while the branches can't be read, and holds no other key back", async () => {
+    app({ launch_path: () => "C:/work/repo", branches: () => Promise.reject("packed-refs is broken") });
+    render(Page);
+    expect(await screen.findByText(/packed-refs is broken/)).toBeInTheDocument();
+
+    await fireEvent.keyDown(window, { key: "K", ctrlKey: true, shiftKey: true });
+    await fireEvent.keyDown(window, { key: "b", ctrlKey: true });
+    expect(await screen.findByRole("textbox", { name: /name/i })).toBeInTheDocument();
+  });
+
+  it("a rebase started elsewhere closes the branch list for good", async () => {
+    let rebasing = false;
+    app({
+      launch_path: () => "C:/work/repo",
+      rebase_state: () => (rebasing ? { branch: "main", onto: "origin/main", step: 1, total: 2, subject: "Add b", conflicts: [], editing: true } : null),
+      branch_times: () => ({}),
+      refresh_repo: () => mkOpened(),
+    });
+    render(Page);
+    await fireEvent.click(await screen.findByRole("button", { name: "Current branch: main" }));
+    expect(screen.getByRole("dialog", { name: "Switch branch" })).toBeInTheDocument();
+
+    rebasing = true;
+    await emit("repo-changed", { id: 1, changes: null });
+    await vi.waitFor(() => expect(screen.queryByRole("dialog", { name: "Switch branch" })).toBeNull());
+    rebasing = false;
+    await emit("repo-changed", { id: 1, changes: null });
+    await screen.findByRole("button", { name: "Current branch: main" });
+    expect(screen.queryByRole("dialog", { name: "Switch branch" })).toBeNull();
+  });
+
   it("a slow checkout shows what is running in the strip, over the last notice", async () => {
     let finish!: () => void;
     app({

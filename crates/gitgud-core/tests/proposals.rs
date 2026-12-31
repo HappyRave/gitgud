@@ -5,8 +5,9 @@ use gitgud_core::cli::GitCli;
 use gitgud_core::git::locate;
 use gitgud_core::graph::{Graph, GraphOrder};
 use gitgud_core::proposals::{
-    CreateProposalInput, ProposalStatus, agent_status, create_proposal, get_proposal,
-    list_proposals, reject_proposal, request_changes, wait_for_proposal, withdraw_proposal,
+    CreateProposalInput, ProposalStatus, agent_status, approve_proposal, create_proposal,
+    get_proposal, list_proposals, reject_proposal, request_changes, wait_for_proposal,
+    withdraw_proposal,
 };
 use gitgud_core::repo;
 use gitgud_core::session::Session;
@@ -131,6 +132,31 @@ fn withdrawing_and_rejecting_end_a_proposal() {
     let rejected = reject_proposal(&opened, &git, &id, Some("duplicate")).unwrap();
     assert_eq!(rejected.status, ProposalStatus::Rejected);
     assert_eq!(rejected.comments[0].text, "duplicate");
+}
+
+#[test]
+fn an_id_that_leads_elsewhere_creates_no_file() {
+    let repo = TestRepo::init();
+    repo.write("a.txt", "a\n").commit_all("initial");
+    let git = cli();
+    let opened = repo::open(repo.path()).unwrap();
+
+    for id in ["/../../index", "/../../../index", "/../../made/x"] {
+        for refused in [
+            withdraw_proposal(&opened, &git, id).unwrap_err(),
+            reject_proposal(&opened, &git, id, None).unwrap_err(),
+            request_changes(&opened, id, "why", None).unwrap_err(),
+            approve_proposal(&opened, &git, id, None, &[], false).unwrap_err(),
+        ] {
+            assert!(
+                refused.to_string().contains("not a proposal id"),
+                "{refused}"
+            );
+        }
+    }
+    for made in [".git/index.lock", "index.lock", ".git/made"] {
+        assert!(!repo.path().join(made).exists(), "{made}");
+    }
 }
 
 #[test]

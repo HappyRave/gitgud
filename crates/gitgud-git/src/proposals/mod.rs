@@ -229,6 +229,7 @@ impl Drop for ReservedProposal {
 }
 
 fn lock_proposal(repo: &Repo, proposal_id: &str) -> Result<FileLock, Error> {
+    ensure_id(proposal_id)?;
     FileLock::acquire(
         &proposals_dir(repo).join(format!(".{proposal_id}.lock")),
         &format!("Proposal '{proposal_id}' is busy; try again"),
@@ -518,7 +519,6 @@ pub fn inbox(repo: &Repo) -> Result<Inbox, Error> {
 /// # Errors
 /// [`Error::Refused`] for one that reads (reject it) or an unknown id; git's error.
 pub fn remove_unreadable(repo: &Repo, git: &GitCli, proposal_id: &str) -> Result<(), Error> {
-    ensure_id(proposal_id)?;
     let _lock = lock_proposal(repo, proposal_id)?;
     if !inbox(repo)?.unreadable.iter().any(|u| u.id == proposal_id) {
         return Err(Error::Refused(format!(
