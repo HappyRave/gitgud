@@ -43,6 +43,12 @@ async function planFrom(page: Page, subject: string) {
 const row = (page: Page, subject: string) => page.getByRole("listbox", { name: "Plan" }).getByRole("option").filter({ hasText: subject });
 const status = (page: Page, text: string) => page.getByRole("status").getByText(text, { exact: false }).waitFor(WAIT);
 
+/** Ctrl+Enter does nothing until the plan as it stands is predicted; the texts of the last prediction stay up meanwhile. */
+async function startPlan(page: Page) {
+  await page.getByRole("button", { name: /Start rebase/, disabled: false }).waitFor(WAIT);
+  await page.keyboard.press("Control+Enter");
+}
+
 async function shot(page: Page, name: string) {
   mkdirSync(SHOTS, { recursive: true });
   await page.screenshot({ path: join(SHOTS, name) });
@@ -177,8 +183,7 @@ test("plan: Update dependent branches moves them, and Ctrl+Z moves them back", a
   await page.keyboard.press("r");
   await page.getByRole("textbox", { name: /Message of/ }).fill("Add camera right");
   await page.getByRole("checkbox", { name: /Update dependent branches \(1\)/ }).check();
-  await page.getByText("no conflicts predicted").waitFor(WAIT);
-  await page.keyboard.press("Control+Enter");
+  await startPlan(page);
 
   await page.getByRole("region", { name: "History edit done" }).waitFor(WAIT);
   assert.equal(subjects(repo, "main..dep"), "Engine\nAdd camera right");
@@ -196,8 +201,7 @@ test("plan: an Edit step stops with the banner; staging and Continue amend the c
   await row(page, "Add camera rgiht").click();
   await page.keyboard.press("e");
   await row(page, "Add camera rgiht").getByText("rebase pauses here").waitFor();
-  await page.getByText("no conflicts predicted").waitFor(WAIT);
-  await page.keyboard.press("Control+Enter");
+  await startPlan(page);
 
   const banner = page.getByRole("region", { name: "Rebase in progress" });
   await banner.getByText("to edit Add camera rgiht", { exact: false }).waitFor(WAIT);
