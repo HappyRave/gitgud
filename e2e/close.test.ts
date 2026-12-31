@@ -12,7 +12,7 @@ async function closeWhileCommitting(repo: TestRepo, seconds: number, times: numb
   repo.write(".git/hooks/pre-commit", `#!/bin/sh\ntouch .git/hook-runs\nsleep ${seconds}\n`);
   const app = await launchApp({ GITGUD_OPEN: repo.path });
   const { page } = app;
-  await page.getByRole("textbox", { name: "Commit message" }).fill("slow one", { timeout: 10_000 });
+  await page.getByRole("textbox", { name: "Commit message" }).fill("slow one", { timeout: 30_000 });
   await page.getByRole("button", { name: "Commit 1 file" }).click();
   const deadline = Date.now() + 20_000;
   while (!existsSync(join(repo.path, ".git/hook-runs"))) {

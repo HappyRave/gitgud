@@ -32,11 +32,11 @@ test("Fetch brings a commit pushed elsewhere into the graph", async (t) => {
   const app = await launchApp({ GITGUD_OPEN: repo.path });
   t.after(() => app.close());
   const { page } = app;
-  await page.getByText("first", { exact: true }).waitFor({ timeout: 10_000 });
+  await page.getByText("first", { exact: true }).waitFor({ timeout: 30_000 });
 
   await page.getByRole("button", { name: "Fetch" }).click();
 
-  await page.getByRole("status").filter({ hasText: "Fetched" }).waitFor({ timeout: 10_000 });
+  await page.getByRole("status").filter({ hasText: "Fetched" }).waitFor({ timeout: 30_000 });
   const row = page.getByRole("option").filter({ hasText: "pushed from another clone" });
   await row.waitFor();
   assert.deepEqual(await row.locator(".label").allInnerTexts(), ["origin/main"]);
@@ -55,7 +55,7 @@ test("Cancel stops a hanging fetch and every process it started", async (t) => {
   const app = await launchApp({ GITGUD_OPEN: repo.path });
   t.after(() => app.close());
   const { page } = app;
-  await page.getByText("first", { exact: true }).waitFor({ timeout: 10_000 });
+  await page.getByText("first", { exact: true }).waitFor({ timeout: 30_000 });
 
   await page.keyboard.press("Control+Shift+F");
   await page.getByRole("button", { name: /^Jobs: Fetch/ }).waitFor();

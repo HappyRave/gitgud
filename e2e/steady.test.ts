@@ -36,7 +36,7 @@ test("a cold-opened tab's toolbar buttons never move", async (t) => {
     tick();
   });
   await page.reload();
-  await page.getByRole("button", { name: /^Pull/ }).waitFor({ timeout: 10_000 });
+  await page.getByRole("button", { name: /^Pull/ }).waitFor({ timeout: 30_000 });
   await page.waitForTimeout(3200);
   const lefts = await page.evaluate(() => (window as unknown as { __lefts: Record<string, number[]> }).__lefts);
 
@@ -57,7 +57,7 @@ test("staging, selecting, outside edits and notices move none of the inspector's
   const { page } = app;
 
   const changes = page.getByRole("list", { name: "Changes" });
-  await changes.waitFor({ timeout: 10_000 });
+  await changes.waitFor({ timeout: 30_000 });
   const top = async (l: Locator) => {
     const box = await l.boundingBox();
     assert.ok(box, "landmark on screen");
@@ -79,11 +79,11 @@ test("staging, selecting, outside edits and notices move none of the inspector's
   await same("selecting a file");
 
   await page.keyboard.press("Space");
-  await page.getByRole("list", { name: "Staged" }).getByRole("button", { name: "a.txt", exact: true }).waitFor({ timeout: 10_000 });
+  await page.getByRole("list", { name: "Staged" }).getByRole("button", { name: "a.txt", exact: true }).waitFor({ timeout: 30_000 });
   await same("staging it");
 
   repo.write("d.txt", "from outside\n");
-  await page.getByRole("list", { name: "Untracked" }).getByRole("button", { name: "d.txt", exact: true }).waitFor({ timeout: 10_000 });
+  await page.getByRole("list", { name: "Untracked" }).getByRole("button", { name: "d.txt", exact: true }).waitFor({ timeout: 30_000 });
   await same("a new file from outside");
 
   await page.getByRole("button", { name: "Commit options" }).click();

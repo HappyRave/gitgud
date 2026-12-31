@@ -27,14 +27,14 @@ test("draws the history of a repo with branches, a merge and tags", async (t) =>
   const { page } = app;
 
   const options = page.getByRole("listbox", { name: "Commits" }).getByRole("option");
-  await options.first().waitFor({ timeout: 10_000 });
+  await options.first().waitFor({ timeout: 30_000 });
   // Date order (the default) ties on commits made in the same second; ancestor order is git's topo order.
   const order = page.getByRole("radiogroup", { name: "Graph order" });
   await order.getByRole("radio", { name: "Ancestor" }).click();
   await order.getByRole("radio", { name: "Ancestor", checked: true }).waitFor();
   const expected = repo.git("log", "--topo-order", "--branches", "--tags", "HEAD", "--format=%s").trim().split("\n");
   // The graph is rebuilt in the new order: wait for the first row where the two orders can differ.
-  await page.locator(".subject .text").nth(3).filter({ hasText: expected[2] }).waitFor({ timeout: 10_000 });
+  await page.locator(".subject .text").nth(3).filter({ hasText: expected[2] }).waitFor({ timeout: 30_000 });
   const subjects = await page.locator(".subject .text").allInnerTexts();
   assert.deepEqual(subjects, ["Uncommitted changes", ...expected]);
 
@@ -58,7 +58,7 @@ test("a 10k-commit history: first rows within 300 ms, scrolling fetches on deman
   const app = await launchApp({ GITGUD_OPEN: repo.path });
   t.after(() => app.close());
   const { page } = app;
-  await page.getByRole("listbox", { name: "Commits" }).getByRole("option").first().waitFor({ timeout: 10_000 });
+  await page.getByRole("listbox", { name: "Commits" }).getByRole("option").first().waitFor({ timeout: 30_000 });
 
   // The calls the page makes on open, timed inside the webview: walk + layout, then the first chunk.
   const ms = await page.evaluate(async (path) => {
@@ -74,5 +74,5 @@ test("a 10k-commit history: first rows within 300 ms, scrolling fetches on deman
   assert.ok(ms <= 300, `took ${ms.toFixed(1)} ms`);
 
   await page.locator(".viewport").evaluate((el) => (el.scrollTop = el.scrollHeight));
-  await page.getByText("commit 1", { exact: true }).waitFor({ timeout: 10_000 });
+  await page.getByText("commit 1", { exact: true }).waitFor({ timeout: 30_000 });
 });

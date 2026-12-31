@@ -42,7 +42,7 @@ Remove-Item Env:UPDATE_BINDINGS
 | Frontend unit | Vitest + jsdom (`src/**/*.test.ts`, 213 files) | Shuffled order, strict `mockCommands` rejecting unmocked IPC, coverage floor in `vite.config.ts` | `pnpm coverage` |
 | Release scripts | Root Vitest (`scripts/**/*.test.ts`) | Version bumping, changelog parsing, markdown safety | `pnpm vitest run scripts` |
 | Website | Vitest (`site/src/**/*.test.ts`) | GitHub releases and their pages, changelog notes | `pnpm --dir site test` |
-| E2E (Windows) | Node test runner + Playwright over WebView2 CDP (`e2e/*.test.ts`, 29 files) | Real `gitgud.exe` with isolated `GITGUD_LIBRARY`, installer hook test (`makensis` required on CI), screenshot capture on failure | `pnpm e2e` |
+| E2E (Windows) | Node test runner + Playwright over WebView2 CDP (`e2e/*.test.ts`, 30 files) | Real `gitgud.exe` with isolated `GITGUD_LIBRARY`, installer hook test (`makensis` required on CI), git commands and backend calls counted per main action, screenshot capture on failure | `pnpm e2e` |
 
 > **Windows note:** When running `cargo test --workspace` from PowerShell, ensure `C:\Program Files\Git\usr\bin` is on `PATH` so `gix` can execute `cat` for the clean-filter tests in `crates/gitgud-core/tests/oplog.rs`.
 

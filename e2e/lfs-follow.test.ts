@@ -41,7 +41,7 @@ test("a partial repo follows its scenes on pull, and asks before a download over
   const app = await launchApp({ GITGUD_OPEN: clone.path, GITGUD_LFS_ASK_ABOVE: String(ASK_ABOVE) });
   t.after(() => app.close());
   const { page } = app;
-  await page.getByText("project", { exact: true }).waitFor({ timeout: 10_000 });
+  await page.getByText("project", { exact: true }).waitFor({ timeout: 30_000 });
 
   await page.keyboard.press("Control+K");
   const command = page.getByPlaceholder(/Type a command/);

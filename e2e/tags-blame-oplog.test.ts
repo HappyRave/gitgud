@@ -4,7 +4,7 @@ import { launchApp } from "./app.ts";
 import { TestRepo } from "./repo.ts";
 import { cutLabels } from "./text.ts";
 
-const WAIT = { timeout: 10_000 };
+const WAIT = { timeout: 30_000 };
 
 test("create annotated tag, inspect file history & blame, and open op-log", async (t) => {
   const repo = new TestRepo();

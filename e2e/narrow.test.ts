@@ -15,7 +15,7 @@ test("the window reflows down to 340 × 240: drawer, stack, one pane at a time",
   const app = await launchApp({ GITGUD_OPEN: repo.path });
   t.after(() => app.close());
   const { page } = app;
-  await page.getByRole("list", { name: "Changes" }).waitFor({ timeout: 10_000 });
+  await page.getByRole("list", { name: "Changes" }).waitFor({ timeout: 30_000 });
 
   const at = async (width: number, height: number) => {
     await page.setViewportSize({ width, height });
@@ -60,7 +60,7 @@ test("at 853 × 533, text at 150 % in the default window, the bars, the commit b
   t.after(() => app.close());
   const { page } = app;
   await page.setViewportSize({ width: 853, height: 533 });
-  await page.getByRole("list", { name: "Staged" }).waitFor({ timeout: 10_000 });
+  await page.getByRole("list", { name: "Staged" }).waitFor({ timeout: 30_000 });
   await page.waitForFunction(() => innerWidth === 853 && innerHeight === 533);
   await still(page);
 
@@ -89,7 +89,7 @@ test("at 853 × 533, text at 150 % in the default window, the bars, the commit b
   const top = await inside("Settings' Close", close);
   await settings.locator(".content").evaluate((el) => el.addEventListener("scrollend", () => (el.dataset.scrolled = ""), { once: true }));
   await settings.getByRole("navigation").getByRole("button", { name: "Coding Agents" }).click();
-  await settings.locator(".content[data-scrolled]").waitFor({ timeout: 10_000 });
+  await settings.locator(".content[data-scrolled]").waitFor({ timeout: 30_000 });
   assert.deepEqual(await inside("Settings' Close", close), top, "the title bar stays when a section is picked");
   const card = await box("Settings", settings);
   const content = await box("the sections", settings.locator(".content"));

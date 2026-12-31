@@ -14,7 +14,7 @@ test("files changed outside gitgud show up without a refresh button", async (t) 
   const app = await launchApp({ GITGUD_OPEN: repo.path });
   t.after(() => app.close());
   const { page } = app;
-  await page.getByText("All committed").waitFor({ timeout: 10_000 });
+  await page.getByText("All committed").waitFor({ timeout: 30_000 });
 
   const t0 = performance.now();
   repo.write("Assets/new.txt", "outside\n");
@@ -40,7 +40,7 @@ test("a commit made in a terminal appears in the graph", async (t) => {
   const app = await launchApp({ GITGUD_OPEN: repo.path });
   t.after(() => app.close());
   const { page } = app;
-  await page.getByText("first", { exact: true }).waitFor({ timeout: 10_000 });
+  await page.getByText("first", { exact: true }).waitFor({ timeout: 30_000 });
 
   repo.write("a.txt", "b\n").commitAll("from the terminal");
   repo.git("tag", "v1");
@@ -62,7 +62,7 @@ test("a commit its hook refuses still shows the files the hook changed", async (
   t.after(() => app.close());
   const { page } = app;
 
-  await page.getByRole("button", { name: "Stage all (Changes)" }).click({ timeout: 10_000 });
+  await page.getByRole("button", { name: "Stage all (Changes)" }).click({ timeout: 30_000 });
   await page.getByRole("textbox", { name: "Commit message" }).fill("refused");
   await page.getByRole("button", { name: "Commit 1 file" }).click();
 

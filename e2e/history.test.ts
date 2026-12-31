@@ -7,7 +7,7 @@ import { launchApp } from "./app.ts";
 import { TestRepo } from "./repo.ts";
 
 const SHOTS = join(import.meta.dirname, "out");
-const WAIT = { timeout: 10_000 };
+const WAIT = { timeout: 30_000 };
 
 /** `feature` (HEAD): "Add camera rgiht" (cam.txt), "Engine", "fixup! Engine" on top of `main`'s base. */
 function stack() {

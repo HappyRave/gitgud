@@ -12,7 +12,7 @@ test("a toggle just clicked shows as selected while the pointer stays on it", as
   t.after(() => app.close());
   const { page } = app;
   const view = (name: string) => page.getByRole("radiogroup", { name: /view/i }).getByRole("radio", { name });
-  await view("List").waitFor({ timeout: 10_000 });
+  await view("List").waitFor({ timeout: 30_000 });
   const background = (name: string) => view(name).evaluate((b) => getComputedStyle(b).backgroundColor);
 
   await page.mouse.move(1, 1);

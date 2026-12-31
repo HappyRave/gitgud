@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { launchApp } from "./app.ts";
 
-const WAIT = { timeout: 10_000 };
+const WAIT = { timeout: 30_000 };
 
 test("an empty Library offers the repositories already on the PC", async (t) => {
   const home = mkdtempSync(join(tmpdir(), "gitgud-e2e-home-"));

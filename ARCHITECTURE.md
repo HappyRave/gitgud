@@ -38,7 +38,7 @@ flowchart LR
 | Agent binary | `crates/gitgud-cli/` | 2 `.rs` (+ 1 integration test) | Read/proposal/lock CLI & stdio MCP server (`2024-11-05` to `2025-06-18`); depends on `gitgud-git` only |
 | Desktop shell | `src-tauri/` | 19 `.rs` | Tauri 2 host, typed command adapters (`JobError`), bounded split `ProtocolPool`, updater, `bindings.rs` contract test |
 | Frontend | `src/` | 374 files (+ 213 Vitest files) | Svelte 5 runes UI, virtualized graph/working-copy lists, Three.js `ModelStage`, lazy viewers |
-| End-to-end | `e2e/` | 29 `.test.ts` | Playwright over WebView2 CDP against the real debug binary |
+| End-to-end | `e2e/` | 30 `.test.ts` | Playwright over WebView2 CDP against the real debug binary |
 | Website | `site/` | standalone SvelteKit | Static GitHub Pages site with its own lockfile |
 
 ## Core Architectural Decisions

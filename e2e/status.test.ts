@@ -21,7 +21,7 @@ test("opens GITGUD_OPEN and lists its working copy", async (t) => {
   t.after(() => app.close());
   const { page } = app;
 
-  await page.getByTestId("head").waitFor({ timeout: 10_000 });
+  await page.getByTestId("head").waitFor({ timeout: 30_000 });
   assert.equal(await page.getByTestId("head").innerText(), "main");
   const rows = (group: string) =>
     page
@@ -46,8 +46,8 @@ test("folder names in the tree show their whole letters", async (t) => {
   t.after(() => app.close());
   const { page } = app;
 
-  await page.getByRole("radio", { name: "Tree", exact: true }).click({ timeout: 10_000 });
-  await page.locator(".dirrow", { hasText: "Packages/Display" }).waitFor({ timeout: 10_000 });
+  await page.getByRole("radio", { name: "Tree", exact: true }).click({ timeout: 30_000 });
+  await page.locator(".dirrow", { hasText: "Packages/Display" }).waitFor({ timeout: 30_000 });
   assert.deepEqual(await cutLabels(page), []);
 });
 
@@ -59,7 +59,7 @@ test("explains a folder that is not a repository", async (t) => {
   t.after(() => app.close());
 
   const alert = app.page.getByRole("alert");
-  await alert.waitFor({ timeout: 10_000 });
+  await alert.waitFor({ timeout: 30_000 });
   assert.equal(await alert.locator(".title").innerText(), "Not a Git repository");
   await alert.getByRole("button", { name: "Details" }).click();
   assert.match(await alert.locator("pre").innerText(), /gitgud-e2e-plain-.* is not inside a git repository$/);

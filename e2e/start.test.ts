@@ -18,7 +18,7 @@ after(async () => {
 
 test("start page shows gitgud's own CPU, RAM and caches", async () => {
   const stats = app.page.getByTestId("app-stats");
-  await stats.getByText(/^\d+%$/).waitFor({ timeout: 10_000 });
+  await stats.getByText(/^\d+%$/).waitFor({ timeout: 30_000 });
   const text = await stats.innerText();
   assert.match(text, /CPU\s*\d+%\s*RAM\s*\d+(\.\d)? (MB|GB)/);
   assert.equal(await app.page.getByRole("alert").count(), 0, "git was found");

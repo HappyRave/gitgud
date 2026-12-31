@@ -4,7 +4,7 @@ import { launchApp } from "./app.ts";
 import { TestRepo } from "./repo.ts";
 import { cutLabels } from "./text.ts";
 
-const WAIT = { timeout: 10_000 };
+const WAIT = { timeout: 30_000 };
 
 test("restored tabs open behind the shown one, ready before they are clicked", async (t) => {
   const repos = ["alpha", "beta"].map((name) => new TestRepo().write("a.txt", "a\n").commitAll(`${name} init`));

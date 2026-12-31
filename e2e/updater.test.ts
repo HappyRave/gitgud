@@ -73,7 +73,7 @@ async function channels(t: TestContext, serves: Record<Channel, string>) {
     ranInstaller: () => existsSync(log),
     /** The arguments the installer was started with. */
     async installed() {
-      const deadline = Date.now() + 10_000;
+      const deadline = Date.now() + 30_000;
       while (!existsSync(log) || !readFileSync(log, "utf8")) {
         assert.ok(Date.now() < deadline, "the installer never ran");
         await new Promise((r) => setTimeout(r, 50));

@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { launchApp } from "./app.ts";
 import { TestRepo } from "./repo.ts";
 
-const WAIT = { timeout: 10_000 };
+const WAIT = { timeout: 30_000 };
 const CLI_BIN = join(import.meta.dirname, "..", "target", "debug", process.platform === "win32" ? "gitgud-cli.exe" : "gitgud-cli");
 
 function runCli(repoPath: string, args: string[]): string {

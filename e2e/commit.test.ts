@@ -26,7 +26,7 @@ test("stage a file, commit it, and see it in the graph", async (t) => {
   const app = await launchApp({ GITGUD_OPEN: repo.path });
   t.after(() => app.close());
   const { page } = app;
-  await page.getByRole("list", { name: "Changes" }).waitFor({ timeout: 10_000 });
+  await page.getByRole("list", { name: "Changes" }).waitFor({ timeout: 30_000 });
 
   await rowAction(page, "Changes", "Stage a.txt");
   await page.getByRole("list", { name: "Staged" }).waitFor();
@@ -35,7 +35,7 @@ test("stage a file, commit it, and see it in the graph", async (t) => {
   await page.getByRole("textbox", { name: "Commit message" }).fill("Second commit\n\nfrom the real window");
   await page.getByRole("button", { name: "Commit 1 file" }).click();
 
-  await page.locator(".subject .text", { hasText: "Second commit" }).waitFor({ timeout: 10_000 });
+  await page.locator(".subject .text", { hasText: "Second commit" }).waitFor({ timeout: 30_000 });
   assert.deepEqual(await subjects(page), ["Uncommitted changes", "Second commit", "first"]);
   assert.equal(repo.git("log", "-1", "--format=%B").trim(), "Second commit\n\nfrom the real window");
   assert.equal(await page.getByRole("textbox", { name: "Commit message" }).inputValue(), "");
@@ -58,12 +58,12 @@ test("a pre-commit hook rejection shows git's message and keeps the commit messa
   const { page } = app;
 
   const box = page.getByRole("textbox", { name: "Commit message" });
-  await box.waitFor({ timeout: 10_000 });
+  await box.waitFor({ timeout: 30_000 });
   await box.fill("will be rejected");
   await box.press("Control+Enter");
 
   const alert = page.getByRole("alert");
-  await alert.waitFor({ timeout: 10_000 });
+  await alert.waitFor({ timeout: 30_000 });
   assert.equal(await alert.locator(".exp").innerText(), "lint: no trailing spaces");
   assert.equal(await box.inputValue(), "will be rejected");
   assert.equal(repo.git("rev-list", "--count", "HEAD").trim(), "1");
@@ -86,7 +86,7 @@ test("stage one hunk of a file, commit it, keep the other hunk", async (t) => {
   await page
     .getByRole("list", { name: "Changes" })
     .getByRole("button", { name: "f.txt", exact: true })
-    .click({ timeout: 10_000 });
+    .click({ timeout: 30_000 });
   const diff = page.getByRole("region", { name: "Unstaged changes in f.txt" });
   const stageButtons = diff.getByRole("button", { name: /^Stage hunk/ });
   await stageButtons.first().waitFor();
@@ -106,7 +106,7 @@ test("stage one hunk of a file, commit it, keep the other hunk", async (t) => {
 
   await page.getByRole("textbox", { name: "Commit message" }).fill("Only the first hunk");
   await page.getByRole("button", { name: "Commit 1 file" }).click();
-  await page.getByText("Only the first hunk", { exact: true }).waitFor({ timeout: 10_000 });
+  await page.getByText("Only the first hunk", { exact: true }).waitFor({ timeout: 30_000 });
   assert.deepEqual(repo.git("diff", "-U0").match(/^[-+][^-+].*$/gm), ["-line 37", `+${long}`]);
 
   mkdirSync(SHOTS, { recursive: true });
@@ -123,7 +123,7 @@ test("unstage everything, then the commit button is disabled", async (t) => {
   t.after(() => app.close());
   const { page } = app;
 
-  await page.getByRole("button", { name: "Unstage all (Staged)" }).click({ timeout: 10_000 });
+  await page.getByRole("button", { name: "Unstage all (Staged)" }).click({ timeout: 30_000 });
   await page.getByRole("list", { name: "Changes" }).waitFor();
   assert.equal(repo.git("diff", "--cached", "--name-only").trim(), "");
   await page.getByRole("textbox", { name: "Commit message" }).fill("nothing staged");

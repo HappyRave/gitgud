@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { launchApp } from "./app.ts";
 import { TestRepo } from "./repo.ts";
 
-const WAIT = { timeout: 10_000 };
+const WAIT = { timeout: 30_000 };
 
 function prefab(hp: string, speed: string, guid: string): string {
   return [

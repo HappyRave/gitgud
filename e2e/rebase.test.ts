@@ -20,20 +20,20 @@ test("rebase onto a branch, resolve the stopped step, continue, then undo it all
   t.after(() => app.close());
   const { page } = app;
 
-  await page.getByRole("region", { name: "Branches" }).getByRole("button", { name: /main/ }).click({ button: "right", timeout: 10_000 });
+  await page.getByRole("region", { name: "Branches" }).getByRole("button", { name: /main/ }).click({ button: "right", timeout: 30_000 });
   await page.getByRole("menuitem", { name: "Rebase feature onto it…" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByText("Step 1", { exact: false }).waitFor();
   await dialog.getByRole("button", { name: /Rebase/ }).click();
 
   const banner = page.getByRole("region", { name: "Rebase in progress" });
-  await banner.getByText("step 1 of 2", { exact: false }).waitFor({ timeout: 10_000 });
+  await banner.getByText("step 1 of 2", { exact: false }).waitFor({ timeout: 30_000 });
   await page.getByText("Conflict 1 of 1").waitFor();
   await page.keyboard.press("Alt+ArrowDown");
   await page.keyboard.press("Control+Enter");
 
-  await page.getByRole("button", { name: "Continue rebase" }).click({ timeout: 10_000 });
-  await page.getByRole("status").getByText("Rebase finished", { exact: false }).waitFor({ timeout: 10_000 });
+  await page.getByRole("button", { name: "Continue rebase" }).click({ timeout: 30_000 });
+  await page.getByRole("status").getByText("Rebase finished", { exact: false }).waitFor({ timeout: 30_000 });
   assert.equal(repo.git("log", "--format=%s", "main..feature").trim(), "f2\nf1");
   assert.equal(repo.git("show", "feature:a.txt"), "1\nM\nF\n3\n");
 

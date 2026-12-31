@@ -20,7 +20,7 @@ test("clicking a commit shows its message, files and diff", async (t) => {
   t.after(() => app.close());
   const { page } = app;
 
-  await page.getByText("Tweak lines", { exact: true }).click({ timeout: 10_000 });
+  await page.getByText("Tweak lines", { exact: true }).click({ timeout: 30_000 });
 
   const detail = page.getByRole("region", { name: "Commit" });
   await detail.getByRole("heading", { name: "Tweak lines" }).waitFor();

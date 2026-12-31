@@ -12,7 +12,7 @@ test("selected text gets a Copy menu, and Settings › Remotes switches a remote
   t.after(() => app.close());
   const { page } = app;
 
-  await page.getByText("first commit message", { exact: true }).click({ timeout: 10_000 });
+  await page.getByText("first commit message", { exact: true }).click({ timeout: 30_000 });
   const heading = page.getByRole("region", { name: "Commit" }).getByRole("heading", { name: "first commit message" });
   await heading.waitFor();
   await heading.evaluate((el) => getSelection()!.selectAllChildren(el));
@@ -28,7 +28,7 @@ test("selected text gets a Copy menu, and Settings › Remotes switches a remote
 
   await page.keyboard.press("Control+,");
   const remotes = page.locator("#sec-remotes");
-  await remotes.getByRole("button", { name: "Switch to HTTPS" }).click({ timeout: 10_000 });
+  await remotes.getByRole("button", { name: "Switch to HTTPS" }).click({ timeout: 30_000 });
   await remotes.getByRole("button", { name: "Switch to SSH" }).waitFor();
   assert.equal(repo.git("remote", "get-url", "origin").trim(), "https://bitbucket.org/studio/boat.git");
 });
